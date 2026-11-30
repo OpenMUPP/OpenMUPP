@@ -174,7 +174,7 @@ struct BasicBench {
    NoGpio gpio;
    NoPlatform platform;
    cmsisdap::DeviceInfo info;
-   Processor dap;
+   cmsisdap::BulkProcessor dap;
 };
 
 using Bench = BasicBench<jtag::BitBangPort<Pins>>;
@@ -353,7 +353,7 @@ TEST_CASE("DAP JTAG: DAP_JTAG_Configure without a JTAG port replies an error") {
    CountingSwd swd;
    NoGpio gpio;
    NoPlatform platform;
-   Processor dap(swd, gpio, platform, deviceInfo());
+   cmsisdap::BulkProcessor dap(swd, gpio, platform, deviceInfo());
    dap.submit(V{ 0x15, 0x01, 0x04 });
    dap.run();
    const auto response = dap.response();

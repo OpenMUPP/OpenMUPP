@@ -167,7 +167,7 @@ struct SwoBench {
    mupptest::FakeDapPlatform platform;
    cmsisdap::DeviceInfo info;
    FakeSwo swo;
-   cmsisdap::Processor dap;
+   cmsisdap::BulkProcessor dap;
 };
 
 } // namespace

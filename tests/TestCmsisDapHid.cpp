@@ -120,8 +120,8 @@ class HidBench {
    FakeDapGpio gpio;
    FakeDapPlatform platform;
    protocol::TargetPinOwner owner;
-   cmsisdap::Processor bulkProcessor;
-   cmsisdap::Processor hidProcessor;
+   cmsisdap::BulkProcessor bulkProcessor;
+   cmsisdap::BulkProcessor hidProcessor;
    usb::CmsisDapFunction bulk;
    usb::CmsisDapHidFunction hid;
 
