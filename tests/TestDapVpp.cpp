@@ -38,7 +38,7 @@ struct Dap {
    mupptest::FakeDapGpio gpio;
    mupptest::FakeDapPlatform platform;
    cmsisdap::DeviceInfo info;
-   cmsisdap::Processor dap;
+   cmsisdap::BulkProcessor dap;
    FakeVppBoard board;
    FakeVppGate gate;
    protocol::Vpp vpp{ board, board, gate };
@@ -58,7 +58,7 @@ TEST_CASE("VPP control: without a VppCommand the command replies ID_DAP_Invalid"
    mupptest::FakeDapGpio gpio;
    mupptest::FakeDapPlatform platform;
    const cmsisdap::DeviceInfo info = mupptest::dapTestInfo();
-   cmsisdap::Processor dap(swd, gpio, platform, info);
+   cmsisdap::BulkProcessor dap(swd, gpio, platform, info);
    const Bytes request{ vendor5, 2 };
    dap.submit(request);
    dap.run();

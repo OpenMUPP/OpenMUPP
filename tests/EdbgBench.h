@@ -248,8 +248,8 @@ class EdbgBench {
    mupptest::FakeDapGpio gpio;
    mupptest::FakeDapPlatform platform;
    protocol::TargetPinOwner owner;
-   cmsisdap::Processor bulkProcessor;
-   cmsisdap::Processor hidProcessor;
+   cmsisdap::BulkProcessor bulkProcessor;
+   cmsisdap::BulkProcessor hidProcessor;
    avr::EdbgTransport edbg;
    usb::CmsisDapFunction bulk;
    usb::CmsisDapHidFunction hid;

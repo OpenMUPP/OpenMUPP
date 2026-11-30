@@ -214,7 +214,7 @@ class DapBenchT {
    FakeDapSwd swd;
    FakeDapGpio gpio;
    FakeDapPlatform platform;
-   cmsisdap::Processor processor;
+   cmsisdap::BulkProcessor processor;
    usb::DapFunction<art::usb::VendorBulkFunction, withSwo> function;
 
    private:
