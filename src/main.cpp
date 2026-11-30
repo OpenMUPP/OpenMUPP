@@ -506,7 +506,8 @@ cmsisdap::Bridge *const dapHidBridge = &dapRvBridge;
 #else
 cmsisdap::Bridge *const dapHidBridge = nullptr;
 #endif
-cmsisdap::PacketBuffers<cmsisdap::Processor::maxPacketSize> dapHidBuffers;
+// A HID report is fullSpeedPacketSize bytes, also on a high-speed bus.
+cmsisdap::PacketBuffers<cmsisdap::Processor::fullSpeedPacketSize> dapHidBuffers;
 cmsisdap::Processor dapHidProcessor{
    dapHidBuffers.view(), dapSwd, boardGpio, dapPlatform, dapInfo, dapJtag, nullptr, nullptr, nullptr, dapHidBridge
 };

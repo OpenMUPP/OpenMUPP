@@ -1388,7 +1388,7 @@ struct SharedBench {
 
    Bench b;
    protocol::TargetPinOwner owner;
-   cmsisdap::BulkProcessor hid;
+   cmsisdap::HidProcessor hid;
 };
 
 } // namespace

@@ -219,7 +219,7 @@ TEST_CASE("JTAG wire: without a JtagWire the command is invalid") {
 
 TEST_CASE("JTAG wire: no change while the other processor owns the pins") {
    Dap d;
-   cmsisdap::BulkProcessor hid(d.swd, d.gpio, d.platform, d.info, &d.port);
+   cmsisdap::HidProcessor hid(d.swd, d.gpio, d.platform, d.info, &d.port);
    protocol::TargetPinOwner owner;
    d.dap.sharePins(owner, protocol::PinClient::CmsisDapBulk);
    hid.sharePins(owner, protocol::PinClient::CmsisDapHid);
