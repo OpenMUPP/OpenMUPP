@@ -404,8 +404,8 @@ cmsisdap::Bridge *const dapHidBridge = &dapRvBridge;
 #else
 cmsisdap::Bridge *const dapHidBridge = nullptr;
 #endif
-cmsisdap::BulkProcessor dapHidProcessor{ dapSwd,  boardGpio, dapPlatform, dapInfo,     dapJtag,
-                                         nullptr, nullptr,   nullptr,     dapHidBridge };
+cmsisdap::HidProcessor dapHidProcessor{ dapSwd,  boardGpio, dapPlatform, dapInfo,     dapJtag,
+                                        nullptr, nullptr,   nullptr,     dapHidBridge };
 #endif
 #if defined(MUPP_CMSIS_DAP_AVR)
 // The AVR commands of avrdude and Bloom on the HID interface
