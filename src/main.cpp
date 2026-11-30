@@ -364,24 +364,24 @@ protocol::JtagPort *const dapJtag = &dapRvBridge;
 #else
 protocol::JtagPort *const dapJtag = &boardJtag;
 #endif
-cmsisdap::Processor dapProcessor{ dapSwd,
-                                  boardGpio,
-                                  dapPlatform,
-                                  dapInfo,
-                                  dapJtag,
+cmsisdap::BulkProcessor dapProcessor{ dapSwd,
+                                      boardGpio,
+                                      dapPlatform,
+                                      dapInfo,
+                                      dapJtag,
 #if defined(MUPP_MULTI_PERSONALITY)
-                                  &personalitySwitch,
+                                      &personalitySwitch,
 #else
-                                  nullptr,
+                                      nullptr,
 #endif
-                                  uart::dapUart(),
-                                  bootloader,
+                                      uart::dapUart(),
+                                      bootloader,
 #if defined(MUPP_CMSIS_DAP_RV_BRIDGE)
-                                  &dapRvBridge,
+                                      &dapRvBridge,
 #else
-                                  nullptr,
+                                      nullptr,
 #endif
-                                  &targetPower };
+                                      &targetPower };
 #if defined(MUPP_CMSIS_DAP_SWO)
 // The SWO receiver of the DAP_SWO_* commands and of the SWO trace endpoint,
 // on the bulk interface only. Only the CH32V307 boards have it;
@@ -404,8 +404,8 @@ cmsisdap::Bridge *const dapHidBridge = &dapRvBridge;
 #else
 cmsisdap::Bridge *const dapHidBridge = nullptr;
 #endif
-cmsisdap::Processor dapHidProcessor{ dapSwd,  boardGpio, dapPlatform, dapInfo,     dapJtag,
-                                     nullptr, nullptr,   nullptr,     dapHidBridge };
+cmsisdap::HidProcessor dapHidProcessor{ dapSwd,  boardGpio, dapPlatform, dapInfo,     dapJtag,
+                                        nullptr, nullptr,   nullptr,     dapHidBridge };
 #endif
 #if defined(MUPP_CMSIS_DAP_AVR)
 // The AVR commands of avrdude and Bloom on the HID interface

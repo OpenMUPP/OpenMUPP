@@ -232,7 +232,7 @@ struct Bench {
    FakeGpio gpio;
    FakePlatform platform;
    cmsisdap::DeviceInfo info;
-   Processor dap;
+   cmsisdap::BulkProcessor dap;
 };
 
 using V = std::vector<uint8_t>;
@@ -314,7 +314,7 @@ struct AbortBench {
 
    Bench b;
    HookedSwd swd;
-   Processor dap;
+   cmsisdap::BulkProcessor dap;
    std::vector<std::pair<int, Bytes>> later;
 };
 
@@ -338,7 +338,7 @@ TEST_CASE("DAP_Info: information that is not available has length 0") {
       CHECK(b.run({ 0x00, id }) == V{ 0x00, 0x00 });
    }
    b.info.vendor = nullptr;
-   Processor empty(b.swd, b.gpio, b.platform, b.info);
+   cmsisdap::BulkProcessor empty(b.swd, b.gpio, b.platform, b.info);
    send(empty, V{ 0x00, 0x01 });
    CHECK(Bytes(empty.response().begin(), empty.response().end()) == V{ 0x00, 0x00 });
 }
@@ -348,7 +348,7 @@ TEST_CASE("DAP_Info: a long string is cut, and a second capability byte is sent"
    const std::string longText(100, 'x');
    b.info.product = longText.c_str();
    b.info.capabilities = 0x0191;
-   Processor dap(b.swd, b.gpio, b.platform, b.info);
+   cmsisdap::BulkProcessor dap(b.swd, b.gpio, b.platform, b.info);
    send(dap, V{ 0x00, 0x02 });
    CHECK(dap.response().size() == 64);
    CHECK(dap.response()[1] == 62);
@@ -953,7 +953,7 @@ TEST_CASE("DAP_TransferBlock: a write needs room for its response") {
    // The Info response leaves 2 bytes of the packet.
    const std::string longText(57, 'x');
    b.info.vendor = longText.c_str();
-   Processor dap(b.swd, b.gpio, b.platform, b.info);
+   cmsisdap::BulkProcessor dap(b.swd, b.gpio, b.platform, b.info);
    send(dap, cat({ { 0x7F, 0x02, 0x00, 0x01 }, { 0x06, 0x00, 0x01, 0x00, writeTar }, word(1) }));
    const auto response = dap.response();
    CHECK(response.size() == 2 + 2 + 58);
@@ -990,7 +990,7 @@ TEST_CASE("DAP_ExecuteCommands: a response that does not fit stops the list") {
    // Two info responses of 23 bytes fit in 64 bytes, the third does not.
    const std::string longText(20, 'x');
    b.info.vendor = longText.c_str();
-   Processor dap(b.swd, b.gpio, b.platform, b.info);
+   cmsisdap::BulkProcessor dap(b.swd, b.gpio, b.platform, b.info);
    send(dap, V{ 0x7F, 0x03, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01 });
    const auto response = dap.response();
    CHECK(response.size() == 2 + 2 * 23);
@@ -1388,7 +1388,7 @@ struct SharedBench {
 
    Bench b;
    protocol::TargetPinOwner owner;
-   Processor hid;
+   cmsisdap::HidProcessor hid;
 };
 
 } // namespace
@@ -1537,7 +1537,7 @@ class FakeBridge final : public cmsisdap::Bridge {
 TEST_CASE("Shared pins: the bridge mode does not change while the other processor owns the pins") {
    SharedBench s;
    FakeBridge bridge;
-   Processor bulk(s.b.swd, s.b.gpio, s.b.platform, s.b.info, nullptr, nullptr, nullptr, nullptr, &bridge);
+   cmsisdap::BulkProcessor bulk(s.b.swd, s.b.gpio, s.b.platform, s.b.info, nullptr, nullptr, nullptr, nullptr, &bridge);
    bulk.sharePins(s.owner, protocol::PinClient::CmsisDapBulk);
    const auto runBulk = [&bulk](const Bytes &request) {
       send(bulk, request);
