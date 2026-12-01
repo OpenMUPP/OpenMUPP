@@ -113,6 +113,8 @@ The default is `/usr`.
 
 | Preset | Board | Personalities (`MUPP_PERSONALITIES`) | Build type |
 |---|---|---|---|
+| `openmuppv1-cmsis-dap` | OpenMUPP v1 probe board | `cmsis-dap`, with `MUPP_CMSIS_DAP_HID` and `MUPP_CMSIS_DAP_AVR` by default (tag `-cmsis-dap-hid-avr`) | Release |
+| `openmuppv1-debug` | OpenMUPP v1 probe board | as `openmuppv1-cmsis-dap`, with the debug log on the CDC port and on UART5 | Debug |
 | `mini-cmsis-dap`, `stlinkv21-cmsis-dap`, `stlinkv2miniclone-cmsis-dap` | Mini, ST-Link/V2-1, ST-Link/V2 mini clone | `cmsis-dap` | Release |
 | `mini-cmsis-dap-no-rv-bridge` | Mini | `cmsis-dap`, with `MUPP_CMSIS_DAP_RV_BRIDGE=OFF` (tag `-cmsis-dap-no-rv-bridge`) | Release |
 | `mini-dual`, `stlinkv21-dual`, `stlinkv2miniclone-dual` | Mini, ST-Link/V2-1, ST-Link/V2 mini clone | `cmsis-dap,wch-link` (tag `-dap+wch`) | Release |
@@ -127,8 +129,6 @@ The default is `/usr`.
 | `ydch32v307-all` | YD-CH32V307VCT6 development board | `cmsis-dap,wch-link,versaloon` (tag `-dap+vsl+wch-hid-avr`) | Release |
 | `ydch32v307-wch-link` | YD-CH32V307VCT6 development board | `wch-link`: the image with the one-wire engine | Release |
 | `ydch32v307-cmsis-dap-avr-medbg` | YD-CH32V307VCT6 development board | as `ydch32v307-cmsis-dap`, with `MUPP_AVR_USB_ID=medbg` (tag `-cmsis-dap-hid-avr-medbg`) | Release |
-| `openmuppv1-cmsis-dap` | OpenMUPP v1 probe board | `cmsis-dap`, with `MUPP_CMSIS_DAP_HID` and `MUPP_CMSIS_DAP_AVR` by default (tag `-cmsis-dap-hid-avr`) | Release |
-| `openmuppv1-debug` | OpenMUPP v1 probe board | as `openmuppv1-cmsis-dap`, with the debug log on the CDC port and on UART5 | Debug |
 | `host-tests` | Host | - | Debug |
 
 The firmware presets all set `CMAKE_EXPORT_COMPILE_COMMANDS`.
@@ -143,7 +143,7 @@ The `-cmsis-dap-wch-link` presets do not exist: use the `-dual` presets.
 For a dual image with `versaloon,cmsis-dap`, add `-DMUPP_PERSONALITIES=versaloon,cmsis-dap` to a preset.
 The `host-tests` preset has no toolchain file.
 It has a build preset that builds the `mupp-tests` and `mupp-medbg-tests` targets, and a test preset that runs `ctest` with `--output-on-failure`.
-CI builds the `-cmsis-dap`, `-dual` and `-debug` presets, `mini-cmsis-dap-no-rv-bridge`, the `ydch32v307-` presets, `openmuppv1-cmsis-dap` and `openmuppv1-debug`.
+CI builds `openmuppv1-cmsis-dap`, `openmuppv1-debug`, the `-cmsis-dap`, `-dual` and `-debug` presets, `mini-cmsis-dap-no-rv-bridge` and the `ydch32v307-` presets.
 The other presets are for local builds only.
 CI uses these presets (see [Continuous integration](development.md#continuous-integration)).
 
