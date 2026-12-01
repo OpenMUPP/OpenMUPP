@@ -132,6 +132,28 @@ TEST_CASE("VPP: a level above the limit of the gate keeps VPP as it was") {
    CHECK(b.board.on);
 }
 
+TEST_CASE("VPP: a refused level takes the limit of a new adapter for the overvoltage check") {
+   Bench b;
+   b.gate.limit = 13500;
+   REQUIRE(b.vpp.switchOn(12000) == Result::Ok);
+   b.gate.limit = 12500;
+   CHECK(b.vpp.switchOn(13000) == Result::Refused);
+   CHECK(b.vpp.level() == 12000);
+   b.board.outputMv = 12500 + protocol::Vpp::toleranceMillivolts + 1;
+   CHECK(b.vpp.poll(1000));
+   CHECK_FALSE(b.vpp.isOn());
+}
+
+TEST_CASE("VPP: a new adapter with a limit equal to the level keeps VPP on") {
+   Bench b;
+   b.gate.limit = 13500;
+   REQUIRE(b.vpp.switchOn(12500) == Result::Ok);
+   b.gate.limit = 12500;
+   CHECK(b.vpp.switchOn(12600) == Result::Refused);
+   CHECK(b.vpp.isOn());
+   CHECK(b.vpp.level() == 12500);
+}
+
 TEST_CASE("VPP: a level above the limit of a new adapter switches VPP off when VPP is above it") {
    Bench b;
    b.gate.limit = 13500;

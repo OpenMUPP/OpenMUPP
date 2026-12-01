@@ -27,6 +27,8 @@ Vpp::Result Vpp::switchOn(uint16_t millivolts, uint16_t familyLimit) {
       if(level_ > *gateLimit) {
          switchOff();
       }
+      // poll() checks the overvoltage against the limit of the new adapter
+      limit_ = std::min(limit_, *gateLimit);
       return Result::Refused;
    }
    // From VPP to 0 V, never to the run level
