@@ -231,6 +231,15 @@ TEST_CASE("Target supply: a target with its own supply from 1.2 V up is refused"
    }
 }
 
+TEST_CASE("Target supply: a rail that still rises through the sense filter switches on") {
+   // A good 3.3 V rail reads about 2.5 V settleMs after the switch-on
+   // (R5, R6, C4 of OpenMUPP v1, and the turn-on time of the switch).
+   Bench b;
+   b.hardware.loadedMv = 2500;
+   CHECK(b.power.switchOn(Supply::V3v3) == Result::Ok);
+   CHECK(b.power.isOn());
+}
+
 TEST_CASE("Target supply: a rail that stays below railUpMillivolts goes off") {
    Bench b;
    b.hardware.loadedMv = TargetPower::railUpMillivolts;
@@ -239,7 +248,7 @@ TEST_CASE("Target supply: a rail that stays below railUpMillivolts goes off") {
 
    Bench polled;
    REQUIRE(polled.power.switchOn(Supply::V3v3) == Result::Ok);
-   polled.hardware.loadedMv = 2000;
+   polled.hardware.loadedMv = 1500;
    for(unsigned i = 1; i <= TargetPower::lowChecksToOff; ++i) {
       polled.power.poll(i * TargetPower::pollIntervalMs);
    }

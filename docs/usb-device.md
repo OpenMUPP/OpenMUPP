@@ -963,10 +963,10 @@ The firmware protects the target and the adapter.
   The target then has its own supply, and two supplies on one rail can do damage.
 - `OUT 3300` gives `FAILED` and keeps the supply off when the firmware cannot measure the voltage.
 - The firmware switches the supply on, and waits 10 ms.
-  When the voltage is then not above 2.9 V, the rail has a short circuit or an overload.
+  When the voltage is then not above 1.8 V, the rail has a short circuit or an overload.
   The firmware then switches the supply off again and replies `FAILED`.
 - While the supply is on, the main loop measures the voltage every 10 ms.
-  The firmware switches the supply off when 3 measurements in a row are not above 2.9 V.
+  The firmware switches the supply off when 3 measurements in a row are not above 1.8 V.
   A failed measurement does not count.
 
 The supply stays on when the host goes away, so that a tool can switch the target on and then end.

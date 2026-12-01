@@ -59,9 +59,11 @@ class TargetPower {
    // supply. It is below 1.2 V, the lowest target voltage of the level
    // shifters, so each usable target refuses the switch-on.
    static constexpr uint16_t externalSupplyMillivolts = 1000;
-   // With a switch on, the rail has come up above this level: 3.3 V less
-   // the error of the measurement and the drop of the switch.
-   static constexpr uint16_t railUpMillivolts = 2900;
+   // With a switch on, the rail has come up above this level. It is far
+   // below 3.3 V: the sense filter of OpenMUPP v1 (R5, R6, C4: tau 5 ms)
+   // reads only about 2.5 V of a good 3.3 V rail settleMs after the
+   // switch-on.
+   static constexpr uint16_t railUpMillivolts = 1800;
    // Time from the switch-on to the first check of the voltage
    static constexpr uint16_t settleMs = 10;
    // Time between two checks in poll()

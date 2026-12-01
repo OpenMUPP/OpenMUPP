@@ -336,8 +336,8 @@ def check_power_reply(reply):
     if reply[1] == POWER_REFUSED:
         raise ProbeError(
             "the firmware refused the switch-on, the target voltage is %d mV. "
-            "Above 1.0 V: the target has its own supply, or the rail did not discharge yet. "
-            "Below it: a short circuit, an overload or a failed measurement" % millivolts
+            "Causes: the target has its own supply (above 1.0 V before the switch-on), "
+            "the rail did not discharge yet, a short circuit, an overload or a failed measurement" % millivolts
         )
     if reply[1] == POWER_NOT_SUPPORTED:
         raise ProbeError("the firmware refused the operation: the board has no power switch")

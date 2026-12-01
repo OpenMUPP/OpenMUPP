@@ -560,7 +560,7 @@ A switch-on from off is refused, and the supply stays off, in these cases:
 - The voltage is above 1.0 V. The target then has its own supply.
   The level is below 1.2 V, the lowest target voltage of the level shifters. Thus the firmware refuses each target that has its own supply.
 - The firmware cannot measure the voltage.
-- The voltage is not above 2.9 V 10 ms after the switch-on. The rail then has a short circuit or an overload, and the firmware switches the supply off again.
+- The voltage is not above 1.8 V 10 ms after the switch-on. The rail then has a short circuit or an overload, and the firmware switches the supply off again.
 
 A board without a Vref sense switches on without these checks.
 
