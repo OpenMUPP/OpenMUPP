@@ -2,9 +2,10 @@
 
 #pragma once
 
-// Target power LED: on when the Vref pin has a voltage, so the target has
-// power (from the dongle or from its own supply). The LED has a
-// hysteresis, so a voltage near the threshold does not make it flicker.
+// Target power LED: on when the Vref pin has a voltage at which the level
+// shifters work, so the target can be used (power from the dongle or from
+// its own supply). The LED has a hysteresis, so a voltage near the
+// threshold does not make it flicker.
 // A board without a Vref sense, or a failed measurement, keeps the last
 // state. The state before the first measurement is on, as the power LED
 // of the start-up code.
@@ -15,10 +16,12 @@
 
 class TargetPowerLed {
    public:
-   // The same level as protocol::TargetPower::externalSupplyMillivolts: a
-   // voltage above it is a live supply.
-   static constexpr uint16_t onAboveMillivolts = 1800;
-   static constexpr uint16_t offBelowMillivolts = 1500;
+   // The level shifters work from 1.2 V. The on level is 50 mV lower for
+   // the error of the measurement (VDDA is not exact), so a 1.2 V target
+   // is always above the hysteresis band.
+   static constexpr uint16_t minTargetMillivolts = 1200;
+   static constexpr uint16_t onAboveMillivolts = minTargetMillivolts - 50;
+   static constexpr uint16_t offBelowMillivolts = minTargetMillivolts - 150;
    // Time between two measurements
    static constexpr uint32_t intervalMs = 100;
 

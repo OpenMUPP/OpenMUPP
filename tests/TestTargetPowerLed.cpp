@@ -27,18 +27,30 @@ TEST_CASE("The target power LED has a hysteresis") {
    led.update(0, 0);
 
    // Between the two levels the state stays
-   led.update(100, 1600);
+   led.update(100, 1100);
    CHECK_FALSE(led.isOn());
    led.update(200, TargetPowerLed::onAboveMillivolts);
    CHECK_FALSE(led.isOn());
    led.update(300, TargetPowerLed::onAboveMillivolts + 1);
    CHECK(led.isOn());
-   led.update(400, 1600);
+   led.update(400, 1100);
    CHECK(led.isOn());
    led.update(500, TargetPowerLed::offBelowMillivolts);
    CHECK(led.isOn());
    led.update(600, TargetPowerLed::offBelowMillivolts - 1);
    CHECK_FALSE(led.isOn());
+}
+
+TEST_CASE("The target power LED is on at the lowest target voltages") {
+   // A 1.8 V target (measured 1786 mV) and a 1.2 V target that measures a
+   // bit low: on, also after the LED was off.
+   for(const uint16_t mv : { 1786, 1200, 1160 }) {
+      CAPTURE(mv);
+      TargetPowerLed led;
+      led.update(0, 0);
+      led.update(100, mv);
+      CHECK(led.isOn());
+   }
 }
 
 TEST_CASE("A failed measurement keeps the state") {
