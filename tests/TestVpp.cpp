@@ -66,9 +66,9 @@ TEST_CASE("VPP: a step down waits for the discharge and keeps VPP_ON low") {
    REQUIRE(b.vpp.switchOn(14000) == Result::Ok);
    b.board.events.clear();
    const uint32_t start = b.board.nowMs;
-   CHECK(b.vpp.switchOn(5000) == Result::Ok);
-   CHECK(near(b.board.outputMv, 5000));
-   // 9 V at 13 mV/ms
+   CHECK(b.vpp.switchOn(5500) == Result::Ok);
+   CHECK(near(b.board.outputMv, 5500));
+   // 8.5 V at 13 mV/ms
    CHECK(b.board.nowMs - start > 600);
    // The target pin goes from VPP to 0 V, never to the run level
    REQUIRE(b.board.events.size() >= 2);
@@ -79,8 +79,8 @@ TEST_CASE("VPP: a step down waits for the discharge and keeps VPP_ON low") {
    CHECK(b.board.events[b.board.events.size() - 2] == "on 1");
 }
 
-TEST_CASE("VPP: the levels 5 V, 12 V and 14 V") {
-   for(const uint16_t mv : { 5000, 12000, 14000 }) {
+TEST_CASE("VPP: the levels 5.5 V, 12 V and 14 V") {
+   for(const uint16_t mv : { 5500, 12000, 14000 }) {
       CAPTURE(mv);
       Bench b;
       CHECK(b.vpp.switchOn(mv) == Result::Ok);
@@ -92,7 +92,7 @@ TEST_CASE("VPP: a level out of range or above a limit is refused, VPP stays as i
    Bench b;
    REQUIRE(b.vpp.switchOn(12000) == Result::Ok);
    b.board.events.clear();
-   CHECK(b.vpp.switchOn(4999) == Result::Refused);
+   CHECK(b.vpp.switchOn(5499) == Result::Refused);
    CHECK(b.vpp.switchOn(14701) == Result::Refused);
    CHECK(b.vpp.switchOn(13001, 13000) == Result::Refused);
    CHECK(b.board.events.empty());
