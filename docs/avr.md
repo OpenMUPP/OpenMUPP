@@ -132,7 +132,7 @@ The [board repository](https://github.com/OpenMUPP/openmupp-v1) also has the pin
 
 - The level shifters adapt the signals to targets from 1.2 V to 5 V. The probe reads the target voltage on J4 pin 1 (`VTREF`).
 - The probe can supply the target on J4 pin 1 at 3.3 V or 5 V, up to about 300 mA (see [Target power on OpenMUPP v1](boards.md#target-power-on-openmupp-v1)).
-  The EDBG parameter `TARGET_POWER` switches 3.3 V only. `ID_DAP_Vendor2` also selects 5 V.
+  The EDBG parameter `TARGET_POWER` switches on 3.3 V only. A supply that is on stays on, also at 5 V. `ID_DAP_Vendor2` also selects 5 V.
   The firmware does not switch on the supply when the target has its own supply.
 - RESET (J4 pin 12) is an open-drain output: the FET Q1 pulls it low. The probe has a 10 kΩ pull-up on this pin.
 - At each `ENTER_PROGMODE` and `ACTIVATE_PHYSICAL`, the firmware reads the adapter ID again.
@@ -195,11 +195,15 @@ The DWEN fuse enables it. When DWEN is programmed, ISP does not work.
 
 ### Wiring
 
-On OpenMUPP v1, debugWIRE uses RESET (J4 pin 12) on the ISP connector of the AVR adapter. The FET Q1 drives the line, and PB11 reads it back.
+On OpenMUPP v1, debugWIRE uses RESET (J4 pin 12). The AVR adapter connects this pin to all three target connectors. The FET Q1 drives the line, and PB11 reads it back.
+The probe has a 10 kΩ pull-up on this pin. Thus the target needs no pull-up on RESET.
+The total pull-up on RESET must not be stronger than 10 kΩ. If possible, remove the pull-up of the target.
+
 On the YD-CH32V307VCT6 board, connect PB12 (drive, P3-46) and PB11 (read-back, P2-42) to the RESET pin of the target. Use only 3.3 V targets, and connect the target GND to the probe GND.
+The YD board has no pull-up on RESET. Thus the target needs its pull-up on RESET (10 kOhm or more).
 
 Keep the ISP connection, because ISP sets and clears the DWEN fuse.
-The target needs its pull-up on RESET (10 kOhm or more). Remove a capacitor on RESET.
+Remove a capacitor on RESET.
 The target clock must be 282 kHz or more (see [boards.md](boards.md)).
 
 ### Enable debugWIRE
@@ -315,7 +319,7 @@ Each new host connection starts at 200 kHz again.
 
 - Below 1125 kHz, the probe uses the bit-bang engine at the requested rate.
 - From 1125 kHz, the probe uses the JTAG fast path (SPI and DMA, see [JTAG fast path](usb-device.md#jtag-fast-path)). The fast path needs the link from PB13 to PC10. Without the link, JTAG fails at 1125 kHz and more.
-  On OpenMUPP v1, R10 on the board is the link. Its hardware test is open ([issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)). On the YD-CH32V307VCT6 board, use a wire as the link.
+  On OpenMUPP v1, R10 (0 Ω) on the board is the link. Its hardware test is open ([issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)). On the YD-CH32V307VCT6 board, use a wire as the link.
 - TCK is never faster than the request.
 - JTAG debug on an ATmega2560 at 16 MHz passed up to TCK 4.5 MHz, and failed at 9 MHz (see [Debug clock](#debug-clock)).
 
