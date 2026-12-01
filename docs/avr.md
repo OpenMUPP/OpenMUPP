@@ -197,7 +197,7 @@ The DWEN fuse enables it. When DWEN is programmed, ISP does not work.
 
 On OpenMUPP v1, debugWIRE uses RESET (J4 pin 12). The AVR adapter connects this pin to all three target connectors. The FET Q1 drives the line, and PB11 reads it back.
 The probe has a 10 kΩ pull-up on this pin. Thus the target needs no pull-up on RESET.
-The total pull-up on RESET must not be stronger than 10 kΩ. If possible, remove the pull-up of the target.
+If possible, remove the pull-up of the target: with it, the total pull-up on RESET is stronger than 10 kΩ.
 
 On the YD-CH32V307VCT6 board, connect PB12 (drive, P3-46) and PB11 (read-back, P2-42) to the RESET pin of the target. Use only 3.3 V targets, and connect the target GND to the probe GND.
 The YD board has no pull-up on RESET. Thus the target needs its pull-up on RESET (10 kOhm or more).
