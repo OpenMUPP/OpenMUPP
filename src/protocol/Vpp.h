@@ -10,8 +10,9 @@
 // switchOn() sets a level from minMillivolts to hardwareMaxMillivolts. It
 // refuses a level outside this range, above the limit of the target family
 // (the caller gives it), and above the limit of the gate. The gate reads the
-// adapter ID again at each switch-on (VppGate::check()). A refusal of the
-// gate also switches VPP off.
+// adapter ID again at each switch-on (VppGate::check()). A refused level
+// keeps VPP as it was. A refusal of the gate switches VPP off, and so does a
+// level above the limit of the gate while VPP is on above that limit.
 //
 // The change sequence:
 //
@@ -137,7 +138,8 @@ class Vpp {
 
    // Switches VPP on at `millivolts`, or changes the level. familyLimit:
    // the highest VPP of the target family. VPP is off after a result that
-   // is not Ok, except after a refused level: then VPP stays as it was.
+   // is not Ok, except after a refused level: then VPP stays as it was,
+   // unless it is above the limit of the gate.
    [[nodiscard]] Result switchOn(uint16_t millivolts, uint16_t familyLimit = hardwareMaxMillivolts);
    void switchOff();
 

@@ -664,7 +664,9 @@ The response is `[0x85][status u8][level mV u16][sense mV u16][sense2 mV u16]`.
 
 After the status `0x02` or `0x03`, VPP is off.
 After a refused level, VPP stays as it was.
+This also applies to a level above the limit of the adapter.
 A refusal of the VPP rule switches VPP off.
+When the adapter changed to one with a lower limit, and VPP is above that limit, a refused level also switches VPP off.
 A switch-on can take up to 2 s, because the boost output discharges slowly for a step down.
 The command takes the rest of the packet. Thus in `DAP_ExecuteCommands` and `DAP_QueueCommands` it replies `ID_DAP_Invalid`.
 The firmware uses the sequence and the limits in [VPP sequence](boards.md#vpp-sequence).

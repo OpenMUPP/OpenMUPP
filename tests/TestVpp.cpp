@@ -121,6 +121,29 @@ TEST_CASE("VPP: the limit of the gate refuses a higher level") {
    CHECK(b.vpp.switchOn(12000) == Result::Ok);
 }
 
+TEST_CASE("VPP: a level above the limit of the gate keeps VPP as it was") {
+   Bench b;
+   b.gate.limit = 12500;
+   REQUIRE(b.vpp.switchOn(12000) == Result::Ok);
+   b.board.events.clear();
+   CHECK(b.vpp.switchOn(12600) == Result::Refused);
+   CHECK(b.board.events.empty());
+   CHECK(b.vpp.level() == 12000);
+   CHECK(b.board.on);
+}
+
+TEST_CASE("VPP: a level above the limit of a new adapter switches VPP off when VPP is above it") {
+   Bench b;
+   b.gate.limit = 13500;
+   REQUIRE(b.vpp.switchOn(13000) == Result::Ok);
+   b.gate.limit = 12500;
+   CHECK(b.vpp.switchOn(12600) == Result::Refused);
+   CHECK_FALSE(b.vpp.isOn());
+   CHECK_FALSE(b.board.on);
+   CHECK_FALSE(b.board.enable);
+   CHECK(b.board.pullDown);
+}
+
 TEST_CASE("VPP: no level in 2 s switches VPP off") {
    Bench b;
    // The board makes 13.6 V at most
