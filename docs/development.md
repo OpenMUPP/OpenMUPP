@@ -34,7 +34,7 @@ The settings page is the last page of the full flash (`MUPP_FLASH_TOTAL_<board>`
 CMake gives its address with `-Wl,--defsym=__flash_reserved_start=<address>`.
 
 For the boards in `MUPP_BOOTLOADER_BOARDS` (`cmake/Boards.cmake`), the build also makes `openmupp-bootloader` for the same board.
-These boards are the STM32F1 boards and OpenMUPP v1. On OpenMUPP v1, the bootloader is a DFU device, built with the RISC-V GCC of the build.
+These boards are OpenMUPP v1 and the STM32F1 boards. On OpenMUPP v1, the bootloader is a DFU device, built with the RISC-V GCC of the build.
 The target is `openmupp-bootloader`.
 `cmake/Bootloader.cmake` builds the submodule with its own CMake build, as an `ExternalProject`.
 Thus the firmware options and the build type do not change the bootloader image.
@@ -202,8 +202,13 @@ The jobs:
 - `lint-code`: fails when `clangformat` changes a file.
 - `run-unit-tests`: builds and runs the host unit tests with the `host-tests` presets.
 - `run-tool-tests`: runs the unit tests of the Python scripts in `tools/`.
-- `build-mini`: release build of all images of the Mini with the `mini-cmsis-dap` preset, plus the size check of each image in `mupp-images.txt`.
+- `build-openmuppv1-cmsis-dap`: build of the firmware image of the OpenMUPP v1 probe board with the `openmuppv1-cmsis-dap` preset, plus the size check.
+  It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.
+  The CH32 jobs read the toolchain directory from `RISCV_GCC_TOOLCHAIN_PREFIX`.
+- `build-openmuppv1-debug`: build of the same board with the `openmuppv1-debug` preset, plus the size check.
+  It builds the debug log on the CDC port and on UART5. This job keeps no artifacts.
+- `build-mini`: release build of all images of the Mini with the `mini-cmsis-dap` preset, plus the size check of each image in `mupp-images.txt`.
   The jobs for the STM32F1 boards also build `openmupp-bootloader` and the combined image for the board.
 - `build-mini-debug`: debug build of the Mini with the CMSIS-DAP personality without the RISC-V bridge (debug log on the serial port, SWD on), plus the size check.
 - `build`: a `parallel:matrix` job with one release build and size check for each board and set of personalities.
@@ -225,19 +230,14 @@ The jobs:
 - `build-weacth523-hid`: build of the dual image of the WeAct STM32H523 core board with the CMSIS-DAP v1 (HID) interface (`weacth523-dual-hid` preset), plus the size check. This job keeps no artifacts.
 - `build-ydch32v307-cmsis-dap`: build of the firmware image of the YD-CH32V307VCT6 board with the `ydch32v307-cmsis-dap` preset and the RISC-V GCC, plus the size check.
   This build finds CH32 build errors in the shared code. This job keeps no artifacts.
-  The CH32 jobs read the toolchain directory from `RISCV_GCC_TOOLCHAIN_PREFIX`.
 - `build-ydch32v307-multi`: a `parallel:matrix` job for the multi images of the YD-CH32V307VCT6 board with the `ydch32v307-dual` and `ydch32v307-all` presets, plus the size check.
   The limit is the full zero-wait area, because the settings page is in the non-zero-wait area. These jobs keep no artifacts.
 - `build-ydch32v307-wch-link`: build of the firmware image of the YD-CH32V307VCT6 board with the `ydch32v307-wch-link` preset, plus the size check.
   It is the CH32 image that links the one-wire engine. This job keeps no artifacts.
 - `build-ydch32v307-avr-medbg`: build of the YD-CH32V307VCT6 board with the `ydch32v307-cmsis-dap-avr-medbg` preset, plus the size check.
   This image has the USB ID of the Atmel Xplained Mini (`MUPP_AVR_USB_ID=medbg`). This job keeps no artifacts.
-- `build-openmuppv1-cmsis-dap`: build of the firmware image of the OpenMUPP v1 probe board with the `openmuppv1-cmsis-dap` preset, plus the size check.
-  It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
-- `build-openmuppv1-debug`: build of the same board with the `openmuppv1-debug` preset, plus the size check.
-  It builds the debug log on the CDC port and on UART5. This job keeps no artifacts.
 
-The build jobs of the Mini, the WeAct STM32H523 core board, the YD-CH32V307VCT6 board and OpenMUPP v1 run in each pipeline.
+The build jobs of OpenMUPP v1, the Mini, the WeAct STM32H523 core board and the YD-CH32V307VCT6 board run in each pipeline.
 The build jobs of the ST-Link boards are manual: start them in the pipeline view of GitLab.
 A manual job can fail and not block the pipeline or the merge request (MR).
 On a tag, all build jobs run.

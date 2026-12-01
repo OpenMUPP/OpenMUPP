@@ -1,7 +1,10 @@
 # AVR programming
 
+This document describes AVR programming and debug with the OpenMUPP v1 probe board (see [OpenMUPP v1 probe board](boards.md#openmupp-v1-probe-board)).
 The CMSIS-DAP personality can program AVR chips through the ISP (SPI) interface, debugWIRE (dW) and JTAG.
-ISP programming passed a hardware test with avrdude 8.3 on the YD-CH32V307VCT6 board (see [Hardware test](#hardware-test)).
+The YD-CH32V307VCT6 development board has the same MCU family and the same probe pins, and runs the same AVR functions (see [YD-CH32V307VCT6 board](#yd-ch32v307vct6-board)).
+The project did the hardware tests of the AVR functions on the YD-CH32V307VCT6 board. The tests on OpenMUPP v1 are open (see [status.md](status.md#openmupp-v1-1)).
+ISP programming passed a hardware test with avrdude 8.3 (see [Hardware test](#hardware-test)).
 Tools that use the Microchip EDBG protocol, for example avrdude, find the probe over USB.
 avrdude can also program a chip over debugWIRE, and Bloom with avr-gdb can debug it.
 debugWIRE passed a hardware test on an ATtiny85 at 8 MHz and at 1 MHz (see [debugWIRE hardware test](#debugwire-hardware-test)).
@@ -16,7 +19,8 @@ The probe does not have the other AVR interfaces (UPDI, PDI, TPI).
 
 Use an image with the build option `MUPP_CMSIS_DAP_AVR`.
 This option needs `MUPP_CMSIS_DAP_HID`.
-Only the CH32V307 boards have the option (see [cmake.md](cmake.md)).
+For OpenMUPP v1, the preset `openmuppv1-cmsis-dap` builds this image.
+Only the CH32V307 boards (OpenMUPP v1 and the YD-CH32V307VCT6 board) have the option (see [cmake.md](cmake.md)).
 On these boards, both options are `ON` by default: each image with `cmsis-dap` has the AVR commands.
 The protocol is in [cmsis-dap.md](cmsis-dap.md#avr-commands).
 
@@ -66,7 +70,8 @@ environments:
 Then connect avr-gdb with `target remote 127.0.0.1:1442`.
 Set `disable_debug_wire_pre_disconnect` to `true` to turn debugWIRE off at the end of the session (see [Back to ISP](#back-to-isp)).
 
-Use the preset `ydch32v307-cmsis-dap-avr-medbg`, or set `-DMUPP_AVR_USB_ID=medbg` with the options of the preset `ydch32v307-cmsis-dap`.
+For OpenMUPP v1, set `-DMUPP_AVR_USB_ID=medbg` with the preset `openmuppv1-cmsis-dap`.
+For the YD-CH32V307VCT6 board, use the preset `ydch32v307-cmsis-dap-avr-medbg`.
 The option needs `MUPP_CMSIS_DAP_AVR` and the `cmsis-dap` personality alone.
 The image name has `-medbg` at the end of its tag.
 
@@ -115,11 +120,33 @@ The file `etc/70-openmupp-cmsis-dap.rules` gives access to the USB device, for t
 ## Wiring
 
 The ISP signals use the pins of the JTAG port.
-All signals are 3.3 V. Connect only a target that runs at 3.3 V, or use an external level shifter.
-The YD board has no target power switch: the target needs its own supply.
-Connect the target GND to the probe GND.
+
+### OpenMUPP v1 board
+
+Plug the AVR adapter `adapter-avr-jtag-isp` onto the target connector J4.
+This adapter is variant A of the AVR adapters, with the adapter ID of slot 1.
+It has three target connectors: the Atmel-ICE 10-pin connector (1.27 mm), the AVR JTAG 10-pin connector (2.54 mm) and the 6-pin ISP connector (2 × 3).
+Connect only one target connector at a time.
+The schematic of the adapter is in [adapters/](https://github.com/OpenMUPP/openmupp-v1/tree/dev/adapters) of the board repository.
+The [board repository](https://github.com/OpenMUPP/openmupp-v1) also has the pin map of J4.
+
+- The level shifters adapt the signals to targets from 1.2 V to 5 V. The probe reads the target voltage on J4 pin 1 (`VTREF`).
+- The probe can supply the target on J4 pin 1 at 3.3 V or 5 V, up to about 300 mA (see [Target power on OpenMUPP v1](boards.md#target-power-on-openmupp-v1)).
+  The EDBG parameter `TARGET_POWER` switches on 3.3 V only. A supply that is on stays on, also at 5 V. `ID_DAP_Vendor2` also selects 5 V.
+  The firmware does not switch on the supply when the target has its own supply.
+- RESET (J4 pin 12) is an open-drain output: the FET Q1 pulls it low. The probe has a 10 kΩ pull-up on this pin.
+- At each `ENTER_PROGMODE` and `ACTIVATE_PHYSICAL`, the firmware reads the adapter ID again.
+  With an adapter fault, it refuses the connect. With another adapter or no adapter, the connect works, and the debug log shows a warning (see [Adapter ID and board ID](boards.md#adapter-id-and-board-id)).
+- The ISP engine sets `DIR_OUT` high after SCK, MOSI and the other pins of the `DIR_OUT` group become outputs. It sets `DIR_OUT` low before they become inputs.
+- The connect self-test runs when the ISP engine starts (see [OpenMUPP v1 probe board](boards.md#openmupp-v1-probe-board)).
 
 ### YD-CH32V307VCT6 board
+
+The YD-CH32V307VCT6 board has no level shifters and no target power switch:
+
+- All signals are 3.3 V. Connect only a target that runs at 3.3 V, or use an external level shifter.
+- The target needs its own supply.
+- Connect the target GND to the probe GND.
 
 The [pinout image](boards.md#yd-ch32v307vct6-development-board) shows the ISP pins.
 
@@ -137,14 +164,6 @@ The [pinout image](boards.md#yd-ch32v307vct6-development-board) shows the ISP pi
 - Connect PB0 to the target VCC. The probe reads the target voltage there. The pin must not get more than 3.3 V.
 - RESET is an open-drain output. The AVR chip has an internal pull-up on RESET.
 - The JTAG fast path link (PB13 to PC10) is not necessary for ISP.
-
-### OpenMUPP v1 board
-
-The board definition of OpenMUPP v1 (`openmuppv1`) has the AVR pins.
-The ISP engine sets `DIR_OUT` high after SCK, MOSI and the other pins of the `DIR_OUT` group become outputs. It sets `DIR_OUT` low before they become inputs.
-The connect self-test runs when the ISP engine starts (see [OpenMUPP v1 probe board](boards.md#openmupp-v1-probe-board)).
-The adapter that maps the target connector J4 to the ICSP pins is part of the board design.
-See the [board repository](https://github.com/OpenMUPP/openmupp-v1) for the pin map of J4.
 
 ## avrdude commands
 
@@ -176,10 +195,15 @@ The DWEN fuse enables it. When DWEN is programmed, ISP does not work.
 
 ### Wiring
 
-On the YD-CH32V307VCT6 board, connect PB12 (drive, P3-46) and PB11 (read-back, P2-42) to the RESET pin of the target.
-Keep the ISP wires connected, because ISP sets and clears the DWEN fuse.
-The target needs its pull-up on RESET (10 kOhm or more). Remove a capacitor on RESET.
-Connect the target GND to the probe GND. Only 3.3 V targets.
+On OpenMUPP v1, debugWIRE uses RESET (J4 pin 12). The AVR adapter connects this pin to all three target connectors. The FET Q1 drives the line, and PB11 reads it back.
+The probe has a 10 kΩ pull-up on this pin. Thus the target needs no pull-up on RESET.
+If possible, remove the pull-up of the target: with it, the total pull-up on RESET is stronger than 10 kΩ.
+
+On the YD-CH32V307VCT6 board, connect PB12 (drive, P3-46) and PB11 (read-back, P2-42) to the RESET pin of the target. Use only 3.3 V targets, and connect the target GND to the probe GND.
+The YD board has no pull-up on RESET. Thus the target needs its pull-up on RESET (10 kOhm or more).
+
+Keep the ISP connection, because ISP sets and clears the DWEN fuse.
+Remove a capacitor on RESET.
 The target clock must be 282 kHz or more (see [boards.md](boards.md)).
 
 ### Enable debugWIRE
@@ -228,7 +252,10 @@ Bloom and AVaRICE with avr-gdb can also debug these chips over JTAG (see [JTAG d
 
 ISP and JTAG use the same probe pins, but different pins of the target.
 Connect one interface at a time.
-The same rules as for ISP apply: 3.3 V targets only, the target has its own supply, and the target GND connects to the probe GND (see [Wiring](#wiring)).
+On OpenMUPP v1, use the AVR JTAG 10-pin connector or the Atmel-ICE 10-pin connector of the AVR adapter (see [OpenMUPP v1 board](#openmupp-v1-board)).
+
+On the YD-CH32V307VCT6 board, connect the pins of the table below.
+The same rules as for ISP apply: 3.3 V targets only, the target has its own supply, and the target GND connects to the probe GND (see [YD-CH32V307VCT6 board](#yd-ch32v307vct6-board)).
 
 | JTAG signal | Probe pin | Header pin | 10-pin AVR JTAG header of the target | Seeeduino Lite, Arduino Leonardo (ATmega32U4) |
 |---|---|---|---|---|
@@ -291,7 +318,8 @@ Each new host connection starts at 200 kHz again.
 | 1 MHz (factory setting of many chips) | 250 kHz | No `-B` (200 kHz), or `-B 125kHz` |
 
 - Below 1125 kHz, the probe uses the bit-bang engine at the requested rate.
-- From 1125 kHz, the probe uses the JTAG fast path (SPI and DMA, see [boards.md](boards.md#yd-ch32v307vct6-development-board)). The fast path needs the link from PB13 to PC10. Without the link, JTAG fails at 1125 kHz and more.
+- From 1125 kHz, the probe uses the JTAG fast path (SPI and DMA, see [JTAG fast path](usb-device.md#jtag-fast-path)). The fast path needs the link from PB13 to PC10. Without the link, JTAG fails at 1125 kHz and more.
+  On OpenMUPP v1, R10 (0 Ω) on the board is the link. Its hardware test is open ([issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)). On the YD-CH32V307VCT6 board, use a wire as the link.
 - TCK is never faster than the request.
 - JTAG debug on an ATmega2560 at 16 MHz passed up to TCK 4.5 MHz, and failed at 9 MHz (see [Debug clock](#debug-clock)).
 
@@ -428,6 +456,9 @@ Thus always give `-B`.
 - When a chip does not answer, try a lower SCK. A wrong fuse setting can select a clock that is much slower than you expect.
 
 ## Hardware test
+
+All AVR hardware tests used the YD-CH32V307VCT6 board. It has the same MCU family and the same probe pins as OpenMUPP v1, but no level shifters.
+The AVR tests on OpenMUPP v1 are open.
 
 The test used a YD-CH32V307VCT6 board and a Seeeduino Lite (ATmega32U4) with a 3.3 V supply.
 
