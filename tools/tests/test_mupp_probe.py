@@ -886,6 +886,47 @@ class UartCommandTest(unittest.TestCase):
         self.assertIn("ID_DAP_Vendor6", err)
 
 
+class VppSettingCheckReplyTest(unittest.TestCase):
+    def test_done(self):
+        mp.check_vpp_setting_reply([0x83, 0x00, 0x01])
+
+    def test_no_command(self):
+        with self.assertRaisesRegex(mp.ProbeError, "ID_DAP_Vendor3"):
+            mp.check_vpp_setting_reply([0xFF])
+
+    def test_failed_store(self):
+        with self.assertRaisesRegex(mp.ProbeError, "store"):
+            mp.check_vpp_setting_reply([0x83, 0xFF, 0x00])
+
+    def test_other_response(self):
+        for reply in ([], [0x84, 0x00, 0x00], [0x83, 0x00], [0x83, 0x00, 0x02]):
+            with self.assertRaises(mp.ProbeError):
+                mp.check_vpp_setting_reply(reply)
+
+
+class VppSettingCommandTest(unittest.TestCase):
+    def run_main(self, argv, devices):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            result = mp.main(["vpp-setting", *argv], fake_usb(devices))
+        return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_operations(self):
+        for operation, code, setting in (("off", 0, 0), ("on", 1, 1), ("status", 2, 1)):
+            device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x83, 0x00, setting])
+            result, out, _ = self.run_main([operation], [device])
+            self.assertEqual(result, 0)
+            self.assertEqual(device.writes, [(0x03, bytes([0x83, code]))])
+            self.assertEqual(out, "VPP without an adapter: %s\n" % ("on" if setting else "off"))
+
+    def test_image_without_the_command(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0xFF])
+        result, out, err = self.run_main(["on"], [device])
+        self.assertEqual(result, 1)
+        self.assertEqual(out, "")
+        self.assertIn("ID_DAP_Vendor3", err)
+
+
 class IdReportLinesTest(unittest.TestCase):
     def test_known_board_and_adapter(self):
         lines = mp.id_report_lines(bytes([0x84, 0, 1, 1, 1, 5, 1]))

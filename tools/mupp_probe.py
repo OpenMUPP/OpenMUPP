@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Host control of the probe: the USB personality of a multi image
 (MUPP_PERSONALITIES), the bootloader, the RISC-V bridge, the target power,
-VPP, the wire mode of the UART, and the firmware version, the board
-revision and the adapter.
+VPP and its setting "VPP without an adapter", the wire mode of the UART,
+and the firmware version, the board revision and the adapter.
 
 "switch" switches the personality or starts the bootloader:
 openmupp-bootloader on the STM32F1 boards, the ROM USB DFU on the STM32H5
@@ -84,6 +84,18 @@ after the script ends, until "vpp off", a USB reset or a suspend of the
 dongle.
 See docs/cmsis-dap.md, "VPP control".
 
+"vpp-setting" stores the setting "VPP without an adapter" on or off, or reads
+it. When it is on, "vpp" works with no adapter on J4 (pin 16 open), up to
+14700 mV. It never allows VPP for an adapter fault or an unknown adapter. The
+script sends ID_DAP_Vendor3 on interface 0:
+
+    [0x83][0] store off, [0x83][1] store on, [0x83][2] only read
+    -> response [0x83][status][setting], 0 = done, 0xFF = failed store
+
+The setting stays after a reset and a power cycle. Only a board with an
+adapter ID (OpenMUPP v1), with an image that has the RISC-V bridge, has the
+command. See docs/cmsis-dap.md, "VPP without an adapter".
+
 "reset" resets the dongle: the switch request on EP0 with the reset code
 0xB1. Each personality of each image accepts it. The dongle starts again
 with its stored personality and bridge mode, and with the target supply and
@@ -136,6 +148,8 @@ Usage:
     python3 mupp_probe.py vpp on 12000
     python3 mupp_probe.py vpp off
     python3 mupp_probe.py vpp status
+    python3 mupp_probe.py vpp-setting on
+    python3 mupp_probe.py vpp-setting status
     python3 mupp_probe.py reset --serial 0123456789AB
 
 A device with a known ID, but with strings that the tool cannot read, is
@@ -146,7 +160,7 @@ for a dongle with an ID or a product string that the tool does not know.
 An ID that the tool does not know, or that two personalities share (1209:0001),
 has an unknown personality: --active names
 it. Without it, the EP0 request still works, but not the fallback command,
-and "bridge", "power", "uart" and "adapter" do not find the dongle.
+and "bridge", "power", "uart", "adapter", "vpp" and "vpp-setting" do not find the dongle.
 The wait after a switch looks for the standard IDs of the target.
 
 Needs pyusb (and libusb). On Windows, interface 0 needs the WinUSB driver.
@@ -209,6 +223,7 @@ FW_UPDATE_KEY = 0xAA
 DAP_VENDOR0 = 0x80
 DAP_VENDOR1 = 0x81
 DAP_VENDOR2 = 0x82
+DAP_VENDOR3 = 0x83
 DAP_VENDOR4 = 0x84
 DAP_VENDOR5 = 0x85
 DAP_VENDOR6 = 0x86
@@ -226,6 +241,8 @@ POWER_NOT_SUPPORTED = 0xFF
 # The operations of ID_DAP_Vendor6, and the names of its modes
 UART_OPS = {"normal": 0, "single": 1, "status": 2}
 UART_MODES = {0: "normal (two wires)", 1: "single wire"}
+# The operations of ID_DAP_Vendor3
+VPP_SETTING_OPS = {"off": 0, "on": 1, "status": 2}
 # The operations and the status codes of ID_DAP_Vendor5
 VPP_OPS = {"off": 0, "on": 1, "status": 2}
 VPP_REFUSED, VPP_NO_LEVEL, VPP_TARGET_FAULT = 1, 2, 3
@@ -356,6 +373,17 @@ def check_uart_reply(reply):
     if reply[:1] == bytes([DAP_INVALID]):
         raise ProbeError("the firmware does not know ID_DAP_Vendor6: the board has no UART_TX_DIR, or the firmware is too old")
     if len(reply) < 3 or reply[0] != DAP_VENDOR6 or reply[1] != 0 or reply[2] not in UART_MODES:
+        raise ProbeError("unexpected response %s" % reply.hex())
+
+
+def check_vpp_setting_reply(reply):
+    """Raises ProbeError when the response does not confirm the setting "VPP without an adapter"."""
+    reply = bytes(reply)
+    if reply[:1] == bytes([DAP_INVALID]):
+        raise ProbeError("the firmware does not know ID_DAP_Vendor3: the board has no adapter ID, the image has no RISC-V bridge, or the firmware is too old")
+    if len(reply) >= 2 and reply[0] == DAP_VENDOR3 and reply[1] == DAP_INVALID:
+        raise ProbeError("the firmware could not store the setting")
+    if len(reply) < 3 or reply[0] != DAP_VENDOR3 or reply[1] != 0 or reply[2] not in (0, 1):
         raise ProbeError("unexpected response %s" % reply.hex())
 
 
@@ -830,6 +858,14 @@ def command_vpp(usb, args):
     return 0
 
 
+def command_vpp_setting(usb, args):
+    reply = run_dap_command(usb, args, bytes([DAP_VENDOR3, VPP_SETTING_OPS[args.operation]]), check_vpp_setting_reply)
+    if reply is None:
+        return 1
+    print("VPP without an adapter: %s" % ("on" if bytes(reply)[2] else "off"))
+    return 0
+
+
 def add_selection_options(parser, default):
     parser.add_argument("--serial", default=default, help="the serial number of the dongle (the chip UID)")
     parser.add_argument("--id", default=default, type=parse_usb_id, metavar="VID:PID", help="select the dongle by this USB ID (hexadecimal), without the product string check")
@@ -854,10 +890,12 @@ def main(argv=None, usb=None):
     vpp = commands.add_parser("vpp", help="set VPP on J4 pin 19, switch it off or read the VPP senses, for the hardware test (OpenMUPP v1)")
     vpp.add_argument("operation", choices=tuple(VPP_OPS))
     vpp.add_argument("millivolts", nargs="?", type=int, help="the VPP level for on, 5000 to 14700")
+    vpp_setting = commands.add_parser("vpp-setting", help='store or show the setting "VPP without an adapter" (OpenMUPP v1)')
+    vpp_setting.add_argument("operation", choices=tuple(VPP_SETTING_OPS))
     reset = commands.add_parser("reset", help="reset the dongle")
     # The options also work after the command. SUPPRESS keeps a value from
     # before the command.
-    for subparser in (show, switch, bridge, power, uart, adapter, vpp, reset):
+    for subparser in (show, switch, bridge, power, uart, adapter, vpp, vpp_setting, reset):
         add_selection_options(subparser, argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.active is not None and (args.id is None or personality_of(*args.id) is not None):
@@ -870,7 +908,7 @@ def main(argv=None, usb=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "reset": command_reset}[args.command](usb, args)
+    return {"show": command_show, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)
 
 
 if __name__ == "__main__":

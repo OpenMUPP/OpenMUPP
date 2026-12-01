@@ -632,6 +632,14 @@ When the setting is on, VPP is also allowed with no adapter on J4 (pin 16 open).
 The setting never allows VPP on an adapter fault (pin 16 shorted), an unknown adapter or an adapter that is not slot 8 or 9.
 See [Adapter ID and board ID](boards.md#adapter-id-and-board-id).
 
+`tools/mupp_probe.py` sends the command from the host:
+
+```sh
+python3 tools/mupp_probe.py vpp-setting on
+python3 tools/mupp_probe.py vpp-setting status
+python3 tools/mupp_probe.py vpp-setting off
+```
+
 ## VPP control
 
 The vendor command `ID_DAP_Vendor5` (`0x85`) controls VPP on J4 pin 19, for the hardware test of the VPP driver (`src/protocol/Vpp.h`).
