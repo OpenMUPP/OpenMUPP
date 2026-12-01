@@ -219,3 +219,38 @@ TEST_CASE("Target supply: poll() switches off after a refused connect of a proto
    CHECK_FALSE(b.power.isOn());
    CHECK(b.hardware.selections.back() == Supply::Off);
 }
+
+TEST_CASE("Target supply: a target with its own supply from 1.2 V up is refused") {
+   // 1786 mV is a 1.8 V target as OpenMUPP v1 measures it.
+   for(const uint16_t mv : { 1160, 1200, 1786, 3300 }) {
+      CAPTURE(mv);
+      Bench b;
+      b.hardware.externalMv = mv;
+      CHECK(b.power.switchOn(Supply::V3v3) == Result::Refused);
+      CHECK(b.hardware.selections.empty());
+   }
+}
+
+TEST_CASE("Target supply: a rail that still rises through the sense filter switches on") {
+   // A good 3.3 V rail reads about 2.5 V settleMs after the switch-on
+   // (R5, R6, C4 of OpenMUPP v1, and the turn-on time of the switch).
+   Bench b;
+   b.hardware.loadedMv = 2500;
+   CHECK(b.power.switchOn(Supply::V3v3) == Result::Ok);
+   CHECK(b.power.isOn());
+}
+
+TEST_CASE("Target supply: a rail that stays below railUpMillivolts goes off") {
+   Bench b;
+   b.hardware.loadedMv = TargetPower::railUpMillivolts;
+   CHECK(b.power.switchOn(Supply::V3v3) == Result::Refused);
+   CHECK(b.hardware.selections == Selections{ Supply::V3v3, Supply::Off });
+
+   Bench polled;
+   REQUIRE(polled.power.switchOn(Supply::V3v3) == Result::Ok);
+   polled.hardware.loadedMv = 1500;
+   for(unsigned i = 1; i <= TargetPower::lowChecksToOff; ++i) {
+      polled.power.poll(i * TargetPower::pollIntervalMs);
+   }
+   CHECK_FALSE(polled.power.isOn());
+}

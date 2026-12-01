@@ -31,7 +31,7 @@
 // refuses, and the supply stays off, when the voltage does not drop in
 // dischargeTimeoutMs.
 //
-// After the switch-on, the voltage must be above externalSupplyMillivolts
+// After the switch-on, the voltage must be above railUpMillivolts
 // settleMs later. Else the rail has a short circuit or an overload: the
 // supply goes off again, and switchOn() refuses.
 //
@@ -39,7 +39,7 @@
 // never switches off by itself.
 //
 // poll() switches the supply off when the voltage stays at or below
-// externalSupplyMillivolts, as the original firmware does: the target
+// railUpMillivolts: the target
 // pulls the rail down, or an external supply with a lower voltage
 // back-feeds it. poll() and switchOn() also take a fault of the hardware:
 // the fault interrupt switched the supply off, and TargetPower counts it.
@@ -55,8 +55,15 @@ namespace protocol {
 
 class TargetPower {
    public:
-   // A target voltage above this level is a live supply
-   static constexpr uint16_t externalSupplyMillivolts = 1800;
+   // With the switches off, a target voltage above this level is a live
+   // supply. It is below 1.2 V, the lowest target voltage of the level
+   // shifters, so each usable target refuses the switch-on.
+   static constexpr uint16_t externalSupplyMillivolts = 1000;
+   // With a switch on, the rail has come up above this level. It is far
+   // below 3.3 V: the sense filter of OpenMUPP v1 (R5, R6, C4: tau 5 ms)
+   // reads only about 2.5 V of a good 3.3 V rail settleMs after the
+   // switch-on.
+   static constexpr uint16_t railUpMillivolts = 1800;
    // Time from the switch-on to the first check of the voltage
    static constexpr uint16_t settleMs = 10;
    // Time between two checks in poll()
@@ -129,9 +136,9 @@ class TargetPower {
    }
 
    private:
-   // True when the voltage of the sense is above externalSupplyMillivolts.
-   // No value when the measurement fails.
-   [[nodiscard]] std::optional<bool> isLive();
+   // True when the voltage of the sense is above levelMillivolts. No
+   // value when the measurement fails.
+   [[nodiscard]] std::optional<bool> isAbove(uint16_t levelMillivolts);
    // True when the voltage drops below max3v3Millivolts in
    // dischargeTimeoutMs.
    [[nodiscard]] bool waitBelow3v3();

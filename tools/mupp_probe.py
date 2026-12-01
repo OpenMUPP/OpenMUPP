@@ -65,7 +65,7 @@ on interface 0:
 
 The firmware refuses "on" when the target has its own supply, or when the
 rail has a short circuit or an overload. After "off", the rail can stay above
-1.8 V for some time and "on" is refused too: wait until "status" shows less.
+1.0 V for some time and "on" is refused too: wait until "status" shows less.
 The supply stays on after the script ends. See docs/cmsis-dap.md,
 "Target power".
 
@@ -353,8 +353,8 @@ def check_power_reply(reply):
     if reply[1] == POWER_REFUSED:
         raise ProbeError(
             "the firmware refused the switch-on, the target voltage is %d mV. "
-            "Above 1.8 V: the target has its own supply, or the rail did not discharge yet. "
-            "Below it: a short circuit, an overload or a failed measurement" % millivolts
+            "Causes: the target has its own supply (above 1.0 V before the switch-on), "
+            "the rail did not discharge yet, a short circuit, an overload or a failed measurement" % millivolts
         )
     if reply[1] == POWER_NOT_SUPPORTED:
         raise ProbeError("the firmware refused the operation: the board has no power switch")

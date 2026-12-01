@@ -959,7 +959,7 @@ The firmware calculates the voltage from the mean of 8 conversions, with a 3.3 V
 The firmware protects the target and the adapter.
 `ID_DAP_Vendor2` of the CMSIS-DAP personality uses the same protections (`src/protocol/TargetPower.h`):
 
-- `OUT 3300` gives `FAILED` and keeps the supply off when the voltage is above 1.8 V.
+- `OUT 3300` gives `FAILED` and keeps the supply off when the voltage is above 1.0 V.
   The target then has its own supply, and two supplies on one rail can do damage.
 - `OUT 3300` gives `FAILED` and keeps the supply off when the firmware cannot measure the voltage.
 - The firmware switches the supply on, and waits 10 ms.

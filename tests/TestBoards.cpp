@@ -754,7 +754,7 @@ TEST_CASE("The Vref scale gives the target voltage from the ADC reading") {
    CHECK(board::vrefMillivolts(2048, 2) == 3301);
    CHECK(board::vrefMillivolts(2047, 2) == 3299);
    CHECK(board::vrefMillivolts(4095, 2) == 6600);
-   // The threshold of the power switch (1.8 V) is 1117 LSB
+   // 1.8 V at the target is 1117 LSB
    CHECK(board::vrefMillivolts(1116, 2) == 1799);
    CHECK(board::vrefMillivolts(1117, 2) == 1800);
    CHECK(board::vrefMillivolts(4095, 1) == 3300);

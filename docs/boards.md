@@ -144,7 +144,7 @@ A `wch-link` image has no serial port and no UART bridge (see [WCH-Link personal
 
 | LED | Meaning |
 |---|---|
-| Power | On when the Vref pin has a voltage above 1.8 V. Off when the voltage is below 1.5 V. The dongle measures the voltage each 100 ms. |
+| Power | On when the target can be used: the Vref pin has a voltage above 1.15 V. The level shifters work from 1.2 V, and the 50 mV margin is for the measurement error. Off when the voltage is below 1.05 V. The dongle measures the voltage each 100 ms. |
 | State | Off when the dongle is idle. One flash of 40 ms for each command of the host (Versaloon, CMSIS-DAP or WCH-Link). |
 | USB | On when the host has configured the USB device. |
 
