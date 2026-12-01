@@ -361,7 +361,7 @@ The firmware uses the sequence above, with these values:
   When `+5V` is below 4.4 V or above 5.5 V, or the firmware cannot read it, the firmware refuses 5 V. The supply then stays as it was.
   4.4 V is the USB minimum at a low-power device.
   5.5 V is the USB-C maximum. The 5 V switch does not decrease the voltage, so a higher `+5V` goes directly to the target.
-- 10 ms after the switch-on, `VTREF` must be above 1.8 V. Else the firmware turns the switch off again and refuses.
+- 10 ms after the switch-on, `VTREF` must be above 2.9 V. Else the firmware turns the switch off again and refuses.
 
 The fault inputs PA11 and PA12 have an EXTI interrupt on the falling edge.
 The interrupt sets both enable pins low at once.

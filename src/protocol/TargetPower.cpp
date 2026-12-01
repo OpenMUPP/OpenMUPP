@@ -45,7 +45,7 @@ void TargetPower::poll(uint64_t nowMs) {
       return;
    }
    lastCheckMs_ = nowMs;
-   const auto live = isLive();
+   const auto live = isAbove(railUpMillivolts);
    // A failed measurement says nothing about the rail.
    if(!live) {
       return;
@@ -98,7 +98,7 @@ TargetPower::Result TargetPower::switchOn(Supply supply) {
    } else {
       // The voltage at the Vref pin is the target supply, as long as the
       // switches are off.
-      const auto external = isLive();
+      const auto external = isAbove(externalSupplyMillivolts);
       if(!external || *external) {
          return Result::Refused;
       }
@@ -107,7 +107,7 @@ TargetPower::Result TargetPower::switchOn(Supply supply) {
    supply_ = supply;
    lowChecks_ = 0;
    delay_.milliseconds(settleMs);
-   const auto live = isLive();
+   const auto live = isAbove(railUpMillivolts);
    if(!live || !*live) {
       switchOff();
       return Result::Refused;
@@ -135,12 +135,12 @@ bool TargetPower::waitBelow3v3() {
    }
 }
 
-std::optional<bool> TargetPower::isLive() {
+std::optional<bool> TargetPower::isAbove(uint16_t levelMillivolts) {
    const auto value = hardware_.senseMillivolts();
    if(!value) {
       return std::nullopt;
    }
-   return *value > externalSupplyMillivolts;
+   return *value > levelMillivolts;
 }
 
 } // namespace protocol

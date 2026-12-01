@@ -79,10 +79,10 @@ TEST_CASE("Target power: read changes nothing") {
    CHECK(d.hardware.switches.empty());
 }
 
-TEST_CASE("Target power: on is refused above 1.8 V, and the supply stays off") {
+TEST_CASE("Target power: on is refused above 1.0 V, and the supply stays off") {
    Dap d;
    d.hardware.externalMv = TargetPower::externalSupplyMillivolts + 1;
-   CHECK(d.run({ vendor2, on }) == Bytes{ vendor2, refused, 0x09, 0x07, sOff });
+   CHECK(d.run({ vendor2, on }) == Bytes{ vendor2, refused, 0xE9, 0x03, sOff });
    CHECK(d.hardware.switches.empty());
    CHECK_FALSE(d.power.isOn());
 }
