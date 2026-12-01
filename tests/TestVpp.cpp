@@ -66,9 +66,9 @@ TEST_CASE("VPP: a step down waits for the discharge and keeps VPP_ON low") {
    REQUIRE(b.vpp.switchOn(14000) == Result::Ok);
    b.board.events.clear();
    const uint32_t start = b.board.nowMs;
-   CHECK(b.vpp.switchOn(5000) == Result::Ok);
-   CHECK(near(b.board.outputMv, 5000));
-   // 9 V at 13 mV/ms
+   CHECK(b.vpp.switchOn(5500) == Result::Ok);
+   CHECK(near(b.board.outputMv, 5500));
+   // 8.5 V at 13 mV/ms
    CHECK(b.board.nowMs - start > 600);
    // The target pin goes from VPP to 0 V, never to the run level
    REQUIRE(b.board.events.size() >= 2);
@@ -79,8 +79,8 @@ TEST_CASE("VPP: a step down waits for the discharge and keeps VPP_ON low") {
    CHECK(b.board.events[b.board.events.size() - 2] == "on 1");
 }
 
-TEST_CASE("VPP: the levels 5 V, 12 V and 14 V") {
-   for(const uint16_t mv : { 5000, 12000, 14000 }) {
+TEST_CASE("VPP: the levels 5.5 V, 12 V and 14 V") {
+   for(const uint16_t mv : { 5500, 12000, 14000 }) {
       CAPTURE(mv);
       Bench b;
       CHECK(b.vpp.switchOn(mv) == Result::Ok);
@@ -92,7 +92,7 @@ TEST_CASE("VPP: a level out of range or above a limit is refused, VPP stays as i
    Bench b;
    REQUIRE(b.vpp.switchOn(12000) == Result::Ok);
    b.board.events.clear();
-   CHECK(b.vpp.switchOn(4999) == Result::Refused);
+   CHECK(b.vpp.switchOn(5499) == Result::Refused);
    CHECK(b.vpp.switchOn(14701) == Result::Refused);
    CHECK(b.vpp.switchOn(13001, 13000) == Result::Refused);
    CHECK(b.board.events.empty());
@@ -119,6 +119,51 @@ TEST_CASE("VPP: the limit of the gate refuses a higher level") {
    CHECK(b.vpp.switchOn(13500) == Result::Refused);
    CHECK_FALSE(b.board.enable);
    CHECK(b.vpp.switchOn(12000) == Result::Ok);
+}
+
+TEST_CASE("VPP: a level above the limit of the gate keeps VPP as it was") {
+   Bench b;
+   b.gate.limit = 12500;
+   REQUIRE(b.vpp.switchOn(12000) == Result::Ok);
+   b.board.events.clear();
+   CHECK(b.vpp.switchOn(12600) == Result::Refused);
+   CHECK(b.board.events.empty());
+   CHECK(b.vpp.level() == 12000);
+   CHECK(b.board.on);
+}
+
+TEST_CASE("VPP: a refused level takes the limit of a new adapter for the overvoltage check") {
+   Bench b;
+   b.gate.limit = 13500;
+   REQUIRE(b.vpp.switchOn(12000) == Result::Ok);
+   b.gate.limit = 12500;
+   CHECK(b.vpp.switchOn(13000) == Result::Refused);
+   CHECK(b.vpp.level() == 12000);
+   b.board.outputMv = 12500 + protocol::Vpp::toleranceMillivolts + 1;
+   CHECK(b.vpp.poll(1000));
+   CHECK_FALSE(b.vpp.isOn());
+}
+
+TEST_CASE("VPP: a new adapter with a limit equal to the level keeps VPP on") {
+   Bench b;
+   b.gate.limit = 13500;
+   REQUIRE(b.vpp.switchOn(12500) == Result::Ok);
+   b.gate.limit = 12500;
+   CHECK(b.vpp.switchOn(12600) == Result::Refused);
+   CHECK(b.vpp.isOn());
+   CHECK(b.vpp.level() == 12500);
+}
+
+TEST_CASE("VPP: a level above the limit of a new adapter switches VPP off when VPP is above it") {
+   Bench b;
+   b.gate.limit = 13500;
+   REQUIRE(b.vpp.switchOn(13000) == Result::Ok);
+   b.gate.limit = 12500;
+   CHECK(b.vpp.switchOn(12600) == Result::Refused);
+   CHECK_FALSE(b.vpp.isOn());
+   CHECK_FALSE(b.board.on);
+   CHECK_FALSE(b.board.enable);
+   CHECK(b.board.pullDown);
 }
 
 TEST_CASE("VPP: no level in 2 s switches VPP off") {

@@ -371,6 +371,8 @@ The next `ID_DAP_Vendor2` response reports the fault to the host.
 ### VPP sequence
 
 The DAC on PA5 sets VPP from 5 V to 14 V. A higher DAC voltage gives a lower VPP.
+The boost cannot make less than its input: while it is off, it passes VBUS minus the drop of D3 through.
+On the first board, this is 5.13 V.
 With the DAC off, VPP is about 11.4 V. The hardware maximum is 14.7 V.
 The boost converter cannot pull its output down. Use this sequence for each change:
 
@@ -388,7 +390,9 @@ Limit the DAC setting to the maximum VPP of each target family.
 The host sets VPP with `ID_DAP_Vendor5` for the hardware test (see [VPP control](cmsis-dap.md#vpp-control)).
 The AVR and PIC high-voltage protocols do not use the driver yet.
 
-The driver accepts a level from 5 V to 14.7 V.
+The driver accepts a level from 5.5 V to 14.7 V.
+The minimum is 5.5 V, not 5 V, because the boost passes its input through (see [VPP sequence](#vpp-sequence)).
+No protocol needs less: the programming voltage of the PIC parts is 8 V or more.
 It refuses a level above the limit of the target family and above the limit of the adapter:
 
 | Adapter | Limit |
@@ -423,6 +427,7 @@ VPP goes off in these cases:
 - A short or an overvoltage while VPP is on. Each 10 ms, the main loop reads both senses. VPP goes off when a read fails, when `VPP_SENSE2` is more than 0.5 V below `VPP_SENSE`, or when `VPP_SENSE` is more than 100 mV above the limit of the switch-on.
 - A probe error: the error count of the state LED increases (see [Start-up and LEDs](#start-up-and-leds)).
 - The VPP rule does not allow VPP any more, for example after a refused connect or a change of the setting.
+- A switch-on is refused because the level is above the limit of the adapter, and VPP is above that limit. This occurs only after a change to an adapter with a lower limit.
 
 ## ST-Link/V2-1
 

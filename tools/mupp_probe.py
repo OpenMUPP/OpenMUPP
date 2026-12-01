@@ -77,7 +77,7 @@ ID_DAP_Vendor5 of the CMSIS-DAP personality on interface 0:
     -> response [0x85][status][level mV u16][sense mV u16][sense2 mV u16],
        0 = done, 1 = refused, 2 = no level in 2 s, 3 = short on pin 19
 
-The firmware accepts 5000 mV to 14700 mV. It refuses VPP when the adapter
+The firmware accepts 5500 mV to 14700 mV. It refuses VPP when the adapter
 does not allow it: only slot 8 (12.5 V at most), slot 9 (13.5 V at most),
 and no adapter with the setting "VPP without an adapter" on. VPP stays on
 after the script ends, until "vpp off", a USB reset or a suspend of the
@@ -410,7 +410,7 @@ def check_vpp_reply(reply):
     senses = " VPP_SENSE %d mV, VPP_SENSE2 %d mV" % (sense, sense2)
     if reply[1] == VPP_REFUSED:
         raise ProbeError(
-            "the firmware refused VPP: the level is out of range (5000 mV to 14700 mV) or above the limit of the adapter, "
+            "the firmware refused VPP: the level is out of range (5500 mV to 14700 mV) or above the limit of the adapter, "
             "the adapter does not allow VPP (see the adapter command), or another interface owns the target pins."
             + senses
         )
@@ -889,7 +889,7 @@ def main(argv=None, usb=None):
     adapter = commands.add_parser("adapter", help="show the firmware version, the board revision and the adapter (CMSIS-DAP personality)")
     vpp = commands.add_parser("vpp", help="set VPP on J4 pin 19, switch it off or read the VPP senses, for the hardware test (OpenMUPP v1)")
     vpp.add_argument("operation", choices=tuple(VPP_OPS))
-    vpp.add_argument("millivolts", nargs="?", type=int, help="the VPP level for on, 5000 to 14700")
+    vpp.add_argument("millivolts", nargs="?", type=int, help="the VPP level for on, 5500 to 14700")
     vpp_setting = commands.add_parser("vpp-setting", help='store or show the setting "VPP without an adapter" (OpenMUPP v1)')
     vpp_setting.add_argument("operation", choices=tuple(VPP_SETTING_OPS))
     reset = commands.add_parser("reset", help="reset the dongle")

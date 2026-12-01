@@ -10,8 +10,9 @@
 // switchOn() sets a level from minMillivolts to hardwareMaxMillivolts. It
 // refuses a level outside this range, above the limit of the target family
 // (the caller gives it), and above the limit of the gate. The gate reads the
-// adapter ID again at each switch-on (VppGate::check()). A refusal of the
-// gate also switches VPP off.
+// adapter ID again at each switch-on (VppGate::check()). A refused level
+// keeps VPP as it was. A refusal of the gate switches VPP off, and so does a
+// level above the limit of the gate while VPP is on above that limit.
 //
 // The change sequence:
 //
@@ -22,7 +23,7 @@
 //      and reference tolerances make the DAC value inexact, so the driver
 //      corrects the DAC by half of the error, but only while the output is
 //      steady: in a step down only the dividers discharge the capacitors
-//      (about 0.7 s from 14 V to 5 V). The level is there when VPP_SENSE
+//      (about 0.7 s from 14 V to 5.5 V). The level is there when VPP_SENSE
 //      is steady and in the window (level +- toleranceMillivolts, never
 //      above the limit) for settleReads reads. When this does not occur in
 //      levelTimeoutMs, VPP goes off and switchOn() replies NoLevel.
@@ -94,8 +95,11 @@ static_assert(vppDacCode(0) == 3888);
 
 class Vpp {
    public:
-   // The lowest level: the boost passes VBUS through below it
-   static constexpr uint16_t minMillivolts = 5000;
+   // The lowest level. While the boost is off, it passes VBUS minus the
+   // drop of D3 through (5.13 V on the first board), and it cannot go
+   // lower. 5.5 V keeps a margin for a VBUS up to about 5.6 V. No
+   // protocol needs less: VIHH of the PIC parts is 8 V or more.
+   static constexpr uint16_t minMillivolts = 5500;
    // The hardware maximum with the worst-case tolerances (docs/boards.md)
    static constexpr uint16_t hardwareMaxMillivolts = 14700;
    // The window of VPP_SENSE around the level. The ADC step is about 4 mV.
@@ -134,7 +138,8 @@ class Vpp {
 
    // Switches VPP on at `millivolts`, or changes the level. familyLimit:
    // the highest VPP of the target family. VPP is off after a result that
-   // is not Ok, except after a refused level: then VPP stays as it was.
+   // is not Ok, except after a refused level: then VPP stays as it was,
+   // unless it is above the limit of the gate.
    [[nodiscard]] Result switchOn(uint16_t millivolts, uint16_t familyLimit = hardwareMaxMillivolts);
    void switchOff();
 
