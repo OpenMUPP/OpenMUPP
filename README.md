@@ -281,7 +281,13 @@ See [docs/boards.md](docs/boards.md) for the board definitions and how to add a 
 ## Tools
 
 The Python package `openmupp` in `host/` gives the command `mupp`.
-It needs Python 3.9 or later. To install it, run this command in the root of the repository:
+It needs Python 3.9 or later. Install the released version from PyPI:
+
+```sh
+pipx install openmupp
+```
+
+To install the version of your checkout, run this command in the root of the repository:
 
 ```sh
 pipx install ./host
