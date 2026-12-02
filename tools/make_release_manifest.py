@@ -14,8 +14,8 @@ size and the sha256. The board and the personalities come from the file
 mupp-build.json of the build (CMakeLists.txt), the start address from the
 .hex file.
 
-The tool fails when a build is not a Release build, when the builds have
-different versions, or when --version is not the version of the builds.
+The tool fails when a build is not a Release build, when two builds have the
+same board and personalities, when the builds have different versions, or when --version is not the version of the builds.
 The unit tests are in tools/tests/test_make_release_manifest.py.
 """
 
@@ -104,6 +104,11 @@ def make_manifest(build_dirs, out_dir, version=None):
     (built_version,) = versions
     if version is not None and version != built_version:
         raise ValueError(f"the builds have version {built_version}, not {version}")
+    # The updater selects an image by this key (docs/development.md, "Release")
+    keys = [(e["board"], e["image_type"], tuple(e["personalities"])) for e in images]
+    duplicates = sorted({key for key in keys if keys.count(key) > 1})
+    if duplicates:
+        raise ValueError(f"more than one image for (board, image type, personalities): {duplicates}")
     images.sort(key=lambda entry: entry["file"])
     manifest = {"format": MANIFEST_FORMAT, "version": built_version, "images": images}
     with open(os.path.join(out_dir, "manifest.json"), "w") as manifest_file:

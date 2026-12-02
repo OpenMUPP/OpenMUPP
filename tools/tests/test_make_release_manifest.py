@@ -77,6 +77,13 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mrm.make_manifest([build], self.out, "v1.2.3")
 
+    def test_same_board_and_personalities_twice(self):
+        a = make_build(self.root, "mini", ["cmsis-dap"], "cmsis-dap")
+        os.rename(a, a + "-1")
+        b = make_build(self.root, "mini", ["cmsis-dap"], "cmsis-dap")
+        with self.assertRaises(ValueError):
+            mrm.make_manifest([a + "-1", b], self.out)
+
     def test_debug_build_is_refused(self):
         build = make_build(self.root, "mini", ["cmsis-dap"], "cmsis-dap", build_type="Debug")
         with self.assertRaises(ValueError):
