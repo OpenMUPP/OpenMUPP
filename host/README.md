@@ -55,14 +55,23 @@ The status bar then tells that a device is in use or without access.
 A failed read shows `-` in the list, the same as old firmware. The status bar shows the serial number and the error.
 A probe with firmware from before the identity request shows `-` for the board and the version.
 
-Select a probe to see its status panel. The panel shows the fields of `mupp status` and updates each second.
-For the selected probe, the CMSIS-DAP personality also claims the interface each second to read the adapter, the supply, VTREF, the bridge mode and the UART mode.
-Thus, do not select a CMSIS-DAP probe that a debugger uses.
+Select a probe to see its status panel. The panel shows the fields of `mupp status`.
+The identity fields update each second. They come from the identity request on EP0.
+The CMSIS-DAP fields are the adapter, the supply, VTREF, the bridge mode and the UART mode.
+To read them, the GUI claims the USB interface. A claim each second can make the start of a debugger fail, thus the GUI reads these fields only at these times:
+
+- when you select the probe,
+- after each action,
+- when you click "Refresh".
+
+The panel shows the time of the last read.
+When a read fails, for example because a debugger uses the probe, the panel keeps the old values and shows the error.
+The GUI does not try again until the next of these times.
 The buttons under the panel switch the personality, switch the target supply on and off, set the bridge mode and the UART mode, and reset the probe.
 The GUI shows only the buttons for the commands that the active personality and the firmware have.
 A button runs the `mupp` command with `--serial` of the probe, so it does the same checks and shows the same messages.
 The other buttons stay disabled until the command ends.
-The firmware reports a supply fault in one reply only: the next poll or the reply of "Power on" or "Power off".
+The firmware reports a supply fault in one reply only: the next CMSIS-DAP read or the reply of "Power on" or "Power off".
 The panel keeps "a fault switched it off" from either reply until you click "Clear fault", or until "Power on" succeeds without a new fault.
 
 ## Modules

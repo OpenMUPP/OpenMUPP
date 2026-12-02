@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The main window of mupp-gui and the worker thread that does all USB access."""
 
+import time
+
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
@@ -17,6 +19,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..probe import SUPPLY_FAULT_TEXT
+
+# The fields of read_status() that only a CMSIS-DAP read with a claim of the interface gives
+DAP_FIELDS = ("adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart")
 from .actions import actions, run_action, status_lines
 from .poll import COLUMNS, poll, row_texts
 
@@ -35,8 +40,8 @@ class ProbeWorker(QObject):
         super().__init__()
         self.usb = usb
         self.timer = None
-        # The serial number of the probe for the status panel. The GUI thread sets it: one assignment is atomic.
-        self.selected = None
+        # The serial number of the probe whose CMSIS-DAP fields the next poll reads, one time
+        self.dap_serial = None
 
     @Slot()
     def start(self):
@@ -49,18 +54,28 @@ class ProbeWorker(QObject):
 
     @Slot()
     def poll(self):
-        self.probes.emit(*poll(self.usb, self.selected))
+        serial, self.dap_serial = self.dap_serial, None
+        self.probes.emit(*poll(self.usb, serial))
+
+    @Slot(object)
+    def refresh(self, serial):
+        """Reads the CMSIS-DAP fields of this probe now. The timer never does: a claim each second can make
+        the start of a debugger fail. After a failed claim, the next read waits for the next request."""
+        self.dap_serial = serial
+        self.poll()
 
     @Slot(object, object)
     def run(self, serial, arguments):
-        """Runs an action. The poll waits, because it runs in the same thread."""
+        """Runs an action, then reads the fields again. The poll waits, because it runs in the same thread."""
         self.done.emit(*run_action(self.usb, serial, arguments))
-        self.poll()
+        self.refresh(serial)
 
 
 class MainWindow(QMainWindow):
     # (serial number, mupp arguments) to the worker
     action = Signal(object, object)
+    # The serial number of the probe whose CMSIS-DAP fields the worker reads now
+    refresh = Signal(object)
 
     def __init__(self, usb):
         super().__init__()
@@ -79,6 +94,8 @@ class MainWindow(QMainWindow):
         self.result = QLabel()
         self.result.setWordWrap(True)
         self.buttons = QHBoxLayout()
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.clicked.connect(self.refresh_clicked)
         self.button_actions = []
         # The serial numbers of the probes with a supply fault that the user did not clear yet
         self.faults = set()
@@ -87,10 +104,15 @@ class MainWindow(QMainWindow):
         self.pending = None
         # The read_status() of the selected probe
         self.current = None
+        # The serial number that selection_changed() saw last
+        self.selected = None
+        # The last CMSIS-DAP read of the selected probe: {"fields", "time", "error"}, or None
+        self.dap = None
 
         layout = QVBoxLayout()
         layout.addWidget(self.table, 1)
         layout.addWidget(self.status)
+        layout.addWidget(self.refresh_button)
         layout.addLayout(self.buttons)
         layout.addWidget(self.result)
         central = QWidget()
@@ -106,6 +128,7 @@ class MainWindow(QMainWindow):
         self.worker.probes.connect(self.show_probes)
         self.worker.done.connect(self.action_done)
         self.action.connect(self.worker.run)
+        self.refresh.connect(self.worker.refresh)
         self.poll_thread.start()
 
     def selected_serial(self):
@@ -115,7 +138,46 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def selection_changed(self):
-        self.worker.selected = self.selected_serial()
+        """A new selection reads the CMSIS-DAP fields one time. show_probes() selects the same row again: no read."""
+        serial = self.selected_serial()
+        if serial == self.selected:
+            return
+        self.selected = serial
+        self.dap = None
+        if serial is not None:
+            self.refresh.emit(serial)
+
+    def refresh_clicked(self):
+        if self.selected is not None:
+            self.refresh.emit(self.selected)
+
+    def merge_dap(self, status):
+        """status with the last CMSIS-DAP fields. A poll without a DAP read keeps them, a failed read marks them as old."""
+        if status is None or status["personality"] != "cmsis-dap":
+            return status
+        if status["dap_read"]:
+            fields = {key: status[key] for key in DAP_FIELDS}
+            if status["error"] is None:
+                self.dap = {"fields": fields, "time": time.strftime("%H:%M:%S"), "error": None}
+            elif self.dap is None:
+                self.dap = {"fields": fields, "time": None, "error": status["error"]}
+            else:
+                self.dap["error"] = status["error"]
+        if self.dap is None:
+            return status
+        # The fault report is one-shot: only the read that got it latches it
+        return dict(status, **dict(self.dap["fields"], supply_fault=status["supply_fault"] if status["dap_read"] else None))
+
+    def dap_note(self, status):
+        """The line about the age of the CMSIS-DAP fields in the panel."""
+        if status["personality"] != "cmsis-dap":
+            return []
+        if self.dap is None:
+            return ["CMSIS-DAP fields: not read. Click Refresh."]
+        if self.dap["error"] is None:
+            return ["CMSIS-DAP fields: read at %s. Click Refresh to read them again." % self.dap["time"]]
+        age = "from %s" % self.dap["time"] if self.dap["time"] else "not read"
+        return ["CMSIS-DAP fields: %s. The last read failed, the probe can be in use by another program: %s" % (age, self.dap["error"])]
 
     @Slot(object, str)
     def show_probes(self, rows, message):
@@ -131,7 +193,7 @@ class MainWindow(QMainWindow):
                 current = status
         if selected is not None and current is None:
             self.table.clearSelection()
-        self.show_status(current)
+        self.show_status(self.merge_dap(current))
         self.statusBar().showMessage(message)
 
     def show_status(self, status):
@@ -144,7 +206,7 @@ class MainWindow(QMainWindow):
         serial = status["serial"]
         if status["supply_fault"]:
             self.faults.add(serial)
-        self.status.setText("\n".join(status_lines(status, serial in self.faults)))
+        self.status.setText("\n".join(status_lines(status, serial in self.faults) + self.dap_note(status)))
         buttons = actions(status)
         if serial in self.faults:
             buttons.append(("Clear fault", None))
@@ -165,6 +227,7 @@ class MainWindow(QMainWindow):
 
     def set_busy(self, busy):
         self.busy = busy
+        self.refresh_button.setEnabled(not busy)
         for index in range(self.buttons.count()):
             self.buttons.itemAt(index).widget().setEnabled(not busy)
 

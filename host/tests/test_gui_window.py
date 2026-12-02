@@ -16,14 +16,14 @@ except ImportError as error:
 
 from openmupp.gui.window import MainWindow  # noqa: E402
 from openmupp.probe import STATUS_FIELDS  # noqa: E402
-from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, fake_usb  # noqa: E402
+from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, FakeUsbError, fake_usb  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
 
 def status(serial, board="stlinkv21", **fields):
     result = dict.fromkeys(STATUS_FIELDS)
-    result.update(serial=serial, board=board, personality="versaloon", version="v0.13.0")
+    result.update(serial=serial, board=board, personality="versaloon", version="v0.13.0", dap_read=False)
     result.update(fields)
     return result
 
@@ -127,7 +127,43 @@ class MainWindowTest(unittest.TestCase):
         self.wait_for(lambda: self.window.result.text().startswith("Failed: "))
         self.assertIn("a fault switched it off", self.window.result.text())
         # The polls after the action read no fault, the panel keeps it
-        writes = len(device.writes)
-        self.wait_for(lambda: len(device.writes) > writes + 5)
+        identities = len(device.ctrl_transfers)
+        self.wait_for(lambda: len(device.ctrl_transfers) >= identities + 2)
         self.wait_for(lambda: "Supply:        off, a fault switched it off" in self.window.status.text())
         self.assertIn("Clear fault", buttons(self.window))
+
+    def select_cmsis_dap(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", serial="A", ctrl_reply=DAP_IDENTITY_REPLY, reply=lambda request: DAP_REPLIES[request])
+        self.devices.append(device)
+        self.wait_for(lambda: self.window.table.rowCount() == 1)
+        self.window.table.selectRow(0)
+        self.wait_for(lambda: "Supply:        3.3V" in self.window.status.text())
+        return device
+
+    def test_timer_polls_do_not_claim(self):
+        # A claim each second can make the start of a debugger fail
+        device = self.select_cmsis_dap()
+        claims, identities = device.interface_calls.count("claim"), len(device.ctrl_transfers)
+        self.wait_for(lambda: len(device.ctrl_transfers) >= identities + 2)
+        self.assertEqual(device.interface_calls.count("claim"), claims)
+        self.assertIn("Supply:        3.3V", self.window.status.text())
+        self.assertIn("read at", self.window.status.text())
+
+    def test_refresh_reads_again(self):
+        device = self.select_cmsis_dap()
+        claims = device.interface_calls.count("claim")
+        self.window.refresh_button.click()
+        self.wait_for(lambda: device.interface_calls.count("claim") == claims + 1)
+
+    def test_failed_claim_keeps_the_old_values(self):
+        device = self.select_cmsis_dap()
+        device.claim_error = FakeUsbError("Resource busy", -6)
+        self.window.refresh_button.click()
+        self.wait_for(lambda: "The last read failed" in self.window.status.text())
+        self.assertIn("Resource busy", self.window.status.text())
+        self.assertIn("Supply:        3.3V", self.window.status.text())
+        self.assertIn("Power on", buttons(self.window))
+        # No retry until the next request
+        claims, identities = device.interface_calls.count("claim"), len(device.ctrl_transfers)
+        self.wait_for(lambda: len(device.ctrl_transfers) >= identities + 2)
+        self.assertEqual(device.interface_calls.count("claim"), claims)
