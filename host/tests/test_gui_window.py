@@ -103,3 +103,31 @@ class MainWindowTest(unittest.TestCase):
         self.window.table.selectRow(0)
         self.window.show_probes([status("A", personality="bootloader", board=None, version=None)], "")
         self.assertEqual(buttons(self.window), {})
+
+    def test_clear_fault_right_after_the_fault_poll(self):
+        fields = {"personality": "cmsis-dap", "supply": "off", "vtref_mv": 0}
+        self.window.show_probes([status("A", **fields)], "")
+        self.window.table.selectRow(0)
+        self.window.show_probes([status("A", supply_fault=True, **fields)], "")
+        buttons(self.window)["Clear fault"].click()
+        self.assertNotIn("fault", self.window.status.text())
+        self.assertNotIn("Clear fault", buttons(self.window))
+
+    def test_power_on_into_a_short_keeps_the_fault(self):
+        # The supply switch trips during the switch-on: the reply of "on" takes the fault report, the poll does not see it
+        replies = dict(DAP_REPLIES)
+        replies[bytes([0x82, 0x02])] = bytes([0x82, 0, 0, 0, 0])
+        replies[bytes([0x82, 0x01])] = bytes([0x82, 0, 0, 0, 0x80])
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", serial="A", ctrl_reply=DAP_IDENTITY_REPLY, reply=lambda request: replies[request])
+        self.devices.append(device)
+        self.wait_for(lambda: self.window.table.rowCount() == 1)
+        self.window.table.selectRow(0)
+        self.wait_for(lambda: "Power on" in buttons(self.window))
+        buttons(self.window)["Power on"].click()
+        self.wait_for(lambda: self.window.result.text().startswith("Failed: "))
+        self.assertIn("a fault switched it off", self.window.result.text())
+        # The polls after the action read no fault, the panel keeps it
+        writes = len(device.writes)
+        self.wait_for(lambda: len(device.writes) > writes + 5)
+        self.wait_for(lambda: "Supply:        off, a fault switched it off" in self.window.status.text())
+        self.assertIn("Clear fault", buttons(self.window))

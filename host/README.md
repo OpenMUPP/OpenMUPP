@@ -62,7 +62,8 @@ The buttons under the panel switch the personality, switch the target supply on 
 The GUI shows only the buttons for the commands that the active personality and the firmware have.
 A button runs the `mupp` command with `--serial` of the probe, so it does the same checks and shows the same messages.
 The other buttons stay disabled until the command ends.
-The firmware reports a supply fault in one reply only. The panel keeps "a fault switched it off" until you click "Clear fault" or switch the supply on again.
+The firmware reports a supply fault in one reply only: the next poll or the reply of "Power on" or "Power off".
+The panel keeps "a fault switched it off" from either reply until you click "Clear fault", or until "Power on" succeeds without a new fault.
 
 ## Modules
 

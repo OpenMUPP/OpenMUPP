@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..probe import SUPPLY_FAULT_TEXT
 from .actions import actions, run_action, status_lines
 from .poll import COLUMNS, poll, row_texts
 
@@ -82,6 +83,8 @@ class MainWindow(QMainWindow):
         # The serial numbers of the probes with a supply fault that the user did not clear yet
         self.faults = set()
         self.busy = False
+        # (serial number, mupp arguments) of the running action
+        self.pending = None
         # The read_status() of the selected probe
         self.current = None
 
@@ -170,19 +173,24 @@ class MainWindow(QMainWindow):
         if serial is None:
             return
         if arguments is None:
-            # "Clear fault"
+            # "Clear fault". The last poll can be the one with the fault: it must not latch it again.
             self.faults.discard(serial)
+            self.current = dict(self.current, supply_fault=False)
             self.show_status(self.current)
             return
-        # A switch-on of the supply also clears the latched fault
-        if arguments == ["power", "on"]:
-            self.faults.discard(serial)
         self.set_busy(True)
+        self.pending = (serial, arguments)
         self.result.setText("%s ..." % label)
         self.action.emit(serial, arguments)
 
     @Slot(bool, str)
     def action_done(self, ok, text):
+        serial, arguments = self.pending
+        # The reply of each power operation takes the one-shot fault report, so the next poll does not see it
+        if arguments[0] == "power" and SUPPLY_FAULT_TEXT in text:
+            self.faults.add(serial)
+        elif ok and arguments == ["power", "on"]:
+            self.faults.discard(serial)
         self.set_busy(False)
         self.result.setText(text if ok else "Failed: " + text)
 
