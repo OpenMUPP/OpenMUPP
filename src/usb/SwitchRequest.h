@@ -26,9 +26,11 @@
 // personality of the image, the bootloader code without a bootloader, or a
 // request in another form, stalls.
 //
-// usb::Device has one handler for the vendor requests to the device. The
-// CMSIS-DAP personality also needs it for the MS OS 2.0 descriptor set.
-// Thus the handler sends each other request to the next handler.
+// usb::Device has one handler for the vendor requests to the device. Thus
+// the handler also answers the identity request (usb/IdentityRequest.h)
+// after setIdentity(). The CMSIS-DAP personality also needs it for the MS OS
+// 2.0 descriptor set. Thus the handler sends each other request to the next
+// handler.
 
 #include <cstdint>
 #include <optional>
@@ -39,6 +41,7 @@
 #include "boot/BootloaderEntry.h"
 #include "personality/Personality.h"
 #include "personality/PersonalitySwitch.h"
+#include "usb/IdentityRequest.h"
 
 namespace usb {
 
@@ -67,7 +70,18 @@ class SwitchRequestHandler final : public art::usb::VendorRequestHandler {
       , personalities_(personalities) {
    }
 
+   // Answers the identity request with reply, the result of
+   // encodeIdentity() with the active personality (setActivePersonality()).
+   // Without the call, the identity request goes to the next handler. The
+   // reply must outlive the handler.
+   void setIdentity(art::span<const uint8_t> reply) {
+      identity_ = reply;
+   }
+
    std::optional<art::span<const uint8_t>> vendorRequest(const art::usb::SetupPacket &setup, art::span<uint8_t> buffer) override {
+      if(setup.bRequest == identityRequestCode && !identity_.empty()) {
+         return identityRequest(setup, identity_);
+      }
       if(setup.bRequest != switchRequestCode) {
          if(next_ == nullptr) {
             return std::nullopt;
@@ -113,6 +127,7 @@ class SwitchRequestHandler final : public art::usb::VendorRequestHandler {
    boot::BootloaderEntry *bootloader_;
    art::usb::VendorRequestHandler *next_;
    art::span<const personality::Personality> personalities_;
+   art::span<const uint8_t> identity_;
    boot::DelayedRequest reset_;
 };
 

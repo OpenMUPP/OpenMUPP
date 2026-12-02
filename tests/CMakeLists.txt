@@ -57,6 +57,7 @@ add_executable(mupp-tests
         TestPersonalityStore.cpp
         TestFlashWordSlot.cpp
         TestPersonalitySwitch.cpp
+        TestIdentityRequest.cpp
         TestSwitchRequest.cpp
         TestKeyGesture.cpp
         TestCommandAssembler.cpp
