@@ -293,6 +293,15 @@ To install the version of your checkout, run this command in the root of the rep
 pipx install ./host
 ```
 
+On Linux, you can install a package instead. It has `mupp`, `mupp-gui`, the udev rules, a menu entry and an icon.
+The udev rules of the package give access to the probe, so `mupp setup` is not necessary.
+
+- Debian 12 or later, Ubuntu 22.04 or later: `sudo apt install ./openmupp_<version>_amd64.deb` with the file from the GitHub Release.
+- Fedora 36 or later: `sudo dnf install ./openmupp-<version>-1.x86_64.rpm` with the file from the GitHub Release.
+- Arch Linux: run `makepkg -si` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
+
+[docs/development.md](docs/development.md#linux-packages) tells how the packages are made.
+
 The package installs `pyusb`, `pyserial` and `libusb-package`. On Windows, `libusb-package` supplies libusb.
 `tools/mupp_probe.py` runs the same commands from the checkout without an installation, for example `tools/mupp_probe.py show`.
 The extra `gui` also gives the GUI `mupp-gui`: `pipx install "openmupp[gui]"`. It installs PySide6.

@@ -17,7 +17,10 @@ To install the version of a checkout, run this command in the root of the reposi
 pipx install ./host
 ```
 
-On Linux, run `mupp setup` to get access to the probe without `sudo`.
+On Linux, the GitHub Release also has a `.deb` and an `.rpm` package, and `packaging/arch/PKGBUILD` makes an Arch Linux package.
+The packages have `mupp`, `mupp-gui` and the udev rules (see the [main README](https://github.com/OpenMUPP/OpenMUPP#tools)).
+
+After an installation with `pipx` on Linux, run `mupp setup` to get access to the probe without `sudo`.
 It installs the udev rules of the package (`src/openmupp/data/70-openmupp-*.rules`) in `/etc/udev/rules.d/`.
 Then plug in the probe again.
 `mupp setup --check` reports the problems of the host on each system.

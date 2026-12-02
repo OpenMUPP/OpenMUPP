@@ -204,6 +204,7 @@ The jobs:
 - `run-unit-tests`: builds and runs the host unit tests with the `host-tests` presets.
 - `run-tool-tests`: runs the unit tests of the Python scripts in `tools/` and of the package `openmupp` in `host/`.
 - `host-package` (GitHub only): runs `pytest` on the package `openmupp` on Linux and on Windows, with Python 3.9 and the latest Python 3. It also builds the wheel.
+- The workflow `.github/workflows/linux-packages.yml` (GitHub only) builds and tests the Linux packages. See [Linux packages](#linux-packages).
 - `build-openmuppv1-cmsis-dap`: build of the firmware image of the OpenMUPP v1 probe board with the `openmuppv1-cmsis-dap` preset, plus the size check.
   It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.
@@ -272,7 +273,9 @@ It does these steps:
 3. It makes a draft GitHub Release with the `.bin` files and `manifest.json`. A person publishes the draft.
 4. The job `python-dist` builds the sdist (source distribution) and the wheel of the package `openmupp` in `host/`. It checks them with `twine check`.
    On a tag, the job fails when the package version is not the tag.
-5. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
+5. The job `linux-packages` runs the workflow `linux-packages.yml` (see [Linux packages](#linux-packages)). On a tag, it fails when the package version is not the tag.
+   The draft release also gets the `.deb` and the `.rpm` package.
+6. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
    It uses PyPI trusted publishing: PyPI accepts a short-lived token from GitHub, so the repository keeps no PyPI token.
    The job runs in the GitHub environment `pypi`.
 
@@ -300,7 +303,68 @@ Each image has these fields:
 A manual run of the workflow, or a pull request that changes the release files, does the same steps without the release and without the PyPI upload.
 It keeps the files and the manifest as the artifact `release` for 30 days.
 It keeps the sdist and the wheel as the artifact `python-dist` for 30 days.
+It keeps the `.deb` and the `.rpm` package as the artifact `linux-packages` for 30 days.
 To make the manifest on your computer, build the release presets and run `python3 tools/make_release_manifest.py --out <dir> build/<preset> ...`.
+
+### Linux packages
+
+The directory `packaging/` has the files of the Linux packages:
+
+| File | Purpose |
+|---|---|
+| `packaging/linux/build.sh` | The PyInstaller build of `mupp` and `mupp-gui`. It runs in a container of Ubuntu 22.04 and writes `build/linux/openmupp/` and `build/linux/version`. |
+| `packaging/linux/openmupp.spec` | The PyInstaller configuration: one folder with the two programs. They share the libraries. |
+| `packaging/linux/nfpm.yaml` | The nfpm configuration of the `.deb` and the `.rpm` package. |
+| `packaging/linux/udev-reload.sh` | The script after the installation and after the removal. It reloads the udev rules and applies them to the connected probes. |
+| `packaging/linux/openmupp.desktop`, `openmupp.svg` | The menu entry and the icon of `mupp-gui`. |
+| `packaging/linux/smoke-test.sh` | The test of an installed package, without a probe. |
+| `packaging/arch/PKGBUILD` | The Arch Linux package, from the files of the checkout. |
+
+The `.deb` and the `.rpm` package install the PyInstaller folder in `/opt/openmupp/`, with links in `/usr/bin/`.
+The folder has Python, PySide6 and the other Python packages.
+Qt and libusb need some libraries of the system. These libraries are the dependencies of the packages.
+The programs need the glibc of the build system (Ubuntu 22.04, glibc 2.35) or a later one.
+Thus the packages work on Ubuntu 22.04 and later, Debian 12 and later, and Fedora 36 and later.
+The Arch package uses the Python packages of Arch Linux: `python-pyusb`, `python-pyserial` and `pyside6`.
+After the installation of the `.deb` or the `.rpm`, the package script applies the udev rules to the connected probes.
+pacman only reloads the udev rules. Thus on Arch Linux, plug in a connected probe again after the installation.
+
+All packages install these files:
+
+- The udev rules `70-openmupp-*.rules` in `/usr/lib/udev/rules.d/`. They are the same files as `mupp setup` installs, thus `mupp setup --check` accepts them.
+- The menu entry `/usr/share/applications/openmupp.desktop`.
+- The icon `/usr/share/icons/hicolor/scalable/apps/openmupp.svg`.
+
+The package version comes from setuptools-scm. It is the same as the version of the Python package.
+Only in the `.deb` and the `.rpm`, `.dev` of a development version becomes `~dev`, for example `0.15.1~dev12+g1234abc`.
+Then dpkg and rpm sort the development version before the release `0.15.1`, and the release package can replace it.
+
+The workflow `linux-packages.yml` runs on a pull request that changes `packaging/`, `host/` or the workflow.
+It has these jobs:
+
+- `build`: runs `build.sh` in a container of Ubuntu 22.04, then nfpm in the container `goreleaser/nfpm`. It keeps the `.deb` and the `.rpm` as the artifact `linux-packages` for 30 days.
+- `test`: installs the package in a container of Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora 42, then runs `smoke-test.sh`.
+- `arch`: runs `makepkg` in a container of Arch Linux, installs the package and runs `smoke-test.sh`.
+
+`smoke-test.sh` runs `mupp --help` and `mupp setup --check`, and starts `mupp-gui` on the Qt platform `offscreen`.
+It fails when a file is missing, or when `mupp setup --check` reports missing udev rules or no libusb.
+For the `.deb` and the `.rpm`, it also runs `ldd` on the Qt platform plugins `xcb` and `wayland`. It fails when a library is missing.
+Thus the dependencies of the packages must give all libraries of these plugins, also after an update of PySide6.
+The tests with a probe are hardware tests.
+
+To build the `.deb` and the `.rpm` on your computer, run these commands in the root of the repository:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 packaging/linux/build.sh
+for p in deb rpm; do
+  docker run --rm -v "$PWD:/src" -w /src -e VERSION="$(sed 's/\.dev/~dev/' build/linux/version)" goreleaser/nfpm:v2.41.1 \
+    package --config packaging/linux/nfpm.yaml --packager $p --target build/linux/
+done
+```
+
+On Arch Linux, run `makepkg -si` in `packaging/arch/`.
+`makepkg` writes the version into `PKGBUILD`. Do not commit this change.
+The publication of the Arch package in the AUR (Arch User Repository) is a separate task. An AUR package needs the Git URL as the source.
 
 ### PyPI setup
 

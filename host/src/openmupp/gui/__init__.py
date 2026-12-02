@@ -13,6 +13,8 @@ def main(argv=None, usb=None):
     from .window import MainWindow
 
     app = QApplication(sys.argv if argv is None else argv)
+    # The name of the .desktop file of the Linux packages: the desktop shows its icon for the window
+    app.setDesktopFileName("openmupp")
     window = MainWindow(import_usb() if usb is None else usb)
     window.show()
     return app.exec()
