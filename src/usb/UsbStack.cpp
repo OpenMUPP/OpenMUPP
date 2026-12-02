@@ -35,9 +35,12 @@ using personality::Personality;
 static_assert(art::usb::CdcAcmFunctionBase::kDataPacketSize == cdcDataPacketSize);
 #endif
 static_assert(hw::Uid::SizeBytes == uidBytes);
+static_assert(identityMaxSize <= art::usb::Device::kControlBufferSize);
+static_assert(identityRequestCode != switchRequestCode);
 #if defined(MUPP_WITH_CMSIS_DAP)
 static_assert(dap::packetMemoryUsed <= hw::UsbDevice::PacketMemorySize);
 static_assert(switchRequestCode != dap::msOs20VendorCode);
+static_assert(identityRequestCode != dap::msOs20VendorCode);
 // The two personalities share the endpoint numbers, so the OUT endpoint is
 // double-buffered in each.
 static_assert(dap::outEndpoint == versaloonOutEndpoint);
@@ -297,9 +300,11 @@ UsbStack::UsbStack(Personality active, const Functions &functions)
       static_cast<void>(device_.addFunction(serialPort_));
    }
 #endif
-   // The switch request, and in the CMSIS-DAP personality the MS OS 2.0
-   // request after it. Without a personality switch and a bootloader, the
-   // handler stalls each switch request.
+   // The switch request and the identity request, and in the CMSIS-DAP
+   // personality the MS OS 2.0 request after these. Without a personality
+   // switch and a bootloader, the handler stalls each switch request.
+   setActivePersonality(functions.identity, personality());
+   switchRequest_.setIdentity(functions.identity);
    device_.setVendorRequestHandler(&switchRequest_);
 }
 

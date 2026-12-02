@@ -124,6 +124,10 @@ class UsbStack {
       // the firmware has no bootloader. The CMSIS-DAP processor has its own
       // pointer to it (ID_DAP_Vendor0).
       boot::BootloaderEntry *bootloader;
+      // The reply of the identity request on EP0 (encodeIdentity() in
+      // usb/IdentityRequest.h). Only src/main.cpp knows the image type.
+      // The stack sets the active personality in it.
+      art::span<uint8_t> identity;
    };
 
    // active: the personality of this start. It must be in the image.
@@ -269,7 +273,8 @@ class UsbStack {
 #if defined(MUPP_USB_SERIAL_PORT)
    art::usb::CdcAcmFunction<serialRxSize, serialTxSize> serialPort_;
 #endif
-   // The vendor requests to the device in each personality
+   // The vendor requests to the device in each personality: the switch
+   // request and the identity request
    SwitchRequestHandler switchRequest_;
 };
 

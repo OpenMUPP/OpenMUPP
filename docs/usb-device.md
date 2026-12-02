@@ -454,9 +454,10 @@ libusb_control_transfer(handle, 0x40, 0x0E, code, 0, NULL, 0, 1000);
 ```
 
 `usb::Device` of libArT has one handler for all vendor requests to the device (`usb::SwitchRequestHandler` in `src/usb/SwitchRequest.h`).
+Thus this handler also answers the identity request (see [Identity request on EP0](#identity-request-on-ep0)).
 The CMSIS-DAP personality also needs it for the request of the MS OS 2.0 descriptor set (vendor code `0x20`, see [MS OS 2.0 descriptors](#ms-os-20-descriptors)).
 Thus the switch request handler sends each other request to the MS OS 2.0 handler.
-The switch request code and the MS OS 2.0 vendor code must be different. A `static_assert` in `src/usb/UsbStack.cpp` checks this.
+The switch request code, the identity request code and the MS OS 2.0 vendor code must be different. `static_assert` checks in `src/usb/UsbStack.cpp` make sure of this.
 
 On Windows, a host sends the request through the WinUSB driver of interface 0.
 The Versaloon and WCH-Link personalities need a WinUSB or libusb driver on interface 0 for their bulk endpoints, so this driver is always there.
@@ -479,6 +480,58 @@ In each personality, the switch commands with the bootloader code `0xB0` start t
 
 A multi image links the objects of all its personalities.
 When the image has the Versaloon personality, the Versaloon command and reply buffers (2 x 4096 bytes) are always in RAM.
+
+### Identity request on EP0
+
+Each image accepts a USB vendor request on EP0 that reads the identity of the probe.
+It works in each personality, also in WCH-Link, as the switch request does.
+The host tools use it to select the correct firmware image: the STM32F1 boards all have the same product string, `OpenMUPP CMSIS-DAP`.
+
+| Field | Value |
+|---|---|
+| `bmRequestType` | `0xC0`: vendor request, device to host, recipient device |
+| `bRequest` | `0x10` (`usb::identityRequestCode`) |
+| `wValue` | `0` |
+| `wIndex` | `0` |
+| `wLength` | The size of the host buffer. Use `64`. |
+
+The reply has format version 1:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Format version, `1` |
+| 1 | 1 | Image type: `0` `standalone`, `1` `app-8k`, `2` `app-10k`, `3` `app-32k` |
+| 2 | 1 | Code of the active personality (see [Select the personality](#select-the-personality)) |
+| 3 | 1 | Personalities of the image: bit n is set for the personality code n |
+| 4 | 1 | Length N of the board name |
+| 5 | N | Board name in ASCII, for example `stlinkv21` (`board::current.name`) |
+| 5 + N | 1 | Length M of the version string |
+| 6 + N | M | Version string in ASCII, for example `v0.13.0-5-gabcdef0` |
+
+The firmware of this repository does not make an `app-10k` image.
+The code `2` is for the image behind the 10 KB Versaloon bootloader of the old Mini firmware.
+A later format version only adds fields at the end of the reply.
+Thus a host tool reads the fields that it knows and ignores the remaining bytes.
+The full reply is 64 bytes or less, the size of the EP0 buffer of `usb::Device`.
+Thus the firmware cuts a board name or a version string that is longer than 29 bytes.
+The device sends a maximum of `wLength` bytes, so a smaller `wLength` gives only the start of the reply.
+
+The firmware stalls the request when `wValue` or `wIndex` is not `0`, or when the direction is host to device.
+The firmware accepts the request in the Address and Configured states, as the switch request.
+Firmware from before the identity request stalls it.
+
+The image type comes from the link of each image: CMake defines `MUPP_IMAGE_TYPE` for `src/main.cpp` only (`mupp_add_app_image()` in `CMakeLists.txt`).
+The encoder of the reply is `usb::encodeIdentity()` in `src/usb/IdentityRequest.h`.
+It makes the reply at compile time. At the start, the firmware only sets the code of the active personality in the reply.
+`usb::SwitchRequestHandler` answers the request, because a separate handler needs more flash.
+The `app-8k` image of the `mini-debug` preset has almost no free flash.
+
+With libusb, the call is:
+
+```c
+uint8_t reply[64];
+int length = libusb_control_transfer(handle, 0xC0, 0x10, 0, 0, reply, sizeof(reply), 1000);
+```
 
 ## Versaloon commands
 
