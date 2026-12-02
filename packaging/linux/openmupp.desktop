@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenMUPP
+GenericName=Debug probe tool
+Comment=Show, change and update OpenMUPP debug probes
+Exec=mupp-gui
+Icon=openmupp
+Terminal=false
+Categories=Development;Electronics;
+Keywords=CMSIS-DAP;debug;probe;firmware;
