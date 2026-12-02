@@ -16,6 +16,7 @@ On Linux, install the udev rules in `etc/` (`70-openmupp-*.rules`) to get access
 
 ```sh
 mupp show
+mupp status --json
 mupp switch cmsis-dap
 mupp --help
 ```

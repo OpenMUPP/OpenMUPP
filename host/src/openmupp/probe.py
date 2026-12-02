@@ -14,7 +14,9 @@ from .usb import (
     OUT_ENDPOINT,
     PERSONALITIES,
     TIMEOUT_MS,
+    UNKNOWN,
     claimed_interface,
+    get_string,
     is_stall,
 )
 
@@ -45,11 +47,15 @@ POWER_NOT_SUPPORTED = 0xFF
 # The supply in bits 0-1 of the state byte, and the fault bit
 SUPPLY_STATES = {0: "off", 1: "on at 3.3 V", 2: "on at 5 V"}
 POWER_STATE_FAULT = 0x80
+# The short names of the supply states for "status"
+SUPPLY_NAMES = {0: "off", 1: "3.3V", 2: "5V"}
 # TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal
 TARGET_SUPPLY_MV = 1000
 # The operations of ID_DAP_Vendor6, and the names of its modes
 UART_OPS = {"normal": 0, "single": 1, "status": 2}
 UART_MODES = {0: "normal (two wires)", 1: "single wire"}
+# The short names of the UART modes for "status"
+UART_MODE_NAMES = {0: "normal", 1: "single"}
 # The operations of ID_DAP_Vendor3
 VPP_SETTING_OPS = {"off": 0, "on": 1, "status": 2}
 # The operations and the status codes of ID_DAP_Vendor5
@@ -196,15 +202,10 @@ def power_report_lines(reply):
     if reply[:1] == bytes([DAP_INVALID]):
         return ["Supply:   unknown (the firmware has no ID_DAP_Vendor2)"]
     millivolts = power_millivolts(reply)
-    if len(reply) < 5:
-        supply = None
-        text = "unknown (the firmware sends no state: update it)"
-    else:
-        supply = reply[4] & 0x03
-        text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
-        if reply[4] & POWER_STATE_FAULT:
-            text += ", a fault switched it off"
+    text = supply_text(reply)
+    supply = None if text is None else reply[4] & 0x03
     if supply is None:
+        text = "unknown (the firmware sends no state: update it)"
         target = "%d mV" % millivolts
     elif supply != 0:
         target = "%d mV, from the probe supply" % millivolts
@@ -216,6 +217,18 @@ def power_report_lines(reply):
     else:
         target = "%d mV, no target supply (%d mV or less)" % (millivolts, TARGET_SUPPLY_MV)
     return ["Supply:   " + text, "VTREF:    " + target]
+
+
+def supply_text(reply):
+    """The state of the target supply in a response to [0x82][2], or None when the firmware sends no state."""
+    reply = bytes(reply)
+    if len(reply) < 5:
+        return None
+    supply = reply[4] & 0x03
+    text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
+    if reply[4] & POWER_STATE_FAULT:
+        text += ", a fault switched it off"
+    return text
 
 
 def check_uart_reply(reply):
@@ -306,18 +319,29 @@ def identity_text(identity):
         identity["board"], identity["image"], "+".join(identity["personalities"]), identity["version"])
 
 
-def read_identity(usb, device):
-    """The text of the identity request on EP0 for the show command."""
+def request_identity(usb, device):
+    """parse_identity() of the identity request on EP0, or None for firmware from before the request.
+
+    Raises ProbeError for a bad reply and usb.core.USBError when the request fails.
+    """
     try:
         reply = device.ctrl_transfer(IDENTITY_REQUEST_TYPE, IDENTITY_REQUEST, 0, 0, IDENTITY_LENGTH, TIMEOUT_MS)
     except usb.core.USBError as error:
         if is_stall(error):
-            return "no identity (firmware from before the identity request)"
-        return "no identity (%s)" % error
+            return None
+        raise
+    return parse_identity(reply)
+
+
+def read_identity(usb, device):
+    """The text of the identity request on EP0 for the show command."""
     try:
-        return identity_text(parse_identity(reply))
-    except ProbeError as error:
+        identity = request_identity(usb, device)
+    except (usb.core.USBError, ProbeError) as error:
         return "no identity (%s)" % error
+    if identity is None:
+        return "no identity (firmware from before the identity request)"
+    return identity_text(identity)
 
 
 def check_info_reply(reply):
@@ -358,6 +382,14 @@ def describe_id(kind, slot, names, open_text, fault_text="fault: pin shorted to 
     return "unexpected kind %d" % kind
 
 
+def adapter_text(reply):
+    """The adapter in an ID_DAP_Vendor4 response."""
+    reply = bytes(reply)
+    if reply[1] != 0:
+        return "the ADC failed"
+    return describe_id(reply[4], reply[5], ADAPTERS, "no adapter")
+
+
 def id_report_lines(reply):
     """The lines of the "adapter" command for an ID_DAP_Vendor4 response."""
     reply = bytes(reply)
@@ -369,10 +401,7 @@ def id_report_lines(reply):
     else:
         # The firmware also gives a fault when the ADC failed at start-up
         board = "unknown revision (%s)" % describe_id(board_kind, board_slot, {}, "no board ID resistor", "fault: pin shorted to GND, or the ADC failed")
-    if status != 0:
-        adapter = "the ADC failed"
-    else:
-        adapter = describe_id(adapter_kind, adapter_slot, ADAPTERS, "no adapter")
+    adapter = adapter_text(reply)
     if allowed:
         connect = "allowed"
     elif status != 0:
@@ -400,3 +429,70 @@ def send_command(usb, device, active, target):
             # The command went out, so the switch can be in progress: wait
             # for the target device.
             print("No reply (%s), waiting for the device" % error, file=sys.stderr)
+
+
+# The fields of read_status(), in the order of the status view
+STATUS_FIELDS = ("personality", "usb_id", "serial", "board", "image", "personalities", "version", "adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart", "error")
+
+
+def dap_transfer(device, request):
+    """Sends a CMSIS-DAP command on the claimed interface 0 and returns the response."""
+    device.write(OUT_ENDPOINT, request, TIMEOUT_MS)
+    return bytes(device.read(IN_ENDPOINT, 64, TIMEOUT_MS))
+
+
+def read_dap_status(device, status):
+    """Adds the fields of the CMSIS-DAP vendor commands to status. A command that the firmware does not know leaves its field None."""
+    if status["version"] is None:
+        reply = dap_transfer(device, bytes([DAP_INFO, DAP_INFO_FIRMWARE_VERSION]))
+        check_info_reply(reply)
+        status["version"] = info_text(reply) or None
+    reply = dap_transfer(device, bytes([DAP_VENDOR4]))
+    check_id_reply(reply)
+    if reply[0] != DAP_INVALID:
+        status["adapter"] = adapter_text(reply)
+    reply = dap_transfer(device, bytes([DAP_VENDOR2, POWER_OPS["status"]]))
+    check_power_status_reply(reply)
+    if reply[0] != DAP_INVALID:
+        # v0.13.0 sends no state byte
+        if len(reply) >= 5:
+            state = reply[4] & 0x03
+            status["supply"] = SUPPLY_NAMES.get(state, "state %d" % state)
+            status["supply_fault"] = bool(reply[4] & POWER_STATE_FAULT)
+        status["vtref_mv"] = power_millivolts(reply)
+    reply = dap_transfer(device, bridge_request("status"))
+    check_bridge_status_reply(reply)
+    # [0x81][0xFF]: firmware without the read
+    if reply[0] != DAP_INVALID and reply[1] == 0:
+        status["bridge"] = BRIDGE_MODE_NAMES[reply[2]]
+    reply = dap_transfer(device, bytes([DAP_VENDOR6, UART_OPS["status"]]))
+    if reply[0] != DAP_INVALID:
+        check_uart_reply(reply)
+        status["uart"] = UART_MODE_NAMES[reply[2]]
+
+
+def read_status(usb, name, device):
+    """The state of a probe as a dict with the keys STATUS_FIELDS.
+
+    name is the personality of find_devices(). A field that the personality or the firmware does not have is None.
+    "error" is the reason when a request failed, else None. The power read takes the fault report of the supply,
+    as the "adapter" command does.
+    """
+    status = dict.fromkeys(STATUS_FIELDS)
+    status.update(personality=name, usb_id="%04x:%04x" % (device.idVendor, device.idProduct), serial=get_string(usb, device, device.iSerialNumber))
+    if name == BOOTLOADER:
+        return status
+    try:
+        identity = request_identity(usb, device)
+        if identity is not None:
+            if name == UNKNOWN:
+                status["personality"] = identity["active"]
+            status.update((key, identity[key]) for key in ("board", "image", "personalities", "version"))
+        if status["personality"] == "cmsis-dap":
+            with claimed_interface(usb, device):
+                read_dap_status(device, status)
+    except (ProbeError, usb.core.USBError, NotImplementedError) as error:
+        status["error"] = str(error)
+    finally:
+        usb.util.dispose_resources(device)
+    return status

@@ -137,6 +137,21 @@ type, the personalities of the image and the firmware version. Firmware from
 before the request stalls it. See docs/usb-device.md, "Identity request on
 EP0".
 
+"status" shows one view per dongle: the personality, the USB ID, the serial
+number, the board, the image type, the personalities of the image, the
+firmware version, the adapter, the target supply, the target voltage (VTREF),
+the mode of the RISC-V bridge and the wire mode of the UART. A field that the
+personality or the firmware does not have shows "-". The board, the image
+type and the version come from the identity request. Only the CMSIS-DAP
+personality has the adapter, the supply, VTREF, the bridge and the UART: the
+command reads them as "adapter", "bridge status" and "uart status" do. For
+firmware without the identity request, the version comes from DAP_Info. A
+dongle in the bootloader shows only the USB fields. --json writes the same
+fields as a JSON list, with null for "-" and VTREF in mV (vtref_mv). The
+supply is "off", "3.3V" or "5V", and supply_fault is true when a fault
+switched it off. Like "adapter", the command takes the fault report of the
+target supply: the fault shows one time.
+
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
 
@@ -151,6 +166,8 @@ docs/uart-bridge.md, "Single-wire mode".
 
 Usage:
     mupp show
+    mupp status
+    mupp status --json
     mupp switch cmsis-dap
     mupp switch wch-link
     mupp switch versaloon --serial 0123456789AB
@@ -191,6 +208,7 @@ The unit tests in host/tests need no pyusb and no hardware.
 """
 
 import argparse
+import json
 import sys
 
 from .probe import (
@@ -207,6 +225,7 @@ from .probe import (
     VPP_OPS,
     VPP_SETTING_OPS,
     VPP_TIMEOUT_MS,
+    STATUS_FIELDS,
     ProbeError,
     bridge_request,
     bridge_status_text,
@@ -224,6 +243,7 @@ from .probe import (
     power_millivolts,
     power_report_lines,
     read_identity,
+    read_status,
     refusal,
     send_command,
     vpp_fields,
@@ -341,6 +361,54 @@ def command_show(usb, args):
         if name != BOOTLOADER:
             print("    " + read_identity(usb, device))
     return 0
+
+
+# The labels of the status view
+STATUS_LABELS = {
+    "personality": "Personality",
+    "usb_id": "USB ID",
+    "serial": "Serial",
+    "board": "Board",
+    "image": "Image",
+    "personalities": "Personalities",
+    "version": "Version",
+    "adapter": "Adapter",
+    "supply": "Supply",
+    "vtref_mv": "VTREF",
+    "bridge": "Bridge",
+    "uart": "UART",
+    "error": "Error",
+}
+
+
+def status_text(status):
+    """The lines of the status view of one dongle."""
+    lines = []
+    for key in STATUS_FIELDS:
+        value = status[key]
+        if key == "supply_fault" or (key == "error" and value is None):
+            continue
+        if key == "supply" and status["supply_fault"]:
+            value += ", a fault switched it off"
+        if key == "personalities" and value is not None:
+            value = "+".join(value)
+        if key == "vtref_mv" and value is not None:
+            value = "%d mV" % value
+        lines.append("%-14s %s" % (STATUS_LABELS[key] + ":", "-" if value is None else value))
+    return lines
+
+
+def command_status(usb, args):
+    devices = find_selected(usb, args)
+    states = [read_status(usb, args.active if name == UNKNOWN and args.active else name, device) for name, device in devices]
+    if args.json:
+        print(json.dumps(states, indent=2))
+    elif states:
+        print("\n\n".join("\n".join(status_text(status)) for status in states))
+    if not devices:
+        print("No dongle found", file=sys.stderr)
+        return 1
+    return 1 if any(status["error"] for status in states) else 0
 
 
 def command_switch(usb, args):
@@ -511,6 +579,8 @@ def main(argv=None, usb=None):
     add_selection_options(parser, None)
     commands = parser.add_subparsers(dest="command", required=True)
     show = commands.add_parser("show", help="list the dongles with their personality, board, image type and firmware version")
+    status = commands.add_parser("status", help="show the state of each dongle: personality, board, image, version, adapter, supply, VTREF, bridge and UART mode")
+    status.add_argument("--json", action="store_true", help="write the fields as JSON")
     switch = commands.add_parser("switch", help="switch to a personality")
     switch.add_argument("personality", choices=sorted(PERSONALITIES))
     bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
@@ -529,7 +599,7 @@ def main(argv=None, usb=None):
     reset = commands.add_parser("reset", help="reset the dongle")
     # The options also work after the command. SUPPRESS keeps a value from
     # before the command.
-    for subparser in (show, switch, bridge, power, uart, adapter, vpp, vpp_setting, reset):
+    for subparser in (show, status, switch, bridge, power, uart, adapter, vpp, vpp_setting, reset):
         add_selection_options(subparser, argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.active is not None and (args.id is None or personality_of(*args.id) is not None):
@@ -542,4 +612,4 @@ def main(argv=None, usb=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)
