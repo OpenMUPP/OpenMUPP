@@ -3,6 +3,7 @@
 
 import gzip
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -277,3 +278,22 @@ class MainWindowTest(unittest.TestCase):
         install.assert_called_once_with()
         self.assertIn("The udev rules are installed", self.window.result.text())
         self.assertTrue(all(button.isEnabled() for button in setup_buttons.values()))
+
+    def failed_pkexec(self, run):
+        """Patches of a user with pkexec, whose pkexec run gives run()."""
+        return (mock.patch.object(setup.os, "geteuid", return_value=1000, create=True),
+                mock.patch.object(setup.shutil, "which", return_value="/usr/bin/pkexec"),
+                mock.patch.object(setup.subprocess, "run", side_effect=run))
+
+    def test_cancelled_install(self):
+        setup_buttons = self.setup_window(True)
+        problems = ["No udev rules 70-openmupp-test.rules: run 'mupp setup'"]
+        euid, which, run = self.failed_pkexec(lambda argv: subprocess.CompletedProcess(argv, 126))
+        with mock.patch.object(setup, "is_linux", return_value=True), mock.patch.object(setup, "rules_problems", return_value=problems), \
+                euid, which, run:
+            setup_buttons["Install udev rules"].click()
+            self.wait_for(lambda: "No udev rules 70-openmupp-test.rules" in self.window.setup_text.text())
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "))
+        text = self.window.result.text()
+        self.assertIn("the password dialog was cancelled", text)
+        self.assertIn("sudo install -m 644", text)
