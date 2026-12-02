@@ -27,6 +27,20 @@ mupp --help
 The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each command.
 `python -m openmupp` is the same as `mupp`.
 
+## Modules
+
+| Module | Purpose |
+|---|---|
+| `openmupp.usb` | Find the probes, send EP0 requests and DAP vendor commands. |
+| `openmupp.probe` | Read and change the state of a probe. |
+| `openmupp.setup` | The udev rules and the checks of `mupp setup`. |
+| `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address and the size limit of the board. |
+
+`openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
+The size limit is 248 KB on OpenMUPP v1 and 56 KB on the STM32F1 boards, as in the bootloader.
+An STM32F1 image larger than 55 KB has no settings page. Its update erases the stored settings, which it does not use.
+The module refuses an `app-32k` image by its reset vector, also as a `.bin` file.
+
 ## Tests
 
 The tests need no hardware and no `pyusb`. They give a fake `usb` module to `openmupp.cli.main()`.
