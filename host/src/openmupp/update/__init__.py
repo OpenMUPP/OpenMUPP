@@ -146,6 +146,31 @@ def _write_an3155(serial, data, progress, timeout_s, sleep, comports, open_port)
         port.close()
 
 
+def _find_probe(usb, serial):
+    found = find_devices(usb, serial)
+    if not found:
+        raise UpdateError("no probe found" + (" with the serial number %s" % serial if serial else ""))
+    if len(found) > 1:
+        raise UpdateError("more than one probe: select one with --serial")
+    return found[0]
+
+
+def read_probe(usb, serial=None):
+    """The identity of the one probe (with this serial number), for the selection of a release image. Raises UpdateError."""
+    active, device = _find_probe(usb, serial)
+    if active == BOOTLOADER:
+        raise UpdateError("the probe runs the bootloader, which cannot tell its personalities: give the image with --file", True)
+    try:
+        identity = request_identity(usb, device)
+    except (usb.core.USBError, ProbeError) as error:
+        raise UpdateError("cannot read the identity of the probe: %s" % error)
+    finally:
+        usb.util.dispose_resources(device)
+    if identity is None:
+        raise UpdateError("the firmware is from before the identity request, so mupp cannot select the image: give it with --file")
+    return identity
+
+
 def update(usb, firmware, board=None, serial=None, progress=None, timeout_s=ENUMERATION_TIMEOUT_S, sleep=time.sleep,
            comports=None, open_port=_open_serial):
     """Writes the image.Image firmware to the one probe (with this serial number) and checks the result.
@@ -159,12 +184,7 @@ def update(usb, firmware, board=None, serial=None, progress=None, timeout_s=ENUM
         if progress is not None:
             progress(step, done, total)
 
-    found = find_devices(usb, serial)
-    if not found:
-        raise UpdateError("no probe found" + (" with the serial number %s" % serial if serial else ""))
-    if len(found) > 1:
-        raise UpdateError("more than one probe: select one with --serial")
-    active, device = found[0]
+    active, device = _find_probe(usb, serial)
     serial = get_string(usb, device, device.iSerialNumber)
     if not serial:
         raise UpdateError("cannot read the serial number of the probe: on Linux, run 'mupp setup'", active == BOOTLOADER)

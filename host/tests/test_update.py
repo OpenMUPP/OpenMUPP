@@ -11,11 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from openmupp import cli, image, update
+from openmupp import cli, image, releases, update
 from openmupp.update import dfu
 from test_an3155 import FakeBootloaderPort, port_info
 from test_dfu import FakeDfuBootloader
 from test_image import DATA
+from test_releases import FakeGitHub, VERSION, entry
 from test_mupp import FakeDevice, FakeNoBackendError, FakeUsbError, get_string, stall
 
 SERIAL = "0123456789AB"
@@ -264,6 +265,99 @@ class CommandUpdateTest(unittest.TestCase):
     def test_id_is_refused(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             cli.main(["--id", "1209:0001", "update", "--file", "x.bin"], usb=World("openmuppv1").usb())
+
+
+class CommandUpdateLatestTest(unittest.TestCase):
+    """update latest and update --check with a fake GitHub API."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        patcher = mock.patch.object(releases, "cache_dir", return_value=temp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.cache = temp.name
+        data = v1_image().data
+        self.entry = entry("openmuppv1", ["cmsis-dap"], data)
+        self.github = FakeGitHub(files={self.entry["file"]: data},
+                                 manifest={"format": 1, "version": VERSION, "images": [self.entry]})
+
+    def run_cli(self, world, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with self.github.patch(), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(argv, usb=world.usb())
+        return code, out.getvalue(), err.getvalue()
+
+    def test_update_latest(self):
+        world = World("openmuppv1")
+        code, out, err = self.run_cli(world, ["update", "latest"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Downloading %s ..." % self.entry["file"], out)
+        self.assertIn("The probe runs firmware %s" % V1_VERSION, out)
+        self.assertEqual(bytes(world.bootloader.flash[:len(v1_image().data)]), v1_image().data)
+        self.assertTrue(Path(self.cache, VERSION, self.entry["file"]).is_file())
+
+    def test_update_of_a_draft_by_version(self):
+        self.github = FakeGitHub(draft=True, files={self.entry["file"]: v1_image().data},
+                                 manifest={"format": 1, "version": VERSION, "images": [self.entry]})
+        code, _out, err = self.run_cli(World("openmuppv1"), ["update", "latest", "--version", VERSION])
+        self.assertEqual(code, 0, err)
+
+    def test_check_changes_nothing(self):
+        world = World("openmuppv1")
+        code, out, err = self.run_cli(world, ["update", "--check"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Installed: v0.14.0 (board openmuppv1, image app-8k, personalities cmsis-dap", out)
+        self.assertIn("Latest: %s (%s)" % (VERSION, self.entry["file"]), out)
+        self.assertIn("Run 'mupp update latest' to install it.", out)
+        self.assertEqual(world.state, "firmware")
+        self.assertNotIn((0x40, 0x0E, 0xB0), world.firmware.ctrl_transfers)
+        self.assertFalse(Path(self.cache, VERSION).exists())
+
+    def test_check_up_to_date(self):
+        code, out, _err = self.run_cli(World("openmuppv1", identity=identity_reply("openmuppv1", VERSION)), ["update", "--check"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Run 'mupp update latest'", out)
+
+    def test_no_image_for_the_personalities(self):
+        world = World("mini")
+        code, _out, err = self.run_cli(world, ["update", "latest"])
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot get the release image: the release %s has no app-8k image for mini" % VERSION, err)
+        self.assertEqual(world.state, "firmware")
+
+    def test_no_network(self):
+        error = releases.ReleaseError("cannot connect to GitHub (offline). Download the image from %s and use --file" % releases.RELEASES_PAGE)
+        with mock.patch.object(releases, "release", side_effect=error):
+            code, _out, err = self.run_cli(World("openmuppv1"), ["update", "latest"])
+        self.assertEqual(code, 1)
+        self.assertIn("use --file", err)
+
+    def test_bootloader_needs_file(self):
+        code, _out, err = self.run_cli(World("openmuppv1", state="bootloader"), ["update", "latest"])
+        self.assertEqual(code, 1)
+        self.assertIn("cannot tell its personalities: give the image with --file", err)
+        self.assertIn("The probe runs the bootloader.", err)
+
+    def test_old_firmware_needs_file(self):
+        world = World("openmuppv1")
+        world.firmware.identity = None
+        code, _out, err = self.run_cli(world, ["update", "--check"])
+        self.assertEqual(code, 1)
+        self.assertIn("from before the identity request", err)
+
+    def test_failure_names_the_downloaded_file(self):
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        code, _out, err = self.run_cli(world, ["update", "latest"])
+        self.assertEqual(code, 1)
+        self.assertIn("Run 'mupp update --file %s --board openmuppv1'" % Path(self.cache, VERSION, self.entry["file"]), err)
+
+    def test_options(self):
+        for argv in (["update"], ["update", "latest", "--file", "x.bin"], ["update", "--check", "latest"],
+                     ["update", "--file", "x.bin", "--version", VERSION]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                cli.main(argv, usb=World("openmuppv1").usb())
 
 
 if __name__ == "__main__":

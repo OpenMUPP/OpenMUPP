@@ -45,6 +45,34 @@ Run the same command again. The command tells the `--board` option to add on an 
 After a failure before step 5, the probe stays as it was. A probe that runs the bootloader then still runs it.
 On Linux, the command needs access to the probe and to the bootloader: run `mupp setup`.
 
+### Update from the releases
+
+`mupp update latest` gets the image from the latest GitHub Release and writes it.
+`mupp update --check` shows the installed version and the latest version. It does not change the probe.
+
+```sh
+mupp update --check
+mupp update latest
+mupp update latest --version v0.16.0
+```
+
+The command does these steps before the steps of `--file`:
+
+1. It reads the board, the image type and the personalities of the probe with the identity request.
+2. It reads `manifest.json` of the latest release, or of the release with the tag `--version` (see [Release](development.md#release)).
+3. It selects the image with the same board, image type and personalities.
+4. It downloads the image to the cache directory and checks the size and the SHA-256 in the manifest.
+   A cached image with the correct SHA-256 is not downloaded again.
+
+The cache directory is `~/.cache/openmupp/<tag>/` on Linux (or `$XDG_CACHE_HOME/openmupp/<tag>/`), `%LOCALAPPDATA%\openmupp\<tag>\` on Windows and `~/Library/Caches/openmupp/<tag>/` on macOS.
+
+The probe must run its firmware, and the firmware must have the identity request.
+The bootloader cannot tell the personalities, so for a probe in the bootloader, use `--file`.
+After a failure in the write, the probe stays in the bootloader. The command then gives the `mupp update --file` command with the downloaded image.
+
+Without network access, the command stops. Download the image from the release page and use `--file`.
+A draft release is only visible with a GitHub token: set `GITHUB_TOKEN` and give the tag with `--version`.
+
 ## Start the bootloader
 
 To start `openmupp-bootloader`, use one of these methods:

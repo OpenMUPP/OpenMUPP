@@ -22,6 +22,7 @@ mupp show
 mupp status --json
 mupp switch cmsis-dap
 mupp update --file openmupp-app-8k.bin
+mupp update latest
 mupp --help
 ```
 

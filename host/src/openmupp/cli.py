@@ -216,6 +216,17 @@ bootloader: run the same command again. See docs/firmware-update.md,
     mupp update --file openmupp-mini-dual-app-8k-Release-v0.16.0.bin
     mupp update --file openmupp-app-8k.hex --board mini --serial 0123456789AB
 
+"update latest" reads manifest.json of the latest GitHub Release (or of the
+release --version vX.Y.Z), selects the image for the board, the image type
+and the personalities of the probe, downloads it to the cache directory,
+checks its SHA-256 and writes it as "update --file" does. "update --check"
+shows the installed and the latest version and changes nothing. Without
+network access, download the image and use --file. GITHUB_TOKEN gives access
+to a draft release. See docs/firmware-update.md, "Update from the releases".
+
+    mupp update latest
+    mupp update --check
+
 A device with a known ID, but with strings that the tool cannot read, is
 reported with its bus and address. On Linux this is a missing udev rule, and
 --id does not help: the tool cannot open the device either.
@@ -264,6 +275,7 @@ from .probe import (
     check_vpp_reply,
     check_vpp_setting_reply,
     id_report_lines,
+    identity_text,
     info_text,
     power_millivolts,
     power_report_lines,
@@ -274,7 +286,7 @@ from .probe import (
     vpp_fields,
     vpp_request,
 )
-from . import image, setup
+from . import image, releases, setup
 from . import update as updater
 from .usb import (
     BOOTLOADER,
@@ -627,9 +639,39 @@ UPDATE_STEPS = {
 }
 
 
+def release_image(usb, args):
+    """The path of the release image for the probe, None after --check.
+
+    Raises updater.UpdateError and releases.ReleaseError.
+    """
+    identity = updater.read_probe(usb, args.serial)
+    found = releases.release(args.version)
+    manifest = releases.manifest(found)
+    entry = releases.select(manifest, identity["board"], identity["image"], identity["personalities"])
+    if args.check:
+        print("Installed: %s (%s)" % (identity["version"], identity_text(identity)))
+        print("%s: %s (%s)" % ("Release" if args.version else "Latest", manifest["version"], entry["file"]))
+        if identity["version"] != manifest["version"]:
+            print("Run 'mupp update latest%s' to install it." % (" --version " + args.version if args.version else ""))
+        return None
+    print("Downloading %s ..." % entry["file"])
+    return releases.download(found, entry)
+
+
 def command_update(usb, args):
+    path = args.file
+    if path is None:
+        try:
+            path = release_image(usb, args)
+        except (updater.UpdateError, releases.ReleaseError) as error:
+            print("Cannot %s: %s" % ("check the release" if args.check else "get the release image", error), file=sys.stderr)
+            if getattr(error, "in_bootloader", False):
+                print("The probe runs the bootloader.", file=sys.stderr)
+            return 1
+        if path is None:
+            return 0
     try:
-        firmware = image.load(args.file)
+        firmware = image.load(path)
     except (OSError, image.ImageError) as error:
         print("Cannot read the image: %s" % error, file=sys.stderr)
         return 1
@@ -652,7 +694,10 @@ def command_update(usb, args):
         if open_line[0]:
             print()
         print("The update failed: %s" % error, file=sys.stderr)
-        if error.retry:
+        if error.retry and args.file is None:
+            # The bootloader cannot tell the personalities: write the downloaded image
+            print("The probe stays in the bootloader. Run 'mupp update --file %s --board %s'" % (path, error.board), file=sys.stderr)
+        elif error.retry:
             # The STM32F1 bootloader cannot tell the board
             board = " --board %s" % error.board if args.board is None and image.TARGETS[error.board].arch == "cortex-m3" else ""
             print("The probe stays in the bootloader. Run the same command again%s" % (" with" + board if board else ""), file=sys.stderr)
@@ -695,7 +740,10 @@ def main(argv=None, usb=None):
     vpp_setting.add_argument("operation", choices=tuple(VPP_SETTING_OPS))
     reset = commands.add_parser("reset", help="reset the dongle")
     update = commands.add_parser("update", help="write an app-8k firmware image through the bootloader and check the new firmware")
-    update.add_argument("--file", required=True, help="the image, .bin or .hex")
+    update.add_argument("source", nargs="?", choices=["latest"], help="latest: the image of the latest GitHub Release for the board and the personalities of the probe")
+    update.add_argument("--file", help="the image, .bin or .hex")
+    update.add_argument("--check", action="store_true", help="show the installed and the latest version, and change nothing")
+    update.add_argument("--version", help="with latest or --check: the release with this tag (vX.Y.Z), not the latest release")
     update.add_argument("--board", choices=sorted(image.TARGETS), help="the board, for a probe that runs the bootloader of an STM32F1 board or firmware without the identity request")
     update.add_argument("--serial", default=argparse.SUPPRESS, help="the serial number of the dongle (the chip UID)")
     # The options also work after the command. SUPPRESS keeps a value from
@@ -707,6 +755,10 @@ def main(argv=None, usb=None):
         parser.error("--active needs --id with an ID that is unknown or shared")
     if args.command == "update" and (args.id is not None or args.active is not None):
         parser.error("update finds the probe by its standard IDs: use --serial, not --id or --active")
+    if args.command == "update" and (args.source is not None) + (args.file is not None) + args.check != 1:
+        parser.error("update needs one of latest, --file and --check")
+    if args.command == "update" and args.version is not None and args.file is not None:
+        parser.error("--version selects a release: use it with latest or --check, not with --file")
     if args.command == "bridge" and args.store and args.mode in ("stored", "status"):
         parser.error("--store needs off, on or auto")
     if args.command == "vpp" and (args.operation == "on") != (args.millivolts is not None):
