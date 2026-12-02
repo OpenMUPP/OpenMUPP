@@ -471,10 +471,11 @@ def read_dap_status(device, status):
         status["uart"] = UART_MODE_NAMES[reply[2]]
 
 
-def read_status(usb, name, device):
+def read_status(usb, name, device, dap=True):
     """The state of a probe as a dict with the keys STATUS_FIELDS.
 
     name is the personality of find_devices(). A field that the personality or the firmware does not have is None.
+    dap=False reads only the identity on EP0 and does not claim the interface, so a debugger can keep the probe.
     "error" is the reason when a request failed, else None. The power read takes the fault report of the supply,
     as the "adapter" command does.
     """
@@ -488,7 +489,7 @@ def read_status(usb, name, device):
             if name == UNKNOWN:
                 status["personality"] = identity["active"]
             status.update((key, identity[key]) for key in ("board", "image", "personalities", "version"))
-        if status["personality"] == "cmsis-dap":
+        if dap and status["personality"] == "cmsis-dap":
             with claimed_interface(usb, device):
                 read_dap_status(device, status)
     except (ProbeError, usb.core.USBError, NotImplementedError) as error:

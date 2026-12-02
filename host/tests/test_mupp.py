@@ -1267,6 +1267,12 @@ class CommandStatusTest(unittest.TestCase):
         self.assertNotIn("Error", out)
         self.assertEqual(device.interface_calls, ["claim", "release", "dispose"])
 
+    def test_identity_only(self):
+        device = self.cmsis_dap(ctrl_reply=DAP_IDENTITY_REPLY)
+        status = probe.read_status(fake_usb([device]), "cmsis-dap", device, dap=False)
+        self.assertEqual((status["board"], status["version"], status["adapter"], status["error"]), ("openmuppv1", "v0.16.0", None, None))
+        self.assertEqual((device.writes, device.interface_calls), ([], ["dispose"]))
+
     def test_old_cmsis_dap_firmware(self):
         result, states = self.json_status([self.cmsis_dap(OLD_DAP_REPLIES, ctrl_error=stall())])
         self.assertEqual(result, 0)
