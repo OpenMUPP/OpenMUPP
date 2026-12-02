@@ -157,8 +157,10 @@ target supply: the fault shows one time.
 the commands directly as root. Without pkexec, or when it fails, the command
 prints the commands for sudo. Then plug in the probe again.
 "setup --check" reports the problems of the host on each system: no libusb,
-a probe without access, missing or other udev rules (Linux), and firmware
-from before the identity request.
+missing or other udev rules (Linux), and firmware from before the identity
+request. A device with a probe USB ID whose strings the tool cannot read
+gives only a note: it can be a probe without access, or another device with
+the same ID (0483:5740, 1209:0001).
 
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
@@ -617,7 +619,7 @@ def main(argv=None, usb=None):
     status = commands.add_parser("status", help="show the state of each dongle: personality, board, image, version, adapter, supply, VTREF, bridge and UART mode")
     status.add_argument("--json", action="store_true", help="write the fields as JSON")
     setup_parser = commands.add_parser("setup", help="install the udev rules (Linux), or check the host with --check")
-    setup_parser.add_argument("--check", action="store_true", help="report the problems of the host: libusb, access, udev rules, old firmware")
+    setup_parser.add_argument("--check", action="store_true", help="report the problems of the host: libusb, udev rules, old firmware, and devices without access")
     switch = commands.add_parser("switch", help="switch to a personality")
     switch.add_argument("personality", choices=sorted(PERSONALITIES))
     bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
