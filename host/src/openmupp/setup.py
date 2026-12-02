@@ -73,26 +73,30 @@ def rules_problems(search_dirs=RULES_SEARCH_DIRS):
     return problems
 
 
-def access_hint():
-    if is_linux():
-        return SETUP_HINT
-    return "check that no other program uses the probe, and on Windows that the device uses the WinUSB driver"
-
-
 def check(usb):
-    """The problems of the host with the probes, as a list of texts, and the number of probes found."""
+    """The result of "mupp setup --check": (problems, notes, number of probes found), with lists of texts.
+
+    A device with a known ID whose strings the host cannot read is a problem only when the udev rules are also
+    missing or other: other devices share the IDs (0483:5740, 1209:0001), and the rules match only the probe.
+    """
     problems = rules_problems() if is_linux() else []
+    notes = []
     unreadable = []
     try:
         devices = find_devices(usb, unreadable=unreadable)
     except getattr(usb.core, "NoBackendError", ValueError) as error:
         problems.append("No libusb (%s): install libusb 1.0, or reinstall openmupp with libusb-package" % error)
-        return problems, 0
+        return problems, notes, 0
+    if is_linux():
+        hint = "if it is a probe, plug it in again" if not problems else SETUP_HINT
+    else:
+        hint = "if it is a probe, check that no other program uses it, and on Windows that it uses the WinUSB driver"
     for device in unreadable:
-        problems.append(
-            "No access to %04x:%04x on bus %s address %s: %s"
-            % (device.idVendor, device.idProduct, device.bus, device.address, access_hint())
+        text = (
+            "%04x:%04x on bus %s address %s: cannot read its strings: a probe without access, or another device with this ID. %s"
+            % (device.idVendor, device.idProduct, device.bus, device.address, hint[:1].upper() + hint[1:])
         )
+        (problems if is_linux() and problems else notes).append(text)
     for name, device in devices:
         if name == BOOTLOADER:
             continue
@@ -108,4 +112,4 @@ def check(usb):
                 "%s %04x:%04x: the firmware is from before the identity request: update the firmware"
                 % (name, device.idVendor, device.idProduct)
             )
-    return problems, len(devices)
+    return problems, notes, len(devices)

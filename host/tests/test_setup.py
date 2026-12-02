@@ -151,15 +151,28 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn("versaloon 0483:a038: no identity (Access denied)", out)
 
-    def test_no_access(self):
-        denied = FakeDevice(0x1209, 0x0001, FakeUsbError("Access denied", -3, errno.EACCES))
-        result, out = self.check([denied], platform="linux")
-        self.assertEqual(result, 1)
-        self.assertIn("No access to 1209:0001 on bus 1 address 7: run 'mupp setup'", out)
+    def denied(self):
+        return FakeDevice(0x1209, 0x0001, FakeUsbError("Access denied", -3, errno.EACCES))
 
-    def test_no_access_on_windows(self):
-        denied = FakeDevice(0x1209, 0x0001, FakeUsbError("Access denied", -3, errno.EACCES))
-        self.assertIn("WinUSB", self.check([denied])[1])
+    def test_no_access_without_rules(self):
+        with mock.patch.object(setup, "rules_problems", return_value=["No udev rules x"]):
+            result, out = self.check([self.denied()], platform="linux")
+        self.assertEqual(result, 1)
+        self.assertIn("No udev rules x\n1209:0001 on bus 1 address 7: cannot read its strings: a probe without access, or another device with this ID. Run 'mupp setup'\n", out)
+
+    def test_unreadable_device_with_rules_is_a_note(self):
+        # Another device with a shared ID, for example an STM32 virtual COM port: the rules cannot give access to it
+        with mock.patch.object(setup, "rules_problems", return_value=[]):
+            result, out = self.check([self.denied()], platform="linux")
+        self.assertEqual(result, 0)
+        self.assertIn("Note: 1209:0001 on bus 1 address 7: cannot read its strings: a probe without access, or another device with this ID. If it is a probe, plug it in again\n", out)
+        self.assertIn("No problems found", out)
+
+    def test_unreadable_device_on_windows_is_a_note(self):
+        result, out = self.check([self.denied()])
+        self.assertEqual(result, 0)
+        self.assertIn("Note: 1209:0001", out)
+        self.assertIn("WinUSB", out)
 
     def test_no_libusb(self):
         class NoBackendError(ValueError):

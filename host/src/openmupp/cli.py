@@ -424,10 +424,12 @@ def command_status(usb, args):
 
 def command_setup(usb, args):
     if args.check:
-        problems, count = setup.check(usb)
+        problems, notes, count = setup.check(usb)
         print("Probes found: %d" % count)
         for problem in problems:
             print(problem)
+        for note in notes:
+            print("Note: " + note)
         if problems:
             return 1
         print("No problems found")
