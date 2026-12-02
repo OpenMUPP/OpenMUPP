@@ -87,11 +87,10 @@ class RvBridge final : public protocol::JtagPort, public Bridge {
       tap_.pinsChanged();
    }
 
-   [[nodiscard]] BridgeMode mode() const {
+   [[nodiscard]] BridgeMode mode() const override {
       return mode_;
    }
-   // The TAP is the port.
-   [[nodiscard]] bool enabled() const {
+   [[nodiscard]] bool enabled() const override {
       return on_;
    }
 

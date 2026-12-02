@@ -89,6 +89,11 @@
 //   (0), or DAP_ERROR (0xFF) for another value and for a failed store. A
 //   failed store still sets the mode. Without a bridge, the command replies
 //   ID_DAP_Invalid. hostGone() sets the stored mode.
+//   [0x81][4] (bridgeReadMode) only reads: -> [0x81][0][mode u8][stored
+//   u8][port u8], mode and stored 0 off, 1 on, 2 auto. port is 1 when the
+//   emulated TAP is the port: in auto, the result of the last search. The
+//   read also works while the other processor owns the pins. Firmware
+//   from before the read replies [0x81][0xFF].
 //   DAP_SWJ_Pins with SWCLK or SWDIO selected tells the bridge that the
 //   pins changed (Bridge::pinsChanged()).
 // - ID_DAP_Vendor2 [0x82][op u8] -> [0x82][status u8][mV u16][state u8]
@@ -375,6 +380,8 @@ enum class BridgeMode : uint8_t {
 inline constexpr uint8_t bridgeStoreFlag = 0x80;
 // ID_DAP_Vendor1: this mode value sets the stored mode. It takes no store flag.
 inline constexpr uint8_t bridgeStoredMode = 3;
+// ID_DAP_Vendor1: this mode value only reads the modes. It takes no store flag.
+inline constexpr uint8_t bridgeReadMode = 4;
 
 // The RISC-V bridge of ID_DAP_Vendor1 (RvBridge.h)
 class Bridge {
@@ -384,6 +391,9 @@ class Bridge {
    // store failed: the stored mode then stays.
    virtual bool storeMode(BridgeMode mode) = 0;
    [[nodiscard]] virtual BridgeMode storedMode() const = 0;
+   [[nodiscard]] virtual BridgeMode mode() const = 0;
+   // The emulated TAP is the port.
+   [[nodiscard]] virtual bool enabled() const = 0;
    // DAP_SWJ_Pins drove SWCLK or SWDIO.
    virtual void pinsChanged() = 0;
 

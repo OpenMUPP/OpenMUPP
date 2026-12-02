@@ -48,6 +48,12 @@ With --store, bit 7 of the mode is set ([0x81][0x82] for auto). The firmware
 then also stores the mode in its settings page: it is the mode at power-up
 and after a USB reset.
 
+"bridge status" only reads the modes ([0x81][4]):
+
+    -> response [0x81][0][mode][stored mode][port], port 1 = emulated TAP
+
+Firmware from before the read replies [0x81][0xFF].
+
 An image without the bridge replies ID_DAP_Invalid (0xFF). Auto is the stored
 mode until a --store: the probe finds the target at each DAP_Connect to JTAG,
 so probe-rs needs no command. Use "on" or "off" to force the port. Without
@@ -116,6 +122,15 @@ connect. "Connect" shows if a connect would start a protocol now. Only a
 board with an adapter ID (OpenMUPP v1) has the command. See
 docs/cmsis-dap.md, "Board ID and adapter ID".
 
+"adapter" also shows the target supply, the target voltage (VTREF) and the
+mode of the RISC-V bridge. It reads them with [0x82][2] (as "power status")
+and [0x81][4] (as "bridge status"). With the supply off, a target voltage above
+1000 mV is a target with its own supply: the threshold of the firmware for
+an external supply. 0 mV gives no result: the board has no sense, or the
+measurement failed. Firmware v0.13.0 sends no supply state. A board or an image without the command gives a line
+that tells this. The read takes the fault report of the supply: the next
+read does not show the fault again.
+
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
 
@@ -139,6 +154,7 @@ Usage:
     python3 mupp_probe.py bridge on
     python3 mupp_probe.py bridge auto --serial 0123456789AB
     python3 mupp_probe.py bridge off --store
+    python3 mupp_probe.py bridge status
     python3 mupp_probe.py power on
     python3 mupp_probe.py power off --serial 0123456789AB
     python3 mupp_probe.py power status
@@ -230,14 +246,20 @@ DAP_VENDOR6 = 0x86
 DAP_INFO = 0x00
 DAP_INFO_FIRMWARE_VERSION = 0x09
 DAP_INVALID = 0xFF
-# The modes of ID_DAP_Vendor1
-BRIDGE_MODES = {"off": 0, "on": 1, "auto": 2, "stored": 3}
+# The modes of ID_DAP_Vendor1. "status" only reads the modes.
+BRIDGE_MODES = {"off": 0, "on": 1, "auto": 2, "stored": 3, "status": 4}
+BRIDGE_MODE_NAMES = {0: "off", 1: "on", 2: "auto"}
 # This bit of the mode also stores the mode
 BRIDGE_STORE_FLAG = 0x80
 # The operations of ID_DAP_Vendor2
 POWER_OPS = {"off": 0, "on": 1, "status": 2}
 POWER_REFUSED = 1
 POWER_NOT_SUPPORTED = 0xFF
+# The supply in bits 0-1 of the state byte, and the fault bit
+SUPPLY_STATES = {0: "off", 1: "on at 3.3 V", 2: "on at 5 V"}
+POWER_STATE_FAULT = 0x80
+# TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal
+TARGET_SUPPLY_MV = 1000
 # The operations of ID_DAP_Vendor6, and the names of its modes
 UART_OPS = {"normal": 0, "single": 1, "status": 2}
 UART_MODES = {0: "normal (two wires)", 1: "single wire"}
@@ -342,6 +364,30 @@ def check_bridge_reply(reply):
         )
 
 
+def check_bridge_status_reply(reply):
+    """Raises ProbeError when the response is not a bridge read ([0x81][4]).
+
+    ID_DAP_Invalid (no bridge) and [0x81][0xFF] (firmware without the read)
+    pass: bridge_status_text() tells them.
+    """
+    reply = bytes(reply)
+    if reply[:1] == bytes([DAP_INVALID]) or reply[:2] == bytes([DAP_VENDOR1, DAP_INVALID]):
+        return
+    if len(reply) < 5 or reply[0] != DAP_VENDOR1 or reply[1] != 0 or reply[2] not in BRIDGE_MODE_NAMES or reply[3] not in BRIDGE_MODE_NAMES:
+        raise ProbeError("unexpected response %s" % reply.hex())
+
+
+def bridge_status_text(reply):
+    """The bridge mode of a response to [0x81][4]."""
+    reply = bytes(reply)
+    if reply[:1] == bytes([DAP_INVALID]):
+        return "none (the image has no RISC-V bridge)"
+    if reply[1] != 0:
+        return "unknown (the firmware cannot read the mode: update it)"
+    port = "emulated TAP" if reply[4] else "board JTAG port"
+    return "%s (%s), stored %s" % (BRIDGE_MODE_NAMES[reply[2]], port, BRIDGE_MODE_NAMES[reply[3]])
+
+
 def check_power_reply(reply):
     """Raises ProbeError when the response does not confirm the power operation."""
     reply = bytes(reply)
@@ -365,6 +411,44 @@ def check_power_reply(reply):
 def power_millivolts(reply):
     """The target voltage of an ID_DAP_Vendor2 response. 0 without a Vref sense."""
     return int.from_bytes(bytes(reply)[2:4], "little")
+
+
+def check_power_status_reply(reply):
+    """Raises ProbeError when the response is not a power read. ID_DAP_Invalid passes."""
+    reply = bytes(reply)
+    if reply[:1] == bytes([DAP_INVALID]):
+        return
+    # v0.13.0 sends no state byte
+    if len(reply) < 4 or reply[0] != DAP_VENDOR2 or reply[1] != 0:
+        raise ProbeError("unexpected response %s" % reply.hex())
+
+
+def power_report_lines(reply):
+    """The supply and VTREF lines of the "adapter" command for a response to [0x82][2]."""
+    reply = bytes(reply)
+    if reply[:1] == bytes([DAP_INVALID]):
+        return ["Supply:   unknown (the firmware has no ID_DAP_Vendor2)"]
+    millivolts = power_millivolts(reply)
+    if len(reply) < 5:
+        supply = None
+        text = "unknown (the firmware sends no state: update it)"
+    else:
+        supply = reply[4] & 0x03
+        text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
+        if reply[4] & POWER_STATE_FAULT:
+            text += ", a fault switched it off"
+    if supply is None:
+        target = "%d mV" % millivolts
+    elif supply != 0:
+        target = "%d mV, from the probe supply" % millivolts
+    elif millivolts == 0:
+        # TargetPower::millivolts() gives 0 without a sense or after a failed measurement
+        target = "0 mV (no sense, or the measurement failed)"
+    elif millivolts > TARGET_SUPPLY_MV:
+        target = "%d mV, target supply found (above %d mV)" % (millivolts, TARGET_SUPPLY_MV)
+    else:
+        target = "%d mV, no target supply (%d mV or less)" % (millivolts, TARGET_SUPPLY_MV)
+    return ["Supply:   " + text, "VTREF:    " + target]
 
 
 def check_uart_reply(reply):
@@ -810,6 +894,13 @@ def command_reset(usb, args):
 
 
 def command_bridge(usb, args):
+    if args.mode == "status":
+        reply = run_dap_command(usb, args, bridge_request("status"), check_bridge_status_reply)
+        if reply is None:
+            return 1
+        text = bridge_status_text(reply)
+        print("The RISC-V bridge is " + text)
+        return 0 if bytes(reply)[1:2] == b"\0" else 1
     if run_dap_command(usb, args, bridge_request(args.mode, args.store), check_bridge_reply) is None:
         return 1
     print("The RISC-V bridge is %s%s" % (args.mode, ", stored" if args.store else ""))
@@ -841,9 +932,16 @@ def command_adapter(usb, args):
     ids = run_dap_command(usb, args, bytes([DAP_VENDOR4]), check_id_reply)
     if ids is None:
         return 1
+    power = run_dap_command(usb, args, bytes([DAP_VENDOR2, POWER_OPS["status"]]), check_power_status_reply)
+    if power is None:
+        return 1
+    bridge = run_dap_command(usb, args, bridge_request("status"), check_bridge_status_reply)
+    if bridge is None:
+        return 1
     print("Firmware: " + (info_text(version) or "unknown"))
-    for line in id_report_lines(ids):
+    for line in id_report_lines(ids) + power_report_lines(power):
         print(line)
+    print("Bridge:   " + bridge_status_text(bridge))
     return 0
 
 
@@ -879,14 +977,14 @@ def main(argv=None, usb=None):
     show = commands.add_parser("show", help="list the dongles and their personality")
     switch = commands.add_parser("switch", help="switch to a personality")
     switch.add_argument("personality", choices=sorted(PERSONALITIES))
-    bridge = commands.add_parser("bridge", help="set the mode of the RISC-V bridge (CMSIS-DAP personality)")
+    bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
     bridge.add_argument("mode", choices=tuple(BRIDGE_MODES))
     bridge.add_argument("--store", action="store_true", help="also store the mode: the mode at power-up and after a USB reset")
     power = commands.add_parser("power", help="switch the 3.3 V target supply or read the target voltage (CMSIS-DAP personality)")
     power.add_argument("operation", choices=tuple(POWER_OPS))
     uart = commands.add_parser("uart", help="set or show the wire mode of the UART (CMSIS-DAP personality)")
     uart.add_argument("mode", choices=tuple(UART_OPS))
-    adapter = commands.add_parser("adapter", help="show the firmware version, the board revision and the adapter (CMSIS-DAP personality)")
+    adapter = commands.add_parser("adapter", help="show the firmware version, the board revision, the adapter, the target supply and voltage, and the bridge mode (CMSIS-DAP personality)")
     vpp = commands.add_parser("vpp", help="set VPP on J4 pin 19, switch it off or read the VPP senses, for the hardware test (OpenMUPP v1)")
     vpp.add_argument("operation", choices=tuple(VPP_OPS))
     vpp.add_argument("millivolts", nargs="?", type=int, help="the VPP level for on, 5500 to 14700")
@@ -900,8 +998,8 @@ def main(argv=None, usb=None):
     args = parser.parse_args(argv)
     if args.active is not None and (args.id is None or personality_of(*args.id) is not None):
         parser.error("--active needs --id with an ID that is unknown or shared")
-    if args.command == "bridge" and args.store and args.mode == "stored":
-        parser.error("the stored mode is stored already: use --store with off, on or auto")
+    if args.command == "bridge" and args.store and args.mode in ("stored", "status"):
+        parser.error("--store needs off, on or auto")
     if args.command == "vpp" and (args.operation == "on") != (args.millivolts is not None):
         parser.error("give the level in mV with on, and only with on")
     if args.command == "vpp" and args.millivolts is not None and not 0 <= args.millivolts <= 0xFFFF:

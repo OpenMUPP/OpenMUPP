@@ -79,6 +79,12 @@ class FakeBridge final : public cmsisdap::Bridge {
    [[nodiscard]] cmsisdap::BridgeMode storedMode() const override {
       return stored;
    }
+   [[nodiscard]] cmsisdap::BridgeMode mode() const override {
+      return modes.empty() ? stored : modes.back();
+   }
+   [[nodiscard]] bool enabled() const override {
+      return tap;
+   }
    void pinsChanged() override {
       ++pinChanges;
    }
@@ -87,6 +93,7 @@ class FakeBridge final : public cmsisdap::Bridge {
    std::vector<cmsisdap::BridgeMode> stores;
    cmsisdap::BridgeMode stored{ cmsisdap::BridgeMode::Auto };
    bool failStore{ false };
+   bool tap{ false };
    int pinChanges{ 0 };
 };
 
@@ -318,11 +325,27 @@ TEST_CASE("RV bridge: ID_DAP_Vendor1 sets the mode of the bridge") {
    CHECK(d.run({ 0x81, 0x02 }) == Bytes{ 0x81, 0x00 });
    CHECK(bridge.modes == std::vector<Mode>{ Mode::On, Mode::Off, Mode::Auto });
    // Another value: DAP_ERROR, no change
-   CHECK(d.run({ 0x81, 0x04 }) == Bytes{ 0x81, 0xFF });
+   CHECK(d.run({ 0x81, 0x05 }) == Bytes{ 0x81, 0xFF });
    CHECK(bridge.modes.size() == 3);
    // Too short
    CHECK(d.run({ 0x81 }) == Bytes{ 0xFF });
    CHECK(bridge.modes.size() == 3);
+}
+
+TEST_CASE("RV bridge: ID_DAP_Vendor1 mode 4 reads the modes and the port") {
+   using Mode = cmsisdap::BridgeMode;
+   FakeBridge bridge;
+   bridge.stored = Mode::Off;
+   Dap d(&bridge);
+   CHECK(d.run({ 0x81, 0x04 }) == Bytes{ 0x81, 0x00, 0x00, 0x00, 0x00 });
+   CHECK(d.run({ 0x81, 0x02 }) == Bytes{ 0x81, 0x00 });
+   bridge.tap = true;
+   CHECK(d.run({ 0x81, 0x04 }) == Bytes{ 0x81, 0x00, 0x02, 0x00, 0x01 });
+   // The read changes and stores nothing.
+   CHECK(bridge.modes == std::vector<Mode>{ Mode::Auto });
+   CHECK(bridge.stores.empty());
+   // With the store flag: DAP_ERROR
+   CHECK(d.run({ 0x81, 0x84 }) == Bytes{ 0x81, 0xFF });
 }
 
 TEST_CASE("RV bridge: hostGone() sets the stored mode") {

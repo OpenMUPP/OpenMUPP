@@ -459,9 +459,11 @@ bool Processor::processCommand(PacketReader &in, PacketWriter &out, bool nested)
       out.u8(command::invalid);
       return true;
    case command::vendor1:
+#if defined(MUPP_CMSIS_DAP_RV_BRIDGE) || defined(UNIT_TESTING)
       if(bridge_ != nullptr) {
          return switchBridge(in, out);
       }
+#endif
       out.u8(command::invalid);
       return true;
    case command::vendor2:
@@ -561,10 +563,23 @@ bool Processor::switchPersonality(PacketReader &in, PacketWriter &out) {
    return true;
 }
 
+// An image without the bridge has no bridge_: it does not link this code.
+#if defined(MUPP_CMSIS_DAP_RV_BRIDGE) || defined(UNIT_TESTING)
 bool Processor::switchBridge(PacketReader &in, PacketWriter &out) {
    const uint8_t value = in.u8();
    if(!in.ok()) {
       return false;
+   }
+   if(value == bridgeReadMode) {
+      if(out.room() < 5) {
+         return false;
+      }
+      out.u8(command::vendor1);
+      out.u8(statusOk);
+      out.u8(static_cast<uint8_t>(bridge_->mode()));
+      out.u8(static_cast<uint8_t>(bridge_->storedMode()));
+      out.u8(bridge_->enabled() ? 1 : 0);
+      return true;
    }
    out.u8(command::vendor1);
    const auto code = static_cast<uint8_t>(value & ~bridgeStoreFlag);
@@ -583,6 +598,7 @@ bool Processor::switchBridge(PacketReader &in, PacketWriter &out) {
    out.u8(stored ? statusOk : statusError);
    return true;
 }
+#endif
 
 // [0x82][op u8] or [0x82][3][mV u16] -> [0x82][status u8][mV u16][state u8]
 bool Processor::targetPower(PacketReader &in, PacketWriter &out) {

@@ -456,7 +456,7 @@ avrdude then sends `DAP_Connect` and `DAP_HostStatus`, the sign-on, the AVR8 par
 | `0x22` | `DAP_UART_Control` | Enables, disables and flushes the receiver and the transmitter. |
 | `0x23` | `DAP_UART_Status` | The status bits, the bytes in the receive buffer and the bytes not sent yet. |
 | `0x80` | `ID_DAP_Vendor0` | Switches the USB personality of a multi image: `[0x80][personality u8]`. The personality is the code of a personality in the image: `0` (Versaloon), `1` (CMSIS-DAP) or `2` (WCH-Link). The response is `[0x80][status u8]`: `0` when the firmware accepts the switch, `0xFF` for a code that is not in the image. The firmware then stores the personality and resets. The bootloader code `0xB0` starts the bootloader, also in an image with one personality (see [Bootloader code](firmware-update.md#bootloader-code)). A multi image without the bootloader entry replies `0xFF` to it. An image with one personality and without the bootloader entry replies `ID_DAP_Invalid` to each code. Two images have the bootloader entry: the `app-8k` image, and the `standalone` image of the WeAct STM32H523 (an earlier development board). See [Multi image](usb-device.md#multi-image). |
-| `0x81` | `ID_DAP_Vendor1` | Only in an image with `MUPP_CMSIS_DAP_RV_BRIDGE`: sets the mode of the RISC-V bridge, `[0x81][mode u8]`, `0` off, `1` on, `2` auto, `3` the stored mode. Bit 7 of the mode also stores the mode. The response is `[0x81][status u8]`: `0` when the mode is set, `0xFF` for another value or a failed store. An image without the bridge replies `ID_DAP_Invalid`. See [Bridge switch](#bridge-switch). |
+| `0x81` | `ID_DAP_Vendor1` | Only in an image with `MUPP_CMSIS_DAP_RV_BRIDGE`: sets the mode of the RISC-V bridge, `[0x81][mode u8]`, `0` off, `1` on, `2` auto, `3` the stored mode. Bit 7 of the mode also stores the mode. The response is `[0x81][status u8]`: `0` when the mode is set, `0xFF` for another value or a failed store. Mode `4` only reads: the response is `[0x81][0][mode u8][stored u8][port u8]`. An image without the bridge replies `ID_DAP_Invalid`. See [Bridge switch](#bridge-switch). |
 | `0x82` | `ID_DAP_Vendor2` | Switches the supply of the target and reads the target voltage (Vref): `[0x82][op u8]`. Op `0` switches the supply off, `1` switches it on at 3.3 V, `2` only reads. `[0x82][3][mV u16]` switches it on at 3.3 V or 5 V. The response is `[0x82][status u8][mV u16][state u8]`. See [Target power](#target-power). |
 | `0x83` | `ID_DAP_Vendor3` | Only on a board with an adapter ID (OpenMUPP v1), in an image with the RISC-V bridge (`MUPP_CMSIS_DAP_RV_BRIDGE`): reads and writes the setting "VPP without an adapter", `[0x83][op u8]`. Op `0` stores off, `1` stores on, `2` only reads. The response is `[0x83][status u8][setting u8]`. Other boards and images reply `ID_DAP_Invalid`. See [VPP without an adapter](#vpp-without-an-adapter). |
 | `0x84` | `ID_DAP_Vendor4` | Only on a board with an adapter ID (OpenMUPP v1): reads the board ID and the adapter ID, `[0x84]`. The response is `[0x84][status u8][board kind u8][board slot u8][adapter kind u8][adapter slot u8][allowed u8]`. Other boards reply `ID_DAP_Invalid`. See [Board ID and adapter ID](#board-id-and-adapter-id). |
@@ -706,7 +706,8 @@ The firmware reads the adapter ID again for each command.
 The command is not a connect: it does not change the decision of the last connect, the vendor string of `DAP_Info` or the VPP rule.
 Thus the command does not release a refused connect.
 
-`tools/mupp_probe.py` sends the command from the host, together with `DAP_Info` `0x09` (the firmware version):
+`tools/mupp_probe.py` sends the command from the host, together with `DAP_Info` `0x09` (the firmware version).
+It also reads the target supply and the target voltage with `ID_DAP_Vendor2` op 2, and the bridge mode with `ID_DAP_Vendor1` mode 4:
 
 ```sh
 python3 tools/mupp_probe.py adapter
@@ -717,7 +718,15 @@ Firmware: v0.13.0-554-g6712cbe
 Board:    OpenMUPP v1, revision 1
 Adapter:  slot 4, Arm adapter
 Connect:  allowed
+Supply:   off
+VTREF:    3300 mV, target supply found (above 1000 mV)
+Bridge:   auto (board JTAG port), stored auto
 ```
+
+- `Supply` is the state of the 3.3 V and 5 V switches. After a fault switched the supply off, the line shows the fault one time.
+- `VTREF` is the target voltage. When the supply is off, a voltage above 1000 mV shows a target with its own supply. The firmware uses the same limit (`TargetPower::externalSupplyMillivolts`) to refuse a switch-on. When the supply is on, the voltage comes from the probe.
+  0 mV gives no result: the board has no sense, or the measurement failed.
+- A board or an image without one of the commands gives a line that tells this.
 
 ## UART commands
 
@@ -1115,6 +1124,15 @@ With bit 7 of the mode set, the command also stores the mode: `81 80` off, `81 8
 `81 83` gives `81 FF`.
 The response is `81 00`. Another mode gives `81 FF`.
 A failed store also gives `81 FF`, but the command still sets the mode.
+
+`81 04` only reads the modes. The response is `81 00 <mode> <stored> <port>`:
+
+- `mode` is the mode now, and `stored` is the stored mode: `0` off, `1` on, `2` auto.
+- `port` is `1` when the emulated TAP is the JTAG port. In auto, it is the result of the last search.
+- The read also works while the other interface owns the target pins.
+- `81 84` gives `81 FF`. Firmware from before the read gives `81 FF` for `81 04`.
+
+`tools/mupp_probe.py bridge status` sends the read.
 
 | Mode | JTAG port |
 |---|---|
