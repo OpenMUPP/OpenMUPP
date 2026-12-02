@@ -201,7 +201,8 @@ The jobs:
 
 - `lint-code`: fails when `clangformat` changes a file.
 - `run-unit-tests`: builds and runs the host unit tests with the `host-tests` presets.
-- `run-tool-tests`: runs the unit tests of the Python scripts in `tools/`.
+- `run-tool-tests`: runs the unit tests of the Python scripts in `tools/` and of the package `openmupp` in `host/`.
+- `host-package` (GitHub only): runs `pytest` on the package `openmupp` on Linux and on Windows, with Python 3.9 and the latest Python 3. It also builds the wheel.
 - `build-openmuppv1-cmsis-dap`: build of the firmware image of the OpenMUPP v1 probe board with the `openmuppv1-cmsis-dap` preset, plus the size check.
   It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.

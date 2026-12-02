@@ -69,6 +69,7 @@ run-tool-tests:
   script:
     - cd "$CI_PROJECT_DIR"
     - python3 -m unittest discover -s tools -p "test_*.py" -v
+    - PYTHONPATH=host/src python3 -m unittest discover -s host/tests -v
 
 # Builds the application images of the board (standalone, app-8k, app-32k;
 # README "Build the firmware") with the configure preset ${BOARD}${VARIANT}
