@@ -95,7 +95,16 @@ class InstallRulesTest(unittest.TestCase):
     def test_cancelled_dialog(self):
         result, _, err = self.install(1000, "/usr/bin/pkexec", 126)
         self.assertFalse(result)
-        self.assertIn("exit code 126", err)
+        self.assertIn("The installation failed (exit code 126): the password dialog was cancelled", err)
+
+    def test_not_authorized(self):
+        result, _, err = self.install(1000, "/usr/bin/pkexec", 127)
+        self.assertFalse(result)
+        self.assertIn("(exit code 127): not authorized to install the udev rules", err)
+
+    def test_failure_as_root_has_no_pkexec_reason(self):
+        _, _, err = self.install(0, None, 127)
+        self.assertIn("The installation failed (exit code 127)\n", err)
 
 
 class CommandSetupTest(unittest.TestCase):
