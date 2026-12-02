@@ -152,6 +152,14 @@ supply is "off", "3.3V" or "5V", and supply_fault is true when a fault
 switched it off. Like "adapter", the command takes the fault report of the
 target supply: the fault shows one time.
 
+"setup" installs the udev rules of the package (70-openmupp-*.rules) in
+/etc/udev/rules.d and reloads udev, on Linux only. It uses pkexec, or runs
+the commands directly as root. Without pkexec, or when it fails, the command
+prints the commands for sudo. Then plug in the probe again.
+"setup --check" reports the problems of the host on each system: no libusb,
+a probe without access, missing or other udev rules (Linux), and firmware
+from before the identity request.
+
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
 
@@ -168,6 +176,8 @@ Usage:
     mupp show
     mupp status
     mupp status --json
+    mupp setup
+    mupp setup --check
     mupp switch cmsis-dap
     mupp switch wch-link
     mupp switch versaloon --serial 0123456789AB
@@ -249,6 +259,7 @@ from .probe import (
     vpp_fields,
     vpp_request,
 )
+from . import setup
 from .usb import (
     BOOTLOADER,
     ENUMERATION_TIMEOUT_S,
@@ -286,7 +297,7 @@ def report_unreadable(unreadable):
     for device in unreadable:
         print(
             "%04x:%04x on bus %s address %s: cannot read its strings, so it is not checked. "
-            "Without access, install the udev rules in etc/ (70-openmupp-*.rules)"
+            "Without access on Linux, run 'mupp setup' (udev rules 70-openmupp-*.rules)"
             % (device.idVendor, device.idProduct, device.bus, device.address),
             file=sys.stderr,
         )
@@ -303,7 +314,7 @@ def find_selected(usb, args):
 def report_send_error(error):
     print("Cannot send the request: %s" % error, file=sys.stderr)
     if is_access_denied(error):
-        print("No access to the device: install the udev rules in etc/ (70-openmupp-*.rules)", file=sys.stderr)
+        print("No access to the device: on Linux, run 'mupp setup' (udev rules 70-openmupp-*.rules)", file=sys.stderr)
 
 
 def find_cmsis_dap(usb, args):
@@ -411,6 +422,30 @@ def command_status(usb, args):
     return 1 if any(status["error"] for status in states) else 0
 
 
+def command_setup(usb, args):
+    if args.check:
+        problems, notes, count = setup.check(usb)
+        print("Probes found: %d" % count)
+        for problem in problems:
+            print(problem)
+        for note in notes:
+            print("Note: " + note)
+        if problems:
+            return 1
+        print("No problems found")
+        return 0
+    if not setup.is_linux():
+        print("On this system, mupp setup has nothing to install. Run mupp setup --check to find problems")
+        return 0
+    if setup.install_rules():
+        print("The udev rules are installed in %s. Plug in the probe again" % setup.RULES_DIR)
+        return 0
+    print("Run these commands to install the udev rules, then plug in the probe again:", file=sys.stderr)
+    for command in setup.install_commands(setup.rule_files()):
+        print("    sudo " + command, file=sys.stderr)
+    return 1
+
+
 def command_switch(usb, args):
     devices = find_selected(usb, args)
     if not devices:
@@ -456,7 +491,7 @@ def command_switch(usb, args):
         report_unreadable(unreadable)
         if args.personality == BOOTLOADER:
             # The tool reads the product string and the serial number, which needs access to the device
-            print("If the bootloader runs, check the access to 0483:5740 or 1209:0001: etc/70-openmupp-bootloader.rules", file=sys.stderr)
+            print("If the bootloader runs, check the access to 0483:5740 or 1209:0001: on Linux, run 'mupp setup' (udev rules 70-openmupp-bootloader.rules)", file=sys.stderr)
         return 1
     if args.personality == BOOTLOADER:
         print("The dongle runs the bootloader")
@@ -581,6 +616,8 @@ def main(argv=None, usb=None):
     show = commands.add_parser("show", help="list the dongles with their personality, board, image type and firmware version")
     status = commands.add_parser("status", help="show the state of each dongle: personality, board, image, version, adapter, supply, VTREF, bridge and UART mode")
     status.add_argument("--json", action="store_true", help="write the fields as JSON")
+    setup_parser = commands.add_parser("setup", help="install the udev rules (Linux), or check the host with --check")
+    setup_parser.add_argument("--check", action="store_true", help="report the problems of the host: libusb, access, udev rules, old firmware")
     switch = commands.add_parser("switch", help="switch to a personality")
     switch.add_argument("personality", choices=sorted(PERSONALITIES))
     bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
@@ -612,4 +649,4 @@ def main(argv=None, usb=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "status": command_status, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)

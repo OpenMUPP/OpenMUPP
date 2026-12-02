@@ -142,7 +142,7 @@ TEST_CASE("WCH-Link descriptors: one vendor interface with two bulk pairs") {
    CHECK(usb::wch::packetMemoryUsed == 3 * 8 + 128 + 256);
 }
 
-TEST_CASE("WCH-Link strings: the product string matches etc/70-openmupp-wch-link.rules") {
+TEST_CASE("WCH-Link strings: the product string matches host/src/openmupp/data/70-openmupp-wch-link.rules") {
    const auto text = [](const auto &descriptor) {
       std::string result;
       for(std::size_t i = 2; i < descriptor.size(); i += 2) {

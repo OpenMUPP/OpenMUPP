@@ -103,19 +103,19 @@ An entry in the upstream Bloom repository waits for a USB ID that pid.codes assi
 
 Bloom opens the USB device node with libusb, and then the `hidraw` node.
 It needs access to both.
-For the own ID, install `etc/70-openmupp-cmsis-dap.rules` (USB device node) and `etc/70-openmupp-avr.rules` (`hidraw`).
+For the own ID, install `70-openmupp-cmsis-dap.rules` (USB device node) and `70-openmupp-avr.rules` (`hidraw`) with `mupp setup`.
 For the medbg build, use the udev rules of Bloom (`99-bloom.rules`).
-Alternatively, copy the `SUBSYSTEM=="usb"` line of `etc/70-openmupp-cmsis-dap.rules` and change the ID to `03eb`/`2145`.
-The file `etc/70-openmupp-avr.rules` has a `hidraw` line for the medbg ID.
+Alternatively, copy the `SUBSYSTEM=="usb"` line of `host/src/openmupp/data/70-openmupp-cmsis-dap.rules` and change the ID to `03eb`/`2145`.
+The file `host/src/openmupp/data/70-openmupp-avr.rules` has a `hidraw` line for the medbg ID.
 
 ## Linux access
 
 avrdude uses the HID interface of the probe.
-Copy `etc/70-openmupp-avr.rules` to `/etc/udev/rules.d/`.
+Run `mupp setup`, or copy `host/src/openmupp/data/70-openmupp-avr.rules` to `/etc/udev/rules.d/`.
 The rule gives a normal user access to the `hidraw` device of the probe.
-Then run `udevadm control --reload` and plug in the probe again.
+After a copy, run `udevadm control --reload`. Then plug in the probe again.
 
-The file `etc/70-openmupp-cmsis-dap.rules` gives access to the USB device, for the other CMSIS-DAP tools (see [cmsis-dap.md](cmsis-dap.md#use-the-probe)).
+The file `70-openmupp-cmsis-dap.rules` gives access to the USB device, for the other CMSIS-DAP tools (see [cmsis-dap.md](cmsis-dap.md#use-the-probe)).
 
 ## Wiring
 

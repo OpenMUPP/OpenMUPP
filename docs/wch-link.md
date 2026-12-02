@@ -39,8 +39,8 @@ The `wch-link` image has these properties:
   With the ID `1a86:8010`, it also accepts `WCH-Link`, the product string of the WCH ID build, when the manufacturer string is `OpenMUPP`.
   The ID `1209:0001` is the shared test ID of pid.codes, and the CMSIS-DAP personality uses it too, so the tool must read the product string.
   Without access to the device, the tool cannot read it.
-  The tool then tells you the ID, the bus and the address of the device, and it points to `etc/70-openmupp-wch-link.rules`.
-  Copy this file to `/etc/udev/rules.d/` to fix the access.
+  The tool then tells you the ID, the bus and the address of the device, and it points to `mupp setup`.
+  This command installs `70-openmupp-wch-link.rules` and the other udev rules, and fixes the access.
   `--id` does not give access.
   Use it for a dongle with a USB ID or a product string that the tool does not know, for example `python3 tools/mupp_probe.py --id 1234:5678 --active wch-link switch versaloon`.
   The `wch-link` image has only one personality, so it stalls the switch request on EP0.
@@ -93,10 +93,10 @@ For another chip, the connect fails.
 ## Use the probe
 
 On Linux, a udev rule gives a normal user access to the probe.
-Copy `etc/70-openmupp-wch-link.rules` to `/etc/udev/rules.d/`.
+Run `mupp setup`, or copy `host/src/openmupp/data/70-openmupp-wch-link.rules` to `/etc/udev/rules.d/`.
 The file replaces `70-versaloon-wch-link.rules` of older versions.
 Its rule does not match the product string of older firmware.
-Then reload the rules with `udevadm control --reload` and plug in the probe again.
+After a copy, reload the rules with `udevadm control --reload`. Then plug in the probe again.
 The file has a rule for the default ID and a rule for the ID of WCH.
 The file number must stay below 73, because systemd applies the `uaccess` tag in `73-seat-late.rules`.
 The rule for the default ID also checks the product string, because other devices use the test ID too.
