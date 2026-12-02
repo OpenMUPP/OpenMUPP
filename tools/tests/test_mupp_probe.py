@@ -655,6 +655,36 @@ class BridgeCommandTest(unittest.TestCase):
             self.run_main(["stored", "--store"], [device])
         self.assertEqual(device.writes, [])
 
+    def test_store_of_status(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x81, 0x00])
+        with self.assertRaises(SystemExit):
+            self.run_main(["status", "--store"], [device])
+        self.assertEqual(device.writes, [])
+
+    def test_status(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x81, 0x00, 0x02, 0x00, 0x01])
+        result, out, _ = self.run_main(["status"], [device])
+        self.assertEqual(result, 0)
+        self.assertEqual(device.writes, [(0x03, bytes([0x81, 0x04]))])
+        self.assertEqual(out, "The RISC-V bridge is auto (emulated TAP), stored off\n")
+
+    def test_status_of_old_firmware(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x81, 0xFF])
+        result, out, _ = self.run_main(["status"], [device])
+        self.assertEqual(result, 1)
+        self.assertIn("update it", out)
+
+    def test_status_without_bridge(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0xFF])
+        result, out, _ = self.run_main(["status"], [device])
+        self.assertEqual(result, 1)
+        self.assertIn("no RISC-V bridge", out)
+
+    def test_status_bad_reply(self):
+        for reply in ([0x81, 0x00], [0x81, 0x00, 0x03, 0x00, 0x00], [0x80, 0x00, 0x00, 0x00, 0x00]):
+            device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=reply)
+            self.assertEqual(self.run_main(["status"], [device])[0], 1)
+
     def test_failed_store(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x81, 0xFF])
         result, _, err = self.run_main(["on", "--store"], [device])
@@ -971,6 +1001,38 @@ class IdReportLinesTest(unittest.TestCase):
         self.assertIn("no board ID", lines[0])
 
 
+class PowerReportLinesTest(unittest.TestCase):
+    @staticmethod
+    def lines(millivolts, state):
+        return mp.power_report_lines(bytes([0x82, 0]) + millivolts.to_bytes(2, "little") + bytes([state]))
+
+    def test_target_with_own_supply(self):
+        self.assertEqual(self.lines(3300, 0), ["Supply:   off", "VTREF:    3300 mV, target supply found (above 1000 mV)"])
+
+    def test_threshold_is_no_target_supply(self):
+        self.assertEqual(self.lines(1000, 0)[1], "VTREF:    1000 mV, no target supply (1000 mV or less)")
+        self.assertEqual(self.lines(1001, 0)[1], "VTREF:    1001 mV, target supply found (above 1000 mV)")
+
+    def test_probe_supply(self):
+        self.assertEqual(self.lines(3290, 1), ["Supply:   on at 3.3 V", "VTREF:    3290 mV, from the probe supply"])
+        self.assertEqual(self.lines(4950, 2)[0], "Supply:   on at 5 V")
+
+    def test_fault(self):
+        self.assertEqual(self.lines(0, 0x80)[0], "Supply:   off, a fault switched it off")
+
+    def test_no_command(self):
+        lines = mp.power_report_lines([0xFF])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("no ID_DAP_Vendor2", lines[0])
+
+    def test_check(self):
+        mp.check_power_status_reply([0xFF])
+        mp.check_power_status_reply([0x82, 0, 0, 0, 0])
+        for reply in ([0x82, 0, 0, 0], [0x82, 0xFF, 0, 0, 0], [0x81, 0, 0, 0, 0]):
+            with self.assertRaises(mp.ProbeError):
+                mp.check_power_status_reply(reply)
+
+
 class CommandAdapterTest(unittest.TestCase):
     @staticmethod
     def replies(request):
@@ -978,6 +1040,10 @@ class CommandAdapterTest(unittest.TestCase):
             return bytes([0x00, 8]) + b"v0.13.0\0"
         if request == bytes([0x84]):
             return bytes([0x84, 0, 1, 1, 1, 4, 1])
+        if request == bytes([0x82, 0x02]):
+            return bytes([0x82, 0, 0xE4, 0x0C, 0])
+        if request == bytes([0x81, 0x04]):
+            return bytes([0x81, 0, 2, 2, 0])
         return bytes([0xFF])
 
     def run_adapter(self, device):
@@ -990,8 +1056,41 @@ class CommandAdapterTest(unittest.TestCase):
         device = FakeDevice(0x1209, 0x0001, product="OpenMUPP CMSIS-DAP", reply=self.replies)
         code, out = self.run_adapter(device)
         self.assertEqual(code, 0)
-        self.assertEqual(out.splitlines(), ["Firmware: v0.13.0", "Board:    OpenMUPP v1, revision 1", "Adapter:  slot 4, Arm adapter", "Connect:  allowed"])
-        self.assertEqual([data for _, data in device.writes], [bytes([0x00, 0x09]), bytes([0x84])])
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "Firmware: v0.13.0",
+                "Board:    OpenMUPP v1, revision 1",
+                "Adapter:  slot 4, Arm adapter",
+                "Connect:  allowed",
+                "Supply:   off",
+                "VTREF:    3300 mV, target supply found (above 1000 mV)",
+                "Bridge:   auto (board JTAG port), stored auto",
+            ],
+        )
+        self.assertEqual([data for _, data in device.writes], [bytes([0x00, 0x09]), bytes([0x84]), bytes([0x82, 0x02]), bytes([0x81, 0x04])])
+
+    def test_firmware_without_power_and_bridge(self):
+        def replies(request):
+            if request == bytes([0x81, 0x04]):
+                return bytes([0x81, 0xFF])
+            return bytes([0xFF]) if request == bytes([0x82, 0x02]) else self.replies(request)
+
+        device = FakeDevice(0x1209, 0x0001, product="OpenMUPP CMSIS-DAP", reply=replies)
+        code, out = self.run_adapter(device)
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertIn("no ID_DAP_Vendor2", lines[4])
+        self.assertEqual(lines[5], "Bridge:   unknown (the firmware cannot read the mode: update it)")
+
+    def test_image_without_bridge(self):
+        def replies(request):
+            return bytes([0xFF]) if request == bytes([0x81, 0x04]) else self.replies(request)
+
+        device = FakeDevice(0x1209, 0x0001, product="OpenMUPP CMSIS-DAP", reply=replies)
+        code, out = self.run_adapter(device)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[-1], "Bridge:   none (the image has no RISC-V bridge)")
 
     def test_old_firmware_prints_the_version(self):
         def replies(request):

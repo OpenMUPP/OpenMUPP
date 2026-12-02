@@ -706,7 +706,8 @@ The firmware reads the adapter ID again for each command.
 The command is not a connect: it does not change the decision of the last connect, the vendor string of `DAP_Info` or the VPP rule.
 Thus the command does not release a refused connect.
 
-`tools/mupp_probe.py` sends the command from the host, together with `DAP_Info` `0x09` (the firmware version):
+`tools/mupp_probe.py` sends the command from the host, together with `DAP_Info` `0x09` (the firmware version).
+It also reads the target supply and the target voltage with `ID_DAP_Vendor2` op 2, and the bridge mode with `ID_DAP_Vendor1` mode 4:
 
 ```sh
 python3 tools/mupp_probe.py adapter
@@ -717,7 +718,14 @@ Firmware: v0.13.0-554-g6712cbe
 Board:    OpenMUPP v1, revision 1
 Adapter:  slot 4, Arm adapter
 Connect:  allowed
+Supply:   off
+VTREF:    3300 mV, target supply found (above 1000 mV)
+Bridge:   auto (board JTAG port), stored auto
 ```
+
+- `Supply` is the state of the 3.3 V and 5 V switches. After a fault switched the supply off, the line shows the fault one time.
+- `VTREF` is the target voltage. When the supply is off, a voltage above 1000 mV shows a target with its own supply. The firmware uses the same limit (`TargetPower::externalSupplyMillivolts`) to refuse a switch-on. When the supply is on, the voltage comes from the probe.
+- A board or an image without one of the commands gives a line that tells this.
 
 ## UART commands
 
@@ -1122,6 +1130,8 @@ A failed store also gives `81 FF`, but the command still sets the mode.
 - `port` is `1` when the emulated TAP is the JTAG port. In auto, it is the result of the last search.
 - The read also works while the other interface owns the target pins.
 - `81 84` gives `81 FF`. Firmware from before the read gives `81 FF` for `81 04`.
+
+`tools/mupp_probe.py bridge status` sends the read.
 
 | Mode | JTAG port |
 |---|---|
