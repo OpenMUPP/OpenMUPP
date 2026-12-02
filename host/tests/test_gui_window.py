@@ -297,3 +297,21 @@ class MainWindowTest(unittest.TestCase):
         text = self.window.result.text()
         self.assertIn("the password dialog was cancelled", text)
         self.assertIn("sudo install -m 644", text)
+
+    def test_close_waits_for_the_password_dialog(self):
+        setup_buttons = self.setup_window(True)
+        answer = threading.Event()
+
+        def dialog(argv):
+            answer.wait(10)
+            return subprocess.CompletedProcess(argv, 126)
+
+        euid, which, run = self.failed_pkexec(dialog)
+        with mock.patch.object(setup, "is_linux", return_value=True), euid, which, run, \
+                mock.patch("openmupp.gui.window.QMessageBox.information") as message:
+            setup_buttons["Install udev rules"].click()
+            self.window.close()
+            self.assertTrue(self.window.isVisible())
+            self.assertIn("password dialog", message.call_args[0][2])
+            answer.set()
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "))

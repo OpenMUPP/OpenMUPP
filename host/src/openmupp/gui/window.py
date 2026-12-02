@@ -375,6 +375,11 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Update", "An update is running. Close the window after it ends, else the probe can stay in the bootloader.")
             event.ignore()
             return
+        # The worker waits for the pkexec dialog of "mupp setup", so wait() would freeze the window until its answer
+        if self.busy and self.pending[1][0] == "setup":
+            QMessageBox.information(self, "Setup", "The setup runs. Answer the password dialog first, then close the window.")
+            event.ignore()
+            return
         self.poll_thread.quit()
         self.poll_thread.wait()
         super().closeEvent(event)

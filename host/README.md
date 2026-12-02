@@ -92,7 +92,7 @@ While an update runs, the GUI does not close: it tells you to close the window a
 The setup panel checks the host, not one probe:
 
 - "Check setup" shows the result of `mupp setup --check`: the number of probes, the problems and the notes.
-- "Install udev rules" runs `mupp setup`. It shows only on Linux. It installs the udev rules with `pkexec`, which asks for your password in a dialog. When `pkexec` is not available, the GUI shows the `sudo` commands. After the installation, the GUI runs the check again. Then plug in the probe again.
+- "Install udev rules" runs `mupp setup`. It shows only on Linux. It installs the udev rules with `pkexec`, which asks for your password in a dialog. When `pkexec` is not available, the GUI shows the `sudo` commands. After the installation, the GUI runs the check again. Then plug in the probe again. While the password dialog is open, the window does not close.
 
 On Windows and macOS, the panel has only "Check setup". It shows the problems that apply there, for example no libusb or firmware from before the identity request.
 A probe that stays in the bootloader cannot tell its personalities, thus only "Update from file" is available for it.
