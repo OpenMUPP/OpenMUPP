@@ -125,6 +125,12 @@ class RealImagesTest(unittest.TestCase):
                 struct.pack_into("<I", data, offset, vector + 0x6000)
         self.assert_refused(image.Image(restamp(data), None), "mini", "an app-32k image?")
 
+    def test_image_of_another_stm32f1_board(self):
+        # The STM32F1 boards have the same start address and size limit
+        self.assert_refused(self.mini, "stlinkv21", "the image is not for stlinkv21")
+        data = restamp(self.mini.data.replace(b"\0mini\0", b"\0xxxx\0"))
+        self.assert_refused(image.Image(data, 0x08002000), "mini", "does not have the board name 'mini'")
+
     def test_unknown_board(self):
         with self.assertRaisesRegex(image.ImageError, "does not know the board 'weacth523'"):
             image.check(self.mini, "weacth523")

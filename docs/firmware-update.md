@@ -24,7 +24,8 @@ The command does these steps:
 
 1. It finds the probe. With more than one probe, select one with `--serial`.
 2. It reads the board and the image type with the identity request (see [Identity request on EP0](usb-device.md#identity-request-on-ep0)).
-3. It checks the image for this board: the start address of a `.hex` file, the [application image header](#application-image-header), the CRC and the size limit (see [Flash layout and size limit](#flash-layout-and-size-limit)).
+3. It checks the image for this board: the start address of a `.hex` file, the [application image header](#application-image-header), the CRC, the size limit (see [Flash layout and size limit](#flash-layout-and-size-limit)) and the board name in the image.
+   The firmware has the board name (`board::current.name`) as a text that ends with a zero byte.
    A `standalone` image, an `app-32k` image or an image of another board stops the command before a change on the probe.
 4. It starts the bootloader with the [bootloader code](#bootloader-code) and waits for the bootloader with the same serial number.
 5. It writes the image:

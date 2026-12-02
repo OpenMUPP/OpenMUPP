@@ -35,7 +35,7 @@ The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each com
 | `openmupp.usb` | Find the probes, send EP0 requests and DAP vendor commands. |
 | `openmupp.probe` | Read and change the state of a probe. |
 | `openmupp.setup` | The udev rules and the checks of `mupp setup`. |
-| `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address and the size limit of the board. |
+| `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address, the size limit and the board name of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 | `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
 
