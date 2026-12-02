@@ -74,6 +74,19 @@ The other buttons stay disabled until the command ends.
 The firmware reports a supply fault in one reply only: the next CMSIS-DAP read or the reply of "Power on" or "Power off".
 The panel keeps "a fault switched it off" from either reply until you click "Clear fault", or until "Power on" succeeds without a new fault.
 
+The firmware panel updates the selected probe:
+
+- "Check latest" shows the installed version and the version of the latest release (`mupp update --check`).
+- "Update" writes the image of the latest release (`mupp update latest`).
+- "Update from file" writes a `.bin` or `.hex` image that you select (`mupp update --file`).
+
+The buttons run the `mupp update` command in the worker thread, so the GUI uses the same checks and writers.
+A progress bar shows each step and the bytes of the write.
+During an update, the GUI disables the list and all buttons, and it does not poll.
+When an update fails, the GUI shows the message of `mupp update`, which tells how to recover, and the same command for a terminal.
+A probe that stays in the bootloader cannot tell its personalities, thus only "Update from file" is available for it.
+For a probe in the bootloader, the GUI adds `--board` with the board from an earlier identity of the probe.
+
 ## Modules
 
 | Module | Purpose |

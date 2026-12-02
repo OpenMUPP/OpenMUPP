@@ -2,8 +2,10 @@
 """Tests of the mupp-gui window. They skip when PySide6 is not installed."""
 
 import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 # No display in CI
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,6 +18,9 @@ except ImportError as error:
 
 from openmupp.gui.window import MainWindow  # noqa: E402
 from openmupp.probe import STATUS_FIELDS  # noqa: E402
+from test_update import SERIAL, V1_VERSION, World, v1_image  # noqa: E402
+from openmupp import update  # noqa: E402
+from openmupp.update import dfu  # noqa: E402
 from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, FakeUsbError, fake_usb  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
@@ -167,3 +172,49 @@ class MainWindowTest(unittest.TestCase):
         claims, identities = device.interface_calls.count("claim"), len(device.ctrl_transfers)
         self.wait_for(lambda: len(device.ctrl_transfers) >= identities + 2)
         self.assertEqual(device.interface_calls.count("claim"), claims)
+
+    def start_world(self, world):
+        """A window on the USB devices of world, with the probe selected."""
+        self.window.close()
+        self.window = MainWindow(world.usb())
+        self.window.show()
+        self.wait_for(lambda: self.window.table.rowCount() == 1)
+        self.window.table.selectRow(0)
+        self.wait_for(lambda: self.window.file_button.isEnabled())
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name, "openmupp-app-8k.bin")
+        path.write_bytes(v1_image().data)
+        self.window.ask_file = lambda: str(path)
+        steps = []
+        self.window.worker.progress.connect(lambda *step: steps.append(step))
+        return steps
+
+    def test_update_from_file(self):
+        steps = self.start_world(World("openmuppv1"))
+        self.window.file_button.click()
+        # The other actions wait for the end of the update
+        self.assertFalse(self.window.table.isEnabled())
+        self.assertFalse(any(button.isEnabled() for button in (self.window.refresh_button, self.window.file_button, self.window.latest_button)))
+        self.wait_for(lambda: "The probe runs firmware %s" % V1_VERSION in self.window.result.text(), 15.0)
+        total = len(v1_image().data)
+        self.wait_for(lambda: (update.WRITE, total, total) in steps)
+        self.assertEqual(steps[0][0], update.CHECK)
+        self.assertTrue(self.window.update_bar.isHidden())
+        self.assertTrue(self.window.table.isEnabled())
+        self.wait_for(lambda: texts(self.window.table)[0][3] == V1_VERSION)
+
+    def test_failed_update_shows_the_recovery_command(self):
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        self.start_world(world)
+        self.window.file_button.click()
+        self.wait_for(lambda: self.window.result.text().startswith("Failed: "), 15.0)
+        text = self.window.result.text()
+        self.assertIn("The probe stays in the bootloader. Run the same command again", text)
+        self.assertIn("The same update in a terminal: mupp --serial %s update --file " % SERIAL, text)
+        # The probe in the bootloader cannot tell its personalities: only the update from a file stays
+        self.wait_for(lambda: texts(self.window.table)[0][2] == "bootloader")
+        self.assertTrue(self.window.file_button.isEnabled())
+        self.assertFalse(self.window.latest_button.isEnabled())
+        self.assertEqual(self.window.boards[SERIAL], "openmuppv1")
