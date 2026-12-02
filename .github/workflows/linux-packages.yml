@@ -43,6 +43,9 @@ jobs:
           fi
       - name: nfpm
         run: |
+          # dpkg and rpm sort "~" before the release: 0.15.1~dev12 is older than 0.15.1. A tag has no ".dev".
+          VERSION="${VERSION/.dev/~dev}"
+          export VERSION
           for packager in deb rpm; do
             docker run --rm -v "$PWD:/src" -w /src -e VERSION goreleaser/nfpm:v2.41.1 \
               package --config packaging/linux/nfpm.yaml --packager "$packager" --target build/linux/

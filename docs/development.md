@@ -336,6 +336,8 @@ All packages install these files:
 - The icon `/usr/share/icons/hicolor/scalable/apps/openmupp.svg`.
 
 The package version comes from setuptools-scm. It is the same as the version of the Python package.
+Only in the `.deb` and the `.rpm`, `.dev` of a development version becomes `~dev`, for example `0.15.1~dev12+g1234abc`.
+Then dpkg and rpm sort the development version before the release `0.15.1`, and the release package can replace it.
 
 The workflow `linux-packages.yml` runs on a pull request that changes `packaging/`, `host/` or the workflow.
 It has these jobs:
@@ -355,7 +357,7 @@ To build the `.deb` and the `.rpm` on your computer, run these commands in the r
 ```sh
 docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 packaging/linux/build.sh
 for p in deb rpm; do
-  docker run --rm -v "$PWD:/src" -w /src -e VERSION="$(cat build/linux/version)" goreleaser/nfpm:v2.41.1 \
+  docker run --rm -v "$PWD:/src" -w /src -e VERSION="$(sed 's/\.dev/~dev/' build/linux/version)" goreleaser/nfpm:v2.41.1 \
     package --config packaging/linux/nfpm.yaml --packager $p --target build/linux/
 done
 ```
