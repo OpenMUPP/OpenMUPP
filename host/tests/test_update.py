@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Tests of openmupp.update.update() with a fake probe, fake bootloaders and real images."""
+
+import gzip
+import types
+import unittest
+
+from openmupp import image, update
+from openmupp.update import dfu
+from test_an3155 import FakeBootloaderPort, port_info
+from test_dfu import FakeDfuBootloader
+from test_image import DATA
+from test_mupp import FakeDevice, FakeNoBackendError, FakeUsbError, get_string, stall
+
+SERIAL = "0123456789AB"
+V1_VERSION = "v0.15.0-201-gc304b75"
+MINI_VERSION = "v0.15.0-192-g9bb0762"
+IMAGE_CODES = {"standalone": 0, "app-8k": 1}
+
+
+def identity_reply(board, version, image_type="app-8k"):
+    return bytes([1, IMAGE_CODES[image_type], 1, 0x02, len(board)]) + board.encode() + bytes([len(version)]) + version.encode()
+
+
+def v1_image():
+    return image.Image(gzip.decompress((DATA / "openmuppv1-cmsis-dap-app-8k.bin.gz").read_bytes()), None)
+
+
+def mini_image():
+    return image.read_hex(gzip.decompress((DATA / "mini-cmsis-dap-app-8k.hex.gz").read_bytes()).decode())
+
+
+class FakeProbe(FakeDevice):
+    """The firmware (CMSIS-DAP personality) with the identity and the switch request on EP0."""
+
+    def __init__(self, world, identity):
+        super().__init__(0x1209, 0x0001, product="OpenMUPP CMSIS-DAP", serial=SERIAL)
+        self.world = world
+        self.identity = identity
+
+    def ctrl_transfer(self, request_type, request, value, index, data, timeout):
+        self.ctrl_transfers.append((request_type, request, value))
+        if (request_type, request) == (0xC0, 0x10):
+            if self.identity is None:
+                raise stall()
+            return self.identity
+        if (request_type, request, value) == (0x40, 0x0E, 0xB0):
+            self.world.state = "bootloader"
+            return 0
+        raise stall()
+
+
+class DfuDevice(FakeDfuBootloader):
+    iManufacturer, iProduct, iSerialNumber = 1, 2, 3
+    bus, address = 1, 9
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.strings = {1: "OpenMUPP", 2: "OpenMUPP Bootloader", 3: SERIAL}
+
+
+class World:
+    """The USB devices and serial ports of one probe: the firmware, then the bootloader, then the new firmware."""
+
+    def __init__(self, board, state="firmware", identity=None, new_version=None, restarts=True, **bootloader):
+        self.board = board
+        self.state = state
+        self.restarts = restarts
+        self.firmware = FakeProbe(self, identity if identity is not None else identity_reply(board, "v0.14.0"))
+        version = new_version or (V1_VERSION if board == "openmuppv1" else MINI_VERSION)
+        self.new_firmware = FakeProbe(self, identity_reply(board, version))
+        if board == "openmuppv1":
+            self.bootloader = DfuDevice(**bootloader)
+        else:
+            self.bootloader = FakeDevice(0x0483, 0x5740, product="Bootloader", serial=SERIAL)
+            self.port = FakeBootloaderPort(**bootloader)
+        self.opened = []
+
+    def written(self):
+        if self.board == "openmuppv1":
+            return self.bootloader.start_pending
+        return self.port.started
+
+    def devices(self):
+        if self.state == "bootloader" and self.written():
+            self.state = "new" if self.restarts else "gone"
+        return {"firmware": [self.firmware], "bootloader": [self.bootloader], "new": [self.new_firmware], "gone": []}[self.state]
+
+    def usb(self):
+        def find(find_all, idVendor, idProduct):
+            return [d for d in self.devices() if (d.idVendor, d.idProduct) == (idVendor, idProduct)]
+
+        return types.SimpleNamespace(
+            core=types.SimpleNamespace(USBError=FakeUsbError, NoBackendError=FakeNoBackendError, find=find),
+            util=types.SimpleNamespace(
+                get_string=get_string,
+                claim_interface=lambda device, interface: None,
+                release_interface=lambda device, interface: None,
+                dispose_resources=lambda device: None,
+            ),
+        )
+
+    def comports(self):
+        return [port_info("/dev/ttyACM0", serial_number=SERIAL)] if self.state == "bootloader" and self.board != "openmuppv1" else []
+
+    def open_port(self, path):
+        self.opened.append(path)
+        self.port.close = lambda: self.opened.append("closed")
+        return self.port
+
+
+class UpdateTest(unittest.TestCase):
+    def update(self, world, firmware, board=None, serial=None):
+        self.steps = []
+        return update.update(world.usb(), firmware, board, serial, progress=lambda step, done, total: self.steps.append((step, done, total)),
+                             timeout_s=0.05, sleep=lambda _s: None, comports=world.comports, open_port=world.open_port)
+
+    def assert_fails(self, world, firmware, text, in_bootloader, board=None):
+        with self.assertRaises(update.UpdateError) as raised:
+            self.update(world, firmware, board)
+        self.assertIn(text, str(raised.exception))
+        self.assertEqual(raised.exception.in_bootloader, in_bootloader)
+
+    def test_openmuppv1(self):
+        world = World("openmuppv1")
+        firmware = v1_image()
+        self.assertEqual(self.update(world, firmware), V1_VERSION)
+        self.assertEqual(bytes(world.bootloader.flash[:len(firmware.data)]), firmware.data)
+        self.assertIn((0x40, 0x0E, 0xB0), world.firmware.ctrl_transfers)
+        steps = [step for step, _done, _total in self.steps]
+        self.assertEqual(sorted(set(steps), key=steps.index), ["check", "bootloader", "write", "restart", "version"])
+        self.assertEqual(self.steps[-3], ("write", len(firmware.data), len(firmware.data)))
+
+    def test_mini(self):
+        world = World("mini")
+        firmware = mini_image()
+        self.assertEqual(self.update(world, firmware), MINI_VERSION)
+        self.assertEqual(bytes(world.port.flash[0x2000:0x2000 + len(firmware.data)]), firmware.data)
+        self.assertEqual(world.opened, ["/dev/ttyACM0", "closed"])
+
+    def test_mini_in_the_bootloader_needs_the_board(self):
+        self.assert_fails(World("mini", state="bootloader"), mini_image(), "give it with --board", True)
+        self.assertEqual(self.update(World("mini", state="bootloader"), mini_image(), board="mini"), MINI_VERSION)
+
+    def test_openmuppv1_in_the_bootloader(self):
+        self.assertEqual(self.update(World("openmuppv1", state="bootloader"), v1_image()), V1_VERSION)
+        self.assert_fails(World("openmuppv1", state="bootloader"), v1_image(), "not the bootloader of mini", True, board="mini")
+
+    def test_image_of_another_board(self):
+        world = World("mini")
+        self.assert_fails(world, v1_image(), "the image is not for this probe", False)
+        self.assertNotIn((0x40, 0x0E, 0xB0), world.firmware.ctrl_transfers)
+
+    def test_standalone_firmware(self):
+        world = World("mini", identity=identity_reply("mini", "v0.14.0", "standalone"))
+        self.assert_fails(world, mini_image(), "runs the standalone image", False)
+
+    def test_board_differs_from_the_identity(self):
+        self.assert_fails(World("mini"), mini_image(), "the probe is a mini, not a stlinkv21", False, board="stlinkv21")
+
+    def test_old_firmware_needs_the_board(self):
+        world = World("mini", identity=b"")
+        world.firmware.identity = None
+        self.assert_fails(world, mini_image(), "from before the identity request", False)
+        world = World("mini")
+        world.firmware.identity = None
+        self.assertEqual(self.update(world, mini_image(), board="mini"), MINI_VERSION)
+
+    def test_write_failure_stays_in_the_bootloader(self):
+        world = World("mini", corrupt_reads=True)
+        self.assert_fails(world, mini_image(), "the write failed: the read-back", True)
+        self.assertEqual(world.state, "bootloader")
+        self.assertEqual(world.opened[-1], "closed")
+
+    def test_dfu_refusal(self):
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        self.assert_fails(world, v1_image(), "errVERIFY", True)
+
+    def test_firmware_does_not_start(self):
+        self.assert_fails(World("openmuppv1", restarts=False), v1_image(), "it did not start", True)
+
+    def test_other_version(self):
+        self.assert_fails(World("mini", new_version="v0.14.0"), mini_image(), "reports version v0.14.0, which is not the version of the image", False)
+
+    def test_no_probe(self):
+        world = World("mini", state="gone")
+        self.assert_fails(world, mini_image(), "no probe found", False)
+
+
+
+
+if __name__ == "__main__":
+    unittest.main()
