@@ -186,7 +186,7 @@ See [docs/firmware-update.md](docs/firmware-update.md) for the other ways to sta
 Connect the probe to the host with USB.
 The default image shows as a USB device with the ID `1209:0001` and the product name `OpenMUPP CMSIS-DAP`.
 The debug tools find it as a CMSIS-DAP v2 probe (see [docs/cmsis-dap.md](docs/cmsis-dap.md#use-the-probe)).
-On Linux, the udev rules in `etc/` give access to the probe.
+On Linux, run `mupp setup` to get access to the probe: it installs the udev rules (see [Tools](#tools)).
 
 - **AVR:** avrdude finds the probe through the HID interface.
   Bloom has no tool class for the ID `1209:0001`. Bloom needs the medbg build or a patched Bloom. AVaRICE needs the medbg build.
