@@ -27,7 +27,7 @@ from ..update import WRITE
 
 # The fields of read_status() that only a CMSIS-DAP read with a claim of the interface gives
 DAP_FIELDS = ("adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart")
-from .actions import actions, can_read_release, recovery_command, run_action, status_lines, update_arguments
+from .actions import SETUP_CHECK, actions, can_read_release, recovery_command, run_action, setup_actions, status_lines, update_arguments
 from .poll import COLUMNS, poll, row_texts
 
 # libusb has no hot-plug events on Windows, so the worker polls
@@ -120,6 +120,19 @@ class MainWindow(QMainWindow):
         firmware_buttons = QHBoxLayout()
         for button in (self.check_button, self.latest_button, self.file_button):
             firmware_buttons.addWidget(button)
+
+        # The setup panel: the host, not one probe
+        self.setup_text = QLabel("Click \"Check setup\" to check the host for the probe.")
+        self.setup_text.setWordWrap(True)
+        self.setup_buttons = []
+        # The output of "mupp setup" until the check after it ends
+        self.install_result = ""
+        setup_row = QHBoxLayout()
+        for label, arguments in setup_actions():
+            button = QPushButton(label)
+            button.clicked.connect(lambda _checked=False, label=label, arguments=arguments: self.start_action(label, arguments, probe=False))
+            setup_row.addWidget(button)
+            self.setup_buttons.append(button)
         # The board of each serial number from an earlier identity, for an update of a probe in the bootloader
         self.boards = {}
         # The serial numbers of the probes with a supply fault that the user did not clear yet
@@ -142,6 +155,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.firmware)
         layout.addLayout(firmware_buttons)
         layout.addWidget(self.update_bar)
+        layout.addWidget(self.setup_text)
+        layout.addLayout(setup_row)
         layout.addWidget(self.result)
         central = QWidget()
         central.setLayout(layout)
@@ -264,13 +279,16 @@ class MainWindow(QMainWindow):
         # The worker does the action, so it also does no poll until the action ends
         self.table.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
+        for button in self.setup_buttons:
+            button.setEnabled(not busy)
         self.set_firmware_buttons()
         for index in range(self.buttons.count()):
             self.buttons.itemAt(index).widget().setEnabled(not busy)
 
-    def start_action(self, label, arguments):
-        serial = self.selected_serial()
-        if serial is None:
+    def start_action(self, label, arguments, probe=True):
+        """Runs mupp with the arguments in the worker. probe=False runs it without a probe selection (setup)."""
+        serial = self.selected_serial() if probe else None
+        if probe and serial is None:
             return
         if arguments is None:
             # "Clear fault". The last poll can be the one with the fault: it must not latch it again.
@@ -337,6 +355,17 @@ class MainWindow(QMainWindow):
         elif ok and arguments == ["power", "on"]:
             self.faults.discard(serial)
         self.set_busy(False)
+        if arguments[0] == "setup":
+            if arguments == SETUP_CHECK:
+                # A check that finds problems gives exit code 1: its output is the result, not a failure
+                self.setup_text.setText(text)
+                self.result.setText(self.install_result)
+                self.install_result = ""
+                return
+            # Show the state after the installation, and keep the message of the installation
+            self.install_result = text if ok else "Failed: " + text
+            self.start_action("Checking the setup", SETUP_CHECK, probe=False)
+            return
         self.result.setText(text if ok else "Failed: " + text)
 
     def closeEvent(self, event):

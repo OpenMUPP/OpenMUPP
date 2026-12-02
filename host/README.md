@@ -88,6 +88,13 @@ When the probe stays in the bootloader after "Update from file", the GUI also sh
 This command has `--serial` and, from an earlier identity of the probe, `--board`.
 After a failed "Update", the message of `mupp update` gives the command with the downloaded image and `--serial`.
 While an update runs, the GUI does not close: it tells you to close the window after the end of the update.
+
+The setup panel checks the host, not one probe:
+
+- "Check setup" shows the result of `mupp setup --check`: the number of probes, the problems and the notes.
+- "Install udev rules" runs `mupp setup`. It shows only on Linux. It installs the udev rules with `pkexec`, which asks for your password in a dialog. When `pkexec` is not available, the GUI shows the `sudo` commands. After the installation, the GUI runs the check again. Then plug in the probe again.
+
+On Windows and macOS, the panel has only "Check setup". It shows the problems that apply there, for example no libusb or firmware from before the identity request.
 A probe that stays in the bootloader cannot tell its personalities, thus only "Update from file" is available for it.
 For a probe in the bootloader, the GUI adds `--board` with the board from an earlier identity of the probe.
 
