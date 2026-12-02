@@ -23,7 +23,8 @@ APP = QApplication.instance() or QApplication([])
 
 def status(serial, board="stlinkv21", **fields):
     result = dict.fromkeys(STATUS_FIELDS)
-    result.update(serial=serial, board=board, personality="versaloon", version="v0.13.0", **fields)
+    result.update(serial=serial, board=board, personality="versaloon", version="v0.13.0")
+    result.update(fields)
     return result
 
 
