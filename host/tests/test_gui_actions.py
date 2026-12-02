@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests of the status panel and the actions of mupp-gui without Qt."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from openmupp.gui import actions, poll
+from test_update import SERIAL, World, v1_image
 from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, fake_usb
 
 
@@ -64,3 +67,30 @@ class StatusLinesTest(unittest.TestCase):
     def test_fault_without_a_supply_field(self):
         rows, _ = poll.poll(fake_usb([FakeDevice(0x0483, 0xA038, serial="A", ctrl_reply=IDENTITY_REPLY)]), "A")
         self.assertIn("Supply:        -", actions.status_lines(rows[0], True))
+
+
+class UpdateTest(unittest.TestCase):
+    def test_arguments(self):
+        firmware = {"personality": "cmsis-dap"}
+        bootloader = {"personality": "bootloader"}
+        self.assertEqual(actions.update_arguments(firmware, "mini"), ["update", "latest"])
+        self.assertEqual(actions.update_arguments(firmware, "mini", "a.bin"), ["update", "--file", "a.bin"])
+        self.assertEqual(actions.update_arguments(bootloader, "mini", "a.bin"), ["update", "--file", "a.bin", "--board", "mini"])
+        self.assertEqual(actions.update_arguments(bootloader, None, "a.bin"), ["update", "--file", "a.bin"])
+        self.assertFalse(actions.can_read_release(bootloader))
+        self.assertTrue(actions.can_read_release(firmware))
+
+    def test_command_text_quotes_a_path_with_spaces(self):
+        self.assertEqual(actions.command_text("A", ["update", "--file", "my image.bin"]), 'mupp --serial A update --file "my image.bin"')
+
+    def test_update_from_file_reports_progress(self):
+        world = World("openmuppv1")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "openmupp-app-8k.bin")
+            path.write_bytes(v1_image().data)
+            steps = []
+            ok, text = actions.run_action(world.usb(), SERIAL, ["update", "--file", str(path)], lambda *step: steps.append(step))
+        self.assertTrue(ok, text)
+        self.assertIn("The probe runs firmware", text)
+        self.assertEqual(steps[0][0], "check")
+        self.assertEqual(steps[-1][0], "version")

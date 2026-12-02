@@ -6,6 +6,7 @@ An action runs the mupp command, so the GUI has the same checks, waits and messa
 
 import contextlib
 import io
+import subprocess
 
 from .. import cli
 from ..usb import BOOTLOADER, UNKNOWN
@@ -29,12 +30,37 @@ def actions(status):
     return result
 
 
-def run_action(usb, serial, arguments):
-    """(ok, text): runs mupp --serial <serial> <arguments> and gives its output."""
+def update_arguments(status, board, path=None):
+    """The mupp arguments that update the probe from the image at path, or from the latest release without a path.
+
+    board is the board from an earlier identity of the probe. The STM32F1 bootloader cannot tell its board, so
+    the arguments give it when the probe runs the bootloader.
+    """
+    arguments = ["update", "--file", path] if path else ["update", "latest"]
+    if status["personality"] == BOOTLOADER and board is not None:
+        arguments += ["--board", board]
+    return arguments
+
+
+def can_read_release(status):
+    """True when the probe can tell its board and personalities, which "update latest" and "update --check" need."""
+    return status["personality"] not in (None, BOOTLOADER, UNKNOWN)
+
+
+def command_text(serial, arguments):
+    """The mupp command line that does the same as run_action(), for a terminal."""
+    return "mupp " + subprocess.list2cmdline(["--serial", serial] + arguments)
+
+
+def run_action(usb, serial, arguments, progress=None):
+    """(ok, text): runs mupp --serial <serial> <arguments> and gives its output.
+
+    progress(step, done, total) gets the progress of an update.
+    """
     output = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
         try:
-            ok = cli.main(["--serial", serial] + arguments, usb) == 0
+            ok = cli.main(["--serial", serial] + arguments, usb, progress) == 0
         except SystemExit:
             ok = False
     return ok, output.getvalue().strip()
