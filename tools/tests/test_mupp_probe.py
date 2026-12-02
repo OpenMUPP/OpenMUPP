@@ -1020,6 +1020,13 @@ class PowerReportLinesTest(unittest.TestCase):
     def test_fault(self):
         self.assertEqual(self.lines(0, 0x80)[0], "Supply:   off, a fault switched it off")
 
+    def test_zero_is_no_result(self):
+        self.assertEqual(self.lines(0, 0)[1], "VTREF:    0 mV (no sense, or the measurement failed)")
+
+    def test_firmware_without_state(self):
+        lines = mp.power_report_lines(bytes([0x82, 0, 0xE4, 0x0C]))
+        self.assertEqual(lines, ["Supply:   unknown (the firmware sends no state: update it)", "VTREF:    3300 mV"])
+
     def test_no_command(self):
         lines = mp.power_report_lines([0xFF])
         self.assertEqual(len(lines), 1)
@@ -1028,7 +1035,8 @@ class PowerReportLinesTest(unittest.TestCase):
     def test_check(self):
         mp.check_power_status_reply([0xFF])
         mp.check_power_status_reply([0x82, 0, 0, 0, 0])
-        for reply in ([0x82, 0, 0, 0], [0x82, 0xFF, 0, 0, 0], [0x81, 0, 0, 0, 0]):
+        mp.check_power_status_reply([0x82, 0, 0, 0])
+        for reply in ([0x82, 0, 0], [0x82, 0xFF, 0, 0, 0], [0x81, 0, 0, 0, 0]):
             with self.assertRaises(mp.ProbeError):
                 mp.check_power_status_reply(reply)
 
@@ -1093,7 +1101,12 @@ class CommandAdapterTest(unittest.TestCase):
         self.assertEqual(out.splitlines()[-1], "Bridge:   none (the image has no RISC-V bridge)")
 
     def test_old_firmware_prints_the_version(self):
+        # The responses of v0.13.0: no ID report, no supply state, no bridge read
         def replies(request):
+            if request == bytes([0x82, 0x02]):
+                return bytes([0x82, 0, 0xE4, 0x0C])
+            if request == bytes([0x81, 0x04]):
+                return bytes([0x81, 0xFF])
             return bytes([0xFF]) if request == bytes([0x84]) else self.replies(request)
 
         device = FakeDevice(0x1209, 0x0001, product="OpenMUPP CMSIS-DAP", reply=replies)
@@ -1102,6 +1115,7 @@ class CommandAdapterTest(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual(lines[0], "Firmware: v0.13.0")
         self.assertIn("no board ID", lines[1])
+        self.assertEqual(lines[2:], ["Supply:   unknown (the firmware sends no state: update it)", "VTREF:    3300 mV", "Bridge:   unknown (the firmware cannot read the mode: update it)"])
 
     def test_short_id_reply_fails(self):
         def replies(request):

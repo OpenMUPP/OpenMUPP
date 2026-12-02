@@ -725,6 +725,7 @@ Bridge:   auto (board JTAG port), stored auto
 
 - `Supply` is the state of the 3.3 V and 5 V switches. After a fault switched the supply off, the line shows the fault one time.
 - `VTREF` is the target voltage. When the supply is off, a voltage above 1000 mV shows a target with its own supply. The firmware uses the same limit (`TargetPower::externalSupplyMillivolts`) to refuse a switch-on. When the supply is on, the voltage comes from the probe.
+  0 mV gives no result: the board has no sense, or the measurement failed.
 - A board or an image without one of the commands gives a line that tells this.
 
 ## UART commands

@@ -124,9 +124,10 @@ docs/cmsis-dap.md, "Board ID and adapter ID".
 
 "adapter" also shows the target supply, the target voltage (VTREF) and the
 mode of the RISC-V bridge. It reads them with [0x82][2] (as "power status")
-and [0x84] (as "bridge status"). With the supply off, a target voltage above
+and [0x81][4] (as "bridge status"). With the supply off, a target voltage above
 1000 mV is a target with its own supply: the threshold of the firmware for
-an external supply. A board or an image without the command gives a line
+an external supply. 0 mV gives no result: the board has no sense, or the
+measurement failed. Firmware v0.13.0 sends no supply state. A board or an image without the command gives a line
 that tells this. The read takes the fault report of the supply: the next
 read does not show the fault again.
 
@@ -417,7 +418,8 @@ def check_power_status_reply(reply):
     reply = bytes(reply)
     if reply[:1] == bytes([DAP_INVALID]):
         return
-    if len(reply) < 5 or reply[0] != DAP_VENDOR2 or reply[1] != 0:
+    # v0.13.0 sends no state byte
+    if len(reply) < 4 or reply[0] != DAP_VENDOR2 or reply[1] != 0:
         raise ProbeError("unexpected response %s" % reply.hex())
 
 
@@ -427,12 +429,21 @@ def power_report_lines(reply):
     if reply[:1] == bytes([DAP_INVALID]):
         return ["Supply:   unknown (the firmware has no ID_DAP_Vendor2)"]
     millivolts = power_millivolts(reply)
-    supply = reply[4] & 0x03
-    text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
-    if reply[4] & POWER_STATE_FAULT:
-        text += ", a fault switched it off"
-    if supply != 0:
+    if len(reply) < 5:
+        supply = None
+        text = "unknown (the firmware sends no state: update it)"
+    else:
+        supply = reply[4] & 0x03
+        text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
+        if reply[4] & POWER_STATE_FAULT:
+            text += ", a fault switched it off"
+    if supply is None:
+        target = "%d mV" % millivolts
+    elif supply != 0:
         target = "%d mV, from the probe supply" % millivolts
+    elif millivolts == 0:
+        # TargetPower::millivolts() gives 0 without a sense or after a failed measurement
+        target = "0 mV (no sense, or the measurement failed)"
     elif millivolts > TARGET_SUPPLY_MV:
         target = "%d mV, target supply found (above %d mV)" % (millivolts, TARGET_SUPPLY_MV)
     else:
