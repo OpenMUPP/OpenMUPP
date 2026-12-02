@@ -298,7 +298,7 @@ The udev rules of the package give access to the probe, so `mupp setup` is not n
 
 - Debian 12 or later, Ubuntu 22.04 or later: `sudo apt install ./openmupp_<version>_amd64.deb` with the file from the GitHub Release.
 - Fedora 36 or later: `sudo dnf install ./openmupp-<version>-1.x86_64.rpm` with the file from the GitHub Release.
-- Arch Linux: run `makepkg -si` in `packaging/arch/` of the checkout.
+- Arch Linux: run `makepkg -si` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
 
 [docs/development.md](docs/development.md#linux-packages) tells how the packages are made.
 

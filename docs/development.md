@@ -326,6 +326,8 @@ Qt and libusb need some libraries of the system. These libraries are the depende
 The programs need the glibc of the build system (Ubuntu 22.04, glibc 2.35) or a later one.
 Thus the packages work on Ubuntu 22.04 and later, Debian 12 and later, and Fedora 36 and later.
 The Arch package uses the Python packages of Arch Linux: `python-pyusb`, `python-pyserial` and `pyside6`.
+After the installation of the `.deb` or the `.rpm`, the package script applies the udev rules to the connected probes.
+pacman only reloads the udev rules. Thus on Arch Linux, plug in a connected probe again after the installation.
 
 All packages install these files:
 

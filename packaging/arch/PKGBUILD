@@ -37,7 +37,8 @@ build() {
 
 package() {
   python -m installer --destdir="$pkgdir" host/dist/*.whl
-  # The same files as "mupp setup" installs, so "mupp setup --check" accepts them. pacman reloads udev.
+  # The same files as "mupp setup" installs, so "mupp setup --check" accepts them. pacman reloads the udev
+  # rules, but it does not apply them to a connected probe: plug in the probe again after the installation.
   install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$_root"/host/src/openmupp/data/70-openmupp-*.rules
   install -Dm644 "$_root/packaging/linux/openmupp.desktop" "$pkgdir/usr/share/applications/openmupp.desktop"
   install -Dm644 "$_root/packaging/linux/openmupp.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/openmupp.svg"
