@@ -4,7 +4,8 @@ name: Release
 # A tag v* builds the release images (the -cmsis-dap and the -dual preset of each board with the app-8k image),
 # writes manifest.json and makes a DRAFT GitHub Release. A person publishes the draft.
 # It also builds the sdist and the wheel of the openmupp package (host/) and publishes them to PyPI with trusted
-# publishing (environment "pypi"). The .deb and the .rpm package of linux-packages.yml go into the draft release.
+# publishing (environment "pypi"). The .deb and the .rpm package of linux-packages.yml and the Windows installer of
+# windows-installer.yml go into the draft release.
 # A manual run (workflow_dispatch) or a pull request that changes the release files does the same without the release and
 # PyPI steps: the images and the manifest are the artifact "release", the package files the artifact "python-dist".
 # docs/development.md ("Release") explains the job.
@@ -150,9 +151,15 @@ jobs:
     if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
     uses: ./.github/workflows/linux-packages.yml
 
+  # The Windows installer, tested with a silent installation: the artifact "windows-installer"
+  windows-installer:
+    needs: check-tag
+    if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
+    uses: ./.github/workflows/windows-installer.yml
+
   # Only this job has a write token. It runs no code of the repository.
   publish:
-    needs: [release, linux-packages]
+    needs: [release, linux-packages, windows-installer]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -165,6 +172,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: linux-packages
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
           path: release
       - name: Make the draft release
         env:

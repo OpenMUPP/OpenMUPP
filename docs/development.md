@@ -205,6 +205,7 @@ The jobs:
 - `run-tool-tests`: runs the unit tests of the Python scripts in `tools/` and of the package `openmupp` in `host/`.
 - `host-package` (GitHub only): runs `pytest` on the package `openmupp` on Linux and on Windows, with Python 3.9 and the latest Python 3. It also builds the wheel.
 - The workflow `.github/workflows/linux-packages.yml` (GitHub only) builds and tests the Linux packages. See [Linux packages](#linux-packages).
+- The workflow `.github/workflows/windows-installer.yml` (GitHub only) builds and tests the Windows installer. See [Windows installer](#windows-installer).
 - `build-openmuppv1-cmsis-dap`: build of the firmware image of the OpenMUPP v1 probe board with the `openmuppv1-cmsis-dap` preset, plus the size check.
   It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.
@@ -275,6 +276,8 @@ It does these steps:
    On a tag, the job fails when the package version is not the tag.
 5. The job `linux-packages` runs the workflow `linux-packages.yml` (see [Linux packages](#linux-packages)). On a tag, it fails when the package version is not the tag.
    The draft release also gets the `.deb` and the `.rpm` package.
+   The job `windows-installer` runs the workflow `windows-installer.yml` (see [Windows installer](#windows-installer)).
+   It also fails on a tag when the installer version is not the tag, and the draft release gets the installer.
 6. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
    It uses PyPI trusted publishing: PyPI accepts a short-lived token from GitHub, so the repository keeps no PyPI token.
    The job runs in the GitHub environment `pypi`.
@@ -304,6 +307,7 @@ A manual run of the workflow, or a pull request that changes the release files, 
 It keeps the files and the manifest as the artifact `release` for 30 days.
 It keeps the sdist and the wheel as the artifact `python-dist` for 30 days.
 It keeps the `.deb` and the `.rpm` package as the artifact `linux-packages` for 30 days.
+It keeps the Windows installer as the artifact `windows-installer` for 30 days.
 To make the manifest on your computer, build the release presets and run `python3 tools/make_release_manifest.py --out <dir> build/<preset> ...`.
 
 ### Linux packages
@@ -365,6 +369,41 @@ done
 On Arch Linux, run `makepkg -si` in `packaging/arch/`.
 `makepkg` writes the version into `PKGBUILD`. Do not commit this change.
 The publication of the Arch package in the AUR (Arch User Repository) is a separate task. An AUR package needs the Git URL as the source.
+
+### Windows installer
+
+The directory `packaging/windows/` has the files of the Windows installer:
+
+| File | Purpose |
+|---|---|
+| `packaging/windows/build.ps1` | The PyInstaller build, then Inno Setup. It writes `build/windows/openmupp/`, `build/windows/version` and `build/windows/openmupp-setup-<version>.exe`. |
+| `packaging/windows/openmupp.iss` | The Inno Setup script of the installer. |
+| `packaging/windows/smoke-test.ps1` | The test of the installer, without a probe: silent installation, checks, uninstallation. |
+
+`build.ps1` uses the PyInstaller configuration of the Linux packages (`packaging/linux/openmupp.spec`).
+The folder has Python, PySide6, the libusb DLL and the two programs `mupp` and `mupp-gui`.
+The installer has no driver step. The CMSIS-DAP personality and the bootloaders use the drivers of Windows (see [CMSIS-DAP](cmsis-dap.md)).
+The installer is not signed. Thus Windows SmartScreen shows a warning when a user starts it (see the [main README](../README.md#tools)).
+
+The installer puts the folder in `Program Files\OpenMUPP`.
+The user can choose an installation for the own account only, in the first dialog of the installer.
+It makes the Start menu entries "OpenMUPP GUI" and "OpenMUPP command prompt".
+The prompt has `mupp` in its `PATH`.
+The optional task "Add the folder of mupp to the PATH" adds the folder to the `PATH` of the system, or of the user for an installation for the own account.
+The uninstaller removes the entry again.
+
+The workflow `windows-installer.yml` runs on a pull request that changes `packaging/windows/`, `host/` or the workflow.
+The job `installer` runs on `windows-latest`. It builds the installer, then `smoke-test.ps1` does these steps:
+
+1. A silent installation with the task for the `PATH`.
+2. A check of the files, the libusb DLL, the `PATH` entry and the Start menu entries.
+3. `mupp --help`.
+4. A start of `mupp-gui` on the Qt platform `offscreen`. The GUI must run for 10 seconds.
+5. A silent uninstallation, and a check that the installation folder, the `PATH` entry, the Start menu folder and the uninstall key of Windows are gone.
+
+It keeps the installer as the artifact `windows-installer` for 30 days.
+The tests with a probe are hardware tests.
+To build the installer on your computer, install Python 3.12 and Inno Setup 6, then run `packaging/windows/build.ps1` in the root of the repository.
 
 ### PyPI setup
 

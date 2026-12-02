@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Windows installer
+
+# The Windows installer (PyInstaller and Inno Setup, packaging/windows/). The job installs it silently, runs a smoke test
+# and uninstalls it. The artifact "windows-installer" has the installer. release.yml calls this workflow on a tag and
+# attaches the artifact to the draft release. docs/development.md ("Windows installer") explains the job.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-installer.yml
+      - packaging/windows/**
+      - packaging/linux/openmupp.spec
+      - packaging/linux/mupp*.py
+      - host/**
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # setuptools-scm reads the version from the tags
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Inno Setup is on the runner image. This step fails when it is not.
+      - name: Check Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6"
+          if (-not (Test-Path "$iscc\ISCC.exe")) { throw "Inno Setup 6 is not on the runner" }
+          "$iscc" >> $env:GITHUB_PATH
+      - name: Build
+        shell: pwsh
+        run: packaging/windows/build.ps1
+      - name: Check the version
+        shell: bash
+        run: |
+          version=$(cat build/windows/version)
+          ls build/windows/*.exe
+          # On a tag, the installer version must be the tag
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::the installer version $version is not the tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - name: Install, test and uninstall
+        shell: pwsh
+        run: packaging/windows/smoke-test.ps1 (Get-Item build/windows/openmupp-setup-*.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: build/windows/openmupp-setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
