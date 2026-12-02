@@ -8,7 +8,7 @@ import contextlib
 import io
 import subprocess
 
-from .. import cli
+from .. import cli, setup
 from ..usb import BOOTLOADER, UNKNOWN
 
 
@@ -63,15 +63,26 @@ def recovery_command(serial, arguments, board):
     return command_text(serial, update_arguments({"personality": BOOTLOADER}, board, arguments[2]))
 
 
+SETUP_CHECK = ["setup", "--check"]
+
+
+def setup_actions():
+    """(label, mupp arguments) of the setup panel. Only Linux has udev rules to install."""
+    result = [("Check setup", SETUP_CHECK)]
+    if setup.is_linux():
+        result.append(("Install udev rules", ["setup"]))
+    return result
+
+
 def run_action(usb, serial, arguments, progress=None):
-    """(ok, text): runs mupp --serial <serial> <arguments> and gives its output.
+    """(ok, text): runs mupp --serial <serial> <arguments> and gives its output. serial None selects no probe.
 
     progress(step, done, total) gets the progress of an update.
     """
     output = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
         try:
-            ok = cli.main(["--serial", serial] + arguments, usb, progress) == 0
+            ok = cli.main(([] if serial is None else ["--serial", serial]) + arguments, usb, progress) == 0
         except SystemExit:
             ok = False
     return ok, output.getvalue().strip()
