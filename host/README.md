@@ -55,6 +55,15 @@ The status bar then tells that a device is in use or without access.
 A failed read shows `-` in the list, the same as old firmware. The status bar shows the serial number and the error.
 A probe with firmware from before the identity request shows `-` for the board and the version.
 
+Select a probe to see its status panel. The panel shows the fields of `mupp status` and updates each second.
+For the selected probe, the CMSIS-DAP personality also claims the interface each second to read the adapter, the supply, VTREF, the bridge mode and the UART mode.
+Thus, do not select a CMSIS-DAP probe that a debugger uses.
+The buttons under the panel switch the personality, switch the target supply on and off, set the bridge mode and the UART mode, and reset the probe.
+The GUI shows only the buttons for the commands that the active personality and the firmware have.
+A button runs the `mupp` command with `--serial` of the probe, so it does the same checks and shows the same messages.
+The other buttons stay disabled until the command ends.
+The firmware reports a supply fault in one reply only. The panel keeps "a fault switched it off" until you click "Clear fault" or switch the supply on again.
+
 ## Modules
 
 | Module | Purpose |
@@ -65,7 +74,7 @@ A probe with firmware from before the identity request shows `-` for the board a
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address, the size limit and the board name of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 | `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
-| `openmupp.gui` | The GUI `mupp-gui`. `openmupp.gui.poll` makes the probe list without Qt. `openmupp.gui.window` has the window and the worker thread. The GUI has no protocol logic: it calls the other modules. |
+| `openmupp.gui` | The GUI `mupp-gui`. `openmupp.gui.poll` makes the probe list and `openmupp.gui.actions` the status panel and the actions, both without Qt. `openmupp.gui.window` has the window and the worker thread. The GUI has no protocol logic: it calls the other modules. |
 | `openmupp.releases` | Read the latest GitHub Release, or the release of one tag, and its `manifest.json`. Select the image for the board, the image type and the personalities of the probe. Download it to the cache directory and check its size and SHA-256. |
 
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
