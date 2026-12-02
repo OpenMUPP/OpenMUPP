@@ -244,6 +244,7 @@ The unit tests in host/tests need no pyusb and no hardware.
 """
 
 import argparse
+import functools
 import json
 import sys
 
@@ -772,6 +773,4 @@ def main(argv=None, usb=None, progress=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
-    if args.command == "update":
-        return command_update(usb, args, progress)
-    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": command_update}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": functools.partial(command_update, report=progress)}[args.command](usb, args)
