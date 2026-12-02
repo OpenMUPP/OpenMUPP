@@ -9,6 +9,42 @@ See [Install the bootloader](#install-the-bootloader).
 On these STM32F1 boards, `openmupp-bootloader` is a USB CDC serial port with the ID `0483:5740`.
 It uses the STM32 serial bootloader protocol (ST AN3155), so `stm32flash` can write the firmware.
 
+## Update with mupp
+
+`mupp update --file <image>` updates the firmware of a probe in one command.
+It works on OpenMUPP v1 (DFU bootloader) and on the STM32F1 boards with `openmupp-bootloader` (AN3155).
+It accepts only the `app-8k` image, as a `.bin` or a `.hex` file.
+
+```sh
+mupp update --file openmupp-mini-dual-app-8k-Release-v0.16.0.bin
+mupp update --file openmupp-app-8k.hex --serial 0123456789AB
+```
+
+The command does these steps:
+
+1. It finds the probe. With more than one probe, select one with `--serial`.
+2. It reads the board and the image type with the identity request (see [Identity request on EP0](usb-device.md#identity-request-on-ep0)).
+3. It checks the image for this board: the start address of a `.hex` file, the [application image header](#application-image-header), the CRC, the size limit (see [Flash layout and size limit](#flash-layout-and-size-limit)) and the board name in the image.
+   The firmware has the board name (`board::current.name`) as a text that ends with a zero byte.
+   A `standalone` image, an `app-32k` image or an image of another board stops the command before a change on the probe.
+4. It starts the bootloader with the [bootloader code](#bootloader-code) and waits for the bootloader with the same serial number.
+5. It writes the image:
+   - OpenMUPP v1: DFU 1.1. The command reports each DFU error, also `errVERIFY` (`dfu-util` 0.11 gives exit code 0 for it).
+   - STM32F1 boards: AN3155 on the serial port with the ID `0483:5740` and the same serial number. It erases only the pages under the image, and it reads each block back. Then it starts the image with Go.
+6. It waits for the firmware with the same serial number, reads its version and compares it with the version text in the image.
+
+The update keeps the stored personality and the bridge mode, because the settings page is behind the image.
+
+The bootloader of the STM32F1 boards cannot tell the board.
+When such a probe already runs the bootloader, give the board with `--board` (`mini`, `otheruse`, `stlinkv21` or `stlinkv2miniclone`).
+Firmware from before the identity request also needs `--board`.
+On OpenMUPP v1, the DFU bootloader tells the board.
+
+After a failure in step 5 or 6, the probe stays in the bootloader.
+Run the same command again. The command tells the `--board` option to add on an STM32F1 board.
+After a failure before step 5, the probe stays as it was. A probe that runs the bootloader then still runs it.
+On Linux, the command needs access to the probe and to the bootloader: run `mupp setup`.
+
 ## Start the bootloader
 
 To start `openmupp-bootloader`, use one of these methods:

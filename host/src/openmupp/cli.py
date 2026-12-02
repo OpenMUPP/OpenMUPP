@@ -203,6 +203,19 @@ Usage:
     mupp vpp-setting status
     mupp reset --serial 0123456789AB
 
+"update --file <image>" writes an app-8k image (.bin or .hex) to the probe:
+it reads the identity, checks the image header, the CRC and the size limit
+of the board (openmupp.image), starts the bootloader, writes the image (DFU
+on OpenMUPP v1, AN3155 on the STM32F1 boards), waits for the firmware with
+the same serial number and compares its version with the image. A probe
+that runs the bootloader of an STM32F1 board needs --board, because that
+bootloader cannot tell the board. After a failure, the probe stays in the
+bootloader: run the same command again. See docs/firmware-update.md,
+"Update with mupp".
+
+    mupp update --file openmupp-mini-dual-app-8k-Release-v0.16.0.bin
+    mupp update --file openmupp-app-8k.hex --board mini --serial 0123456789AB
+
 A device with a known ID, but with strings that the tool cannot read, is
 reported with its bus and address. On Linux this is a missing udev rule, and
 --id does not help: the tool cannot open the device either.
@@ -261,7 +274,8 @@ from .probe import (
     vpp_fields,
     vpp_request,
 )
-from . import setup
+from . import image, setup
+from . import update as updater
 from .usb import (
     BOOTLOADER,
     ENUMERATION_TIMEOUT_S,
@@ -605,6 +619,50 @@ def command_vpp_setting(usb, args):
     return 0
 
 
+UPDATE_STEPS = {
+    updater.CHECK: "Checking the image",
+    updater.BOOTLOADER_STEP: "Starting the bootloader",
+    updater.RESTART: "Starting the firmware",
+    updater.VERSION: "Reading the version",
+}
+
+
+def command_update(usb, args):
+    try:
+        firmware = image.load(args.file)
+    except (OSError, image.ImageError) as error:
+        print("Cannot read the image: %s" % error, file=sys.stderr)
+        return 1
+    tty = sys.stdout.isatty()
+    # True while the percentage line has no newline
+    open_line = [False]
+
+    def progress(step, done, total):
+        if step != updater.WRITE:
+            print(UPDATE_STEPS[step] + " ...")
+        elif done == 0:
+            print("Writing %d bytes ..." % total)
+        elif tty:
+            open_line[0] = done != total
+            print("\r%3d %%" % (100 * done // total), end="" if open_line[0] else "\n", flush=True)
+
+    try:
+        version = updater.update(usb, firmware, args.board, args.serial, progress)
+    except updater.UpdateError as error:
+        if open_line[0]:
+            print()
+        print("The update failed: %s" % error, file=sys.stderr)
+        if error.retry:
+            # The STM32F1 bootloader cannot tell the board
+            board = " --board %s" % error.board if args.board is None and image.TARGETS[error.board].arch == "cortex-m3" else ""
+            print("The probe stays in the bootloader. Run the same command again%s" % (" with" + board if board else ""), file=sys.stderr)
+        elif error.in_bootloader:
+            print("The probe runs the bootloader.", file=sys.stderr)
+        return 1
+    print("The probe runs firmware %s" % version)
+    return 0
+
+
 def add_selection_options(parser, default):
     parser.add_argument("--serial", default=default, help="the serial number of the dongle (the chip UID)")
     parser.add_argument("--id", default=default, type=parse_usb_id, metavar="VID:PID", help="select the dongle by this USB ID (hexadecimal), without the product string check")
@@ -636,6 +694,10 @@ def main(argv=None, usb=None):
     vpp_setting = commands.add_parser("vpp-setting", help='store or show the setting "VPP without an adapter" (OpenMUPP v1)')
     vpp_setting.add_argument("operation", choices=tuple(VPP_SETTING_OPS))
     reset = commands.add_parser("reset", help="reset the dongle")
+    update = commands.add_parser("update", help="write an app-8k firmware image through the bootloader and check the new firmware")
+    update.add_argument("--file", required=True, help="the image, .bin or .hex")
+    update.add_argument("--board", choices=sorted(image.TARGETS), help="the board, for a probe that runs the bootloader of an STM32F1 board or firmware without the identity request")
+    update.add_argument("--serial", default=argparse.SUPPRESS, help="the serial number of the dongle (the chip UID)")
     # The options also work after the command. SUPPRESS keeps a value from
     # before the command.
     for subparser in (show, status, switch, bridge, power, uart, adapter, vpp, vpp_setting, reset):
@@ -643,6 +705,8 @@ def main(argv=None, usb=None):
     args = parser.parse_args(argv)
     if args.active is not None and (args.id is None or personality_of(*args.id) is not None):
         parser.error("--active needs --id with an ID that is unknown or shared")
+    if args.command == "update" and (args.id is not None or args.active is not None):
+        parser.error("update finds the probe by its standard IDs: use --serial, not --id or --active")
     if args.command == "bridge" and args.store and args.mode in ("stored", "status"):
         parser.error("--store needs off, on or auto")
     if args.command == "vpp" and (args.operation == "on") != (args.millivolts is not None):
@@ -651,4 +715,4 @@ def main(argv=None, usb=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": command_update}[args.command](usb, args)

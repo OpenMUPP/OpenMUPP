@@ -265,4 +265,10 @@ def check(image, board, image_type=APP_8K):
     errors = header_errors(image.data, where.start_address, where.max_size, where.arch)
     if errors:
         raise ImageError("not a valid %s image for %s: %s" % (where.image_type, where.board, "; ".join(errors)))
+    # The header has no board field, and the STM32F1 boards have the same
+    # target. The firmware has board::current.name as a C string. Limit: a
+    # linker that merges the name into the tail of another string hides it;
+    # then the board needs a field in the reserved header word.
+    if b"\0" + where.board.encode() + b"\0" not in image.data[:_word(image.data, LENGTH_OFFSET)]:
+        raise ImageError("the image is not for %s: it does not have the board name %r" % (where.board, where.board))
     return Header(_word(image.data, LENGTH_OFFSET), _word(image.data, CRC_OFFSET))
