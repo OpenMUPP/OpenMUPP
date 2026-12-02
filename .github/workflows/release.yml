@@ -30,8 +30,23 @@ env:
   GIT_CONFIG_VALUE_0: "*"
 
 jobs:
+  # Release tags go on a commit of dev: no image and no draft from unreviewed code
+  check-tag:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/dev || { echo "::error::tag $GITHUB_REF_NAME is not on dev"; exit 1; }
+
   build:
     name: build ${{ matrix.preset }}
+    # A skipped check-tag (manual run, pull request) does not block the build
+    needs: check-tag
+    if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
     runs-on: ubuntu-latest
     container: ghcr.io/armint/firmware-build-image:v1.15.0
     strategy:
@@ -52,6 +67,7 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
       # The same build and strict size check as the CI
       - run: ci/compile-preset.sh ${{ matrix.preset }}
       - uses: actions/upload-artifact@v4
@@ -67,10 +83,10 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: release-build-*
@@ -87,8 +103,20 @@ jobs:
           name: release
           path: release/*
           retention-days: 30
+
+  # Only this job has a write token. It runs no code of the repository.
+  publish:
+    needs: release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
       - name: Make the draft release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
+        run: gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
