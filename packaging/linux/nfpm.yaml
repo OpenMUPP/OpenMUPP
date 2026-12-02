@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# nfpm configuration of the .deb and the .rpm package. Run nfpm in the root of the repository after build.sh, with the
+# version of build/linux/version in VERSION:
+#   VERSION=$(cat build/linux/version) nfpm package -f packaging/linux/nfpm.yaml -p deb -t build/linux/
+name: openmupp
+arch: amd64
+platform: linux
+version: ${VERSION}
+# The version of setuptools-scm, for example 0.16.0 on a tag, without changes
+version_schema: none
+maintainer: OpenMUPP <https://github.com/OpenMUPP/OpenMUPP>
+description: |-
+  Host tools of the OpenMUPP debug probe.
+  The command mupp and the GUI mupp-gui show and change the state of the probe and update its firmware.
+  The udev rules give a normal user access to the probe.
+homepage: https://github.com/OpenMUPP/OpenMUPP
+license: GPL-3.0-or-later
+section: electronics
+
+contents:
+  - src: build/linux/openmupp/
+    dst: /opt/openmupp/
+    type: tree
+  - src: /opt/openmupp/mupp
+    dst: /usr/bin/mupp
+    type: symlink
+  - src: /opt/openmupp/mupp-gui
+    dst: /usr/bin/mupp-gui
+    type: symlink
+  # The same files as "mupp setup" installs, so "mupp setup --check" accepts them
+  - src: host/src/openmupp/data/70-openmupp-*.rules
+    dst: /usr/lib/udev/rules.d/
+    file_info:
+      mode: 0644
+  - src: packaging/linux/openmupp.desktop
+    dst: /usr/share/applications/openmupp.desktop
+    file_info:
+      mode: 0644
+  - src: packaging/linux/openmupp.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/openmupp.svg
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/linux/udev-reload.sh
+  postremove: packaging/linux/udev-reload.sh
+
+# Qt and libusb come from the system. The PyInstaller build has the Python libraries and PySide6.
+overrides:
+  deb:
+    depends:
+      - libusb-1.0-0
+      - libegl1
+      - libgl1
+      - libxkbcommon-x11-0
+      - libxcb-cursor0
+      - libfontconfig1
+      - libdbus-1-3
+  rpm:
+    depends:
+      - libusb-1.0.so.0()(64bit)
+      - libEGL.so.1()(64bit)
+      - libGL.so.1()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libxcb-cursor.so.0()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libdbus-1.so.3()(64bit)
