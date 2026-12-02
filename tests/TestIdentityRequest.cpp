@@ -33,11 +33,9 @@ const art::span<const uint8_t> dualSpan(dualReply.data(), dualReply.size());
 
 
 art::usb::SetupPacket identitySetupPacket(uint16_t length = 64) {
-   return art::usb::SetupPacket{ .bmRequestType = usb::identityRequestType,
-                                 .bRequest = usb::identityRequestCode,
-                                 .wValue = 0,
-                                 .wIndex = 0,
-                                 .wLength = length };
+   return art::usb::SetupPacket{
+      .bmRequestType = usb::identityRequestType, .bRequest = usb::identityRequestCode, .wValue = 0, .wIndex = 0, .wLength = length
+   };
 }
 
 // The reply of the handler. usb::Device sends at most wLength bytes of it.

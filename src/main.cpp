@@ -186,7 +186,8 @@ constexpr bool hasBootloaderEntry = false;
 constexpr usb::Identity identityFields{
    .board = board::current.name,
    .image = usb::ImageType::MUPP_IMAGE_TYPE,
-   .personalities = usb::personalityMask(art::span<const personality::Personality>(personality::all.data(), personality::all.size())),
+   .personalities =
+   usb::personalityMask(art::span<const personality::Personality>(personality::all.data(), personality::all.size())),
    .version = versionString,
 };
 // Not const: UsbStack sets the active personality in it
