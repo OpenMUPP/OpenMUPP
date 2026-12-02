@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+# A tag v* builds the release images (the -cmsis-dap and the -dual preset of each board with the app-8k image),
+# writes manifest.json and makes a DRAFT GitHub Release. A person publishes the draft.
+# A manual run (workflow_dispatch) or a pull request that changes the release files does the same without the release step: the images and the manifest are the
+# artifact "release". docs/development.md ("Release") explains the job.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  # A change of the release files runs the dry run in the pull request
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/make_release_manifest.py
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GCC_TOOLCHAIN_PREFIX: /opt/arm-gnu-toolchain-15.3.rel2-x86_64-arm-none-eabi
+  RISCV_GCC_TOOLCHAIN_PREFIX: /opt/xpack-riscv-none-elf-gcc-15.2.0-1
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: "*"
+
+jobs:
+  build:
+    name: build ${{ matrix.preset }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/armint/firmware-build-image:v1.15.0
+    strategy:
+      fail-fast: true
+      matrix:
+        # The boards with the app-8k image (bootloader boards of cmake/Boards.cmake)
+        preset:
+          - mini-cmsis-dap
+          - mini-dual
+          - stlinkv21-cmsis-dap
+          - stlinkv21-dual
+          - stlinkv2miniclone-cmsis-dap
+          - stlinkv2miniclone-dual
+          - openmuppv1-cmsis-dap
+          - openmuppv1-dual
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      # The same build and strict size check as the CI
+      - run: ci/compile-preset.sh ${{ matrix.preset }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-build-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/mupp-build.json
+            build/${{ matrix.preset }}/openmupp-app-8k.hex
+            build/${{ matrix.preset }}/openmupp-*-app-8k-Release-*.bin
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-build-*
+          path: builds
+      - name: Make the images and manifest.json
+        run: |
+          # On a tag, the version of the builds must be the tag
+          version_args=()
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version_args=(--version "$GITHUB_REF_NAME"); fi
+          python3 tools/make_release_manifest.py --out release "${version_args[@]}" builds/*
+          cat release/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/*
+          retention-days: 30
+      - name: Make the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
