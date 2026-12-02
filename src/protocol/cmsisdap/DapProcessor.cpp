@@ -566,6 +566,17 @@ bool Processor::switchBridge(PacketReader &in, PacketWriter &out) {
    if(!in.ok()) {
       return false;
    }
+   if(value == bridgeReadMode) {
+      if(out.room() < 5) {
+         return false;
+      }
+      out.u8(command::vendor1);
+      out.u8(statusOk);
+      out.u8(static_cast<uint8_t>(bridge_->mode()));
+      out.u8(static_cast<uint8_t>(bridge_->storedMode()));
+      out.u8(bridge_->enabled() ? 1 : 0);
+      return true;
+   }
    out.u8(command::vendor1);
    const auto code = static_cast<uint8_t>(value & ~bridgeStoreFlag);
    // The stored mode is stored already: no store flag with it

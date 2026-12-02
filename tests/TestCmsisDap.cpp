@@ -1526,6 +1526,12 @@ class FakeBridge final : public cmsisdap::Bridge {
    [[nodiscard]] cmsisdap::BridgeMode storedMode() const override {
       return cmsisdap::BridgeMode::Auto;
    }
+   [[nodiscard]] cmsisdap::BridgeMode mode() const override {
+      return modes.empty() ? cmsisdap::BridgeMode::Auto : modes.back();
+   }
+   [[nodiscard]] bool enabled() const override {
+      return false;
+   }
    void pinsChanged() override {
    }
 
@@ -1550,6 +1556,8 @@ TEST_CASE("Shared pins: the bridge mode does not change while the other processo
    // The HID processor owns the pins.
    CHECK(s.runHid({ 0x02, 0x01 }) == V{ 0x02, 0x01 });
    CHECK(runBulk({ 0x81, 0x00 }) == V{ 0x81, 0xFF });
+   // The read still works.
+   CHECK(runBulk({ 0x81, 0x04 }) == V{ 0x81, 0x00, 0x02, 0x02, 0x00 });
    bulk.hostGone();
    CHECK(bridge.modes.empty());
 
