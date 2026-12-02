@@ -149,7 +149,8 @@ firmware without the identity request, the version comes from DAP_Info. A
 dongle in the bootloader shows only the USB fields. --json writes the same
 fields as a JSON list, with null for "-" and VTREF in mV (vtref_mv). The
 supply is "off", "3.3V" or "5V", and supply_fault is true when a fault
-switched it off.
+switched it off. Like "adapter", the command takes the fault report of the
+target supply: the fault shows one time.
 
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
