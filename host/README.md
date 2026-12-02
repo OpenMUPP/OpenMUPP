@@ -35,6 +35,7 @@ The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each com
 | `openmupp.probe` | Read and change the state of a probe. |
 | `openmupp.setup` | The udev rules and the checks of `mupp setup`. |
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address and the size limit of the board. |
+| `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
 The size limit is 248 KB on OpenMUPP v1 and 56 KB on the STM32F1 boards, as in the bootloader.
