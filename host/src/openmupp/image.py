@@ -53,17 +53,15 @@ class Target(NamedTuple):
     arch: str  # "cortex-m3" or "riscv": the check of word 0 of the image
 
 
-def _app_8k_limit(flash, settings_page):
-    # The size limit of CMakeLists.txt (mupp_add_app_image): the flash
-    # behind the 8 KB bootloader, without the settings page.
-    return flash - 8 * 1024 - settings_page
+def _app_8k_limit(flash):
+    # The flash behind the 8 KB bootloader, as the bootloader checks it. The
+    # build keeps an image with a settings page out of that page itself.
+    return flash - 8 * 1024
 
 
-# The boards with openmupp-bootloader (cmake/Boards.cmake). The STM32F1
-# limit keeps the settings page of a multi-personality image free in all
-# images, so that an update keeps the stored personality. The CH32V307
-# stores it outside the 256 KB that the image links into.
-_STM32F1_LIMIT = _app_8k_limit(64 * 1024, 1024)
+# The boards with openmupp-bootloader (cmake/Boards.cmake). The CH32V307
+# image links into the first 256 KB of the flash.
+_STM32F1_LIMIT = _app_8k_limit(64 * 1024)
 TARGETS = {
     target.board: target
     for target in (
@@ -71,7 +69,7 @@ TARGETS = {
         Target("otheruse", APP_8K, FLASH_BASE + 0x2000, _STM32F1_LIMIT, "cortex-m3"),
         Target("stlinkv21", APP_8K, FLASH_BASE + 0x2000, _STM32F1_LIMIT, "cortex-m3"),
         Target("stlinkv2miniclone", APP_8K, FLASH_BASE + 0x2000, _STM32F1_LIMIT, "cortex-m3"),
-        Target("openmuppv1", APP_8K, FLASH_BASE + 0x2000, _app_8k_limit(256 * 1024, 0), "riscv"),
+        Target("openmuppv1", APP_8K, FLASH_BASE + 0x2000, _app_8k_limit(256 * 1024), "riscv"),
     )
 }
 

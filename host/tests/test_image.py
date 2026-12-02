@@ -107,7 +107,7 @@ class RealImagesTest(unittest.TestCase):
             image.check(self.mini, "mini", "standalone")
 
     def test_image_of_another_board(self):
-        self.assert_refused(self.v1, "mini", "the limit of the app-8k image of mini is 56320 bytes")
+        self.assert_refused(self.v1, "mini", "the limit of the app-8k image of mini is 57344 bytes")
         self.assert_refused(image.Image(self.mini.data, None), "openmuppv1", "is not a jump into the image")
 
     def test_size_limit(self):
@@ -125,7 +125,7 @@ class LimitsTest(unittest.TestCase):
     def test_limits_of_cmake(self):
         # CMakeLists.txt: flash - 8 KB bootloader - settings page
         self.assertEqual(image.TARGETS["openmuppv1"].max_size, 248 * 1024)
-        self.assertEqual(image.TARGETS["stlinkv21"].max_size, 64 * 1024 - 8 * 1024 - 1024)
+        self.assertEqual(image.TARGETS["stlinkv21"].max_size, 56 * 1024)
 
 
 class ReadHexTest(unittest.TestCase):
