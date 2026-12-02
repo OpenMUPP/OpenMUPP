@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests of the mupp-gui window. pytest skips them when PySide6 is not installed."""
+"""Tests of the mupp-gui window. They skip when PySide6 is not installed."""
 
 import os
 import time
 import unittest
 
-import pytest
-
-pytest.importorskip("PySide6.QtWidgets")
 # No display in CI
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+# unittest.SkipTest, so that also "python -m unittest" without pytest skips the module
+try:
+    from PySide6.QtWidgets import QApplication
+except ImportError as error:
+    raise unittest.SkipTest("PySide6 is not available: %s" % error)
 
 from openmupp.gui.window import MainWindow  # noqa: E402
 from test_mupp import IDENTITY_REPLY, FakeDevice, fake_usb  # noqa: E402

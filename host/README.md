@@ -73,7 +73,7 @@ The module refuses an `app-32k` image by its reset vector, also as a `.bin` file
 ## Tests
 
 The tests need no hardware, no network and no `pyusb`. They give a fake `usb` module to `openmupp.cli.main()`.
-The window tests of the GUI need PySide6 (`pip install -e "./host[test,gui]"`). Without PySide6, pytest skips them.
+The window tests of the GUI need PySide6 (`pip install -e "./host[test,gui]"`). Without PySide6, the tests skip them.
 They use the Qt platform `offscreen`, so they need no display.
 
 ```sh
