@@ -1,9 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The main window of mupp-gui and the worker thread that does all USB access."""
 
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMainWindow, QTableWidget, QTableWidgetItem
+import time
 
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..probe import SUPPLY_FAULT_TEXT
+
+# The fields of read_status() that only a CMSIS-DAP read with a claim of the interface gives
+DAP_FIELDS = ("adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart")
+from .actions import actions, run_action, status_lines
 from .poll import COLUMNS, poll, row_texts
 
 # libusb has no hot-plug events on Windows, so the worker polls
@@ -11,14 +30,18 @@ POLL_INTERVAL_MS = 1000
 
 
 class ProbeWorker(QObject):
-    """Polls the probes in its own thread and sends the result with the probes signal."""
+    """Polls the probes and runs the actions in its own thread. The probes signal sends each poll result,
+    the done signal the result of an action."""
 
     probes = Signal(object, str)
+    done = Signal(bool, str)
 
     def __init__(self, usb):
         super().__init__()
         self.usb = usb
         self.timer = None
+        # The serial number of the probe whose CMSIS-DAP fields the next poll reads, one time
+        self.dap_serial = None
 
     @Slot()
     def start(self):
@@ -31,10 +54,29 @@ class ProbeWorker(QObject):
 
     @Slot()
     def poll(self):
-        self.probes.emit(*poll(self.usb))
+        serial, self.dap_serial = self.dap_serial, None
+        self.probes.emit(*poll(self.usb, serial))
+
+    @Slot(object)
+    def refresh(self, serial):
+        """Reads the CMSIS-DAP fields of this probe now. The timer never does: a claim each second can make
+        the start of a debugger fail. After a failed claim, the next read waits for the next request."""
+        self.dap_serial = serial
+        self.poll()
+
+    @Slot(object, object)
+    def run(self, serial, arguments):
+        """Runs an action, then reads the fields again. The poll waits, because it runs in the same thread."""
+        self.done.emit(*run_action(self.usb, serial, arguments))
+        self.refresh(serial)
 
 
 class MainWindow(QMainWindow):
+    # (serial number, mupp arguments) to the worker
+    action = Signal(object, object)
+    # The serial number of the probe whose CMSIS-DAP fields the worker reads now
+    refresh = Signal(object)
+
     def __init__(self, usb):
         super().__init__()
         self.setWindowTitle("OpenMUPP")
@@ -45,8 +87,38 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.setCentralWidget(self.table)
-        self.resize(640, 240)
+        self.table.itemSelectionChanged.connect(self.selection_changed)
+
+        self.status = QLabel("Select a probe")
+        self.status.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.result = QLabel()
+        self.result.setWordWrap(True)
+        self.buttons = QHBoxLayout()
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.clicked.connect(self.refresh_clicked)
+        self.button_actions = []
+        # The serial numbers of the probes with a supply fault that the user did not clear yet
+        self.faults = set()
+        self.busy = False
+        # (serial number, mupp arguments) of the running action
+        self.pending = None
+        # The read_status() of the selected probe
+        self.current = None
+        # The serial number that selection_changed() saw last
+        self.selected = None
+        # The last CMSIS-DAP read of the selected probe: {"fields", "time", "error"}, or None
+        self.dap = None
+
+        layout = QVBoxLayout()
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.status)
+        layout.addWidget(self.refresh_button)
+        layout.addLayout(self.buttons)
+        layout.addWidget(self.result)
+        central = QWidget()
+        central.setLayout(layout)
+        self.setCentralWidget(central)
+        self.resize(720, 560)
 
         self.poll_thread = QThread(self)
         self.worker = ProbeWorker(usb)
@@ -54,6 +126,9 @@ class MainWindow(QMainWindow):
         self.poll_thread.started.connect(self.worker.start)
         self.poll_thread.finished.connect(self.worker.deleteLater)
         self.worker.probes.connect(self.show_probes)
+        self.worker.done.connect(self.action_done)
+        self.action.connect(self.worker.run)
+        self.refresh.connect(self.worker.refresh)
         self.poll_thread.start()
 
     def selected_serial(self):
@@ -61,19 +136,126 @@ class MainWindow(QMainWindow):
         rows = self.table.selectionModel().selectedRows()
         return self.table.item(rows[0].row(), 0).text() if rows else None
 
+    @Slot()
+    def selection_changed(self):
+        """A new selection reads the CMSIS-DAP fields one time. show_probes() selects the same row again: no read."""
+        serial = self.selected_serial()
+        if serial == self.selected:
+            return
+        self.selected = serial
+        self.dap = None
+        if serial is not None:
+            self.refresh.emit(serial)
+
+    def refresh_clicked(self):
+        if self.selected is not None:
+            self.refresh.emit(self.selected)
+
+    def merge_dap(self, status):
+        """status with the last CMSIS-DAP fields. A poll without a DAP read keeps them, a failed read marks them as old."""
+        if status is None or status["personality"] != "cmsis-dap":
+            return status
+        if status["dap_read"]:
+            fields = {key: status[key] for key in DAP_FIELDS}
+            if status["error"] is None:
+                self.dap = {"fields": fields, "time": time.strftime("%H:%M:%S"), "error": None}
+            elif self.dap is None:
+                self.dap = {"fields": fields, "time": None, "error": status["error"]}
+            else:
+                self.dap["error"] = status["error"]
+        if self.dap is None:
+            return status
+        # The fault report is one-shot: only the read that got it latches it
+        return dict(status, **dict(self.dap["fields"], supply_fault=status["supply_fault"] if status["dap_read"] else None))
+
+    def dap_note(self, status):
+        """The line about the age of the CMSIS-DAP fields in the panel."""
+        if status["personality"] != "cmsis-dap":
+            return []
+        if self.dap is None:
+            return ["CMSIS-DAP fields: not read. Click Refresh."]
+        if self.dap["error"] is None:
+            return ["CMSIS-DAP fields: read at %s. Click Refresh to read them again." % self.dap["time"]]
+        age = "from %s" % self.dap["time"] if self.dap["time"] else "not read"
+        return ["CMSIS-DAP fields: %s. The last read failed, the probe can be in use by another program: %s" % (age, self.dap["error"])]
+
     @Slot(object, str)
     def show_probes(self, rows, message):
         """Shows the result of poll(). The selected probe stays selected while it is in the list."""
         selected = self.selected_serial()
         self.table.setRowCount(len(rows))
+        current = None
         for row, status in enumerate(rows):
             for column, text in enumerate(row_texts(status)):
                 self.table.setItem(row, column, QTableWidgetItem(text))
             if status["serial"] is not None and status["serial"] == selected:
                 self.table.selectRow(row)
-        if selected is not None and self.selected_serial() != selected:
+                current = status
+        if selected is not None and current is None:
             self.table.clearSelection()
+        self.show_status(self.merge_dap(current))
         self.statusBar().showMessage(message)
+
+    def show_status(self, status):
+        """Fills the status panel and the action buttons for the selected probe, or empties them."""
+        self.current = status
+        if status is None:
+            self.status.setText("Select a probe")
+            self.set_buttons([])
+            return
+        serial = status["serial"]
+        if status["supply_fault"]:
+            self.faults.add(serial)
+        self.status.setText("\n".join(status_lines(status, serial in self.faults) + self.dap_note(status)))
+        buttons = actions(status)
+        if serial in self.faults:
+            buttons.append(("Clear fault", None))
+        self.set_buttons(buttons)
+
+    def set_buttons(self, buttons):
+        """Makes a button for each (label, arguments). It keeps the buttons when the labels did not change."""
+        if [label for label, _ in buttons] == [label for label, _ in self.button_actions]:
+            return
+        while self.buttons.count():
+            self.buttons.takeAt(0).widget().deleteLater()
+        for label, arguments in buttons:
+            button = QPushButton(label)
+            button.setEnabled(not self.busy)
+            button.clicked.connect(lambda _checked=False, label=label, arguments=arguments: self.start_action(label, arguments))
+            self.buttons.addWidget(button)
+        self.button_actions = buttons
+
+    def set_busy(self, busy):
+        self.busy = busy
+        self.refresh_button.setEnabled(not busy)
+        for index in range(self.buttons.count()):
+            self.buttons.itemAt(index).widget().setEnabled(not busy)
+
+    def start_action(self, label, arguments):
+        serial = self.selected_serial()
+        if serial is None:
+            return
+        if arguments is None:
+            # "Clear fault". The last poll can be the one with the fault: it must not latch it again.
+            self.faults.discard(serial)
+            self.current = dict(self.current, supply_fault=False)
+            self.show_status(self.current)
+            return
+        self.set_busy(True)
+        self.pending = (serial, arguments)
+        self.result.setText("%s ..." % label)
+        self.action.emit(serial, arguments)
+
+    @Slot(bool, str)
+    def action_done(self, ok, text):
+        serial, arguments = self.pending
+        # The reply of each power operation takes the one-shot fault report, so the next poll does not see it
+        if arguments[0] == "power" and SUPPLY_FAULT_TEXT in text:
+            self.faults.add(serial)
+        elif ok and arguments == ["power", "on"]:
+            self.faults.discard(serial)
+        self.set_busy(False)
+        self.result.setText(text if ok else "Failed: " + text)
 
     def closeEvent(self, event):
         self.poll_thread.quit()

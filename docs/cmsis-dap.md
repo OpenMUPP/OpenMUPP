@@ -594,6 +594,8 @@ python3 tools/mupp_probe.py power status
 ```
 
 The tool shows the target voltage. It stops with exit code 1 when the firmware refuses the operation.
+It also stops with exit code 1 when the reply has the fault bit (bit 7 of the state byte), for each operation.
+For example, a short circuit on the target can trip the supply switch during `power on`.
 `--serial` selects a dongle.
 
 In an OpenOCD session, `cmsis-dap cmd` sends the command, for example for a power cycle of the target.

@@ -47,6 +47,8 @@ POWER_NOT_SUPPORTED = 0xFF
 # The supply in bits 0-1 of the state byte, and the fault bit
 SUPPLY_STATES = {0: "off", 1: "on at 3.3 V", 2: "on at 5 V"}
 POWER_STATE_FAULT = 0x80
+# The text of a supply fault in each view. mupp-gui finds a fault in the output of "mupp power" by this text.
+SUPPLY_FAULT_TEXT = ", a fault switched it off"
 # The short names of the supply states for "status"
 SUPPLY_NAMES = {0: "off", 1: "3.3V", 2: "5V"}
 # TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal
@@ -169,6 +171,9 @@ def check_power_reply(reply):
     if len(reply) < 4 or reply[0] != DAP_VENDOR2:
         raise ProbeError("unexpected response %s" % reply.hex())
     millivolts = power_millivolts(reply)
+    # The firmware sends the one-shot fault report in the reply of each operation, also on and off
+    if len(reply) >= 5 and reply[4] & POWER_STATE_FAULT:
+        raise ProbeError("the target supply is %s (target voltage %d mV): a short circuit or an overload" % (supply_text(reply), millivolts))
     if reply[1] == POWER_REFUSED:
         raise ProbeError(
             "the firmware refused the switch-on, the target voltage is %d mV. "
@@ -227,7 +232,7 @@ def supply_text(reply):
     supply = reply[4] & 0x03
     text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
     if reply[4] & POWER_STATE_FAULT:
-        text += ", a fault switched it off"
+        text += SUPPLY_FAULT_TEXT
     return text
 
 

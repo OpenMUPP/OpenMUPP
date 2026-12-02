@@ -49,8 +49,30 @@ The window lists each probe with its serial number, board, personality and firmw
 The list updates each second, so it shows a probe that you plug in or remove.
 libusb has no hot-plug events on Windows, thus the GUI polls.
 A worker thread does all USB access, so the window does not wait for USB.
-The poll reads only the identity request on EP0. It does not claim the interface, so a debugger can use the probe at the same time.
+The poll reads only the identity request on EP0. It does not claim the interface, so on Linux a debugger can use the probe at the same time.
+On Windows, WinUSB lets only one program open the probe. While a debugger has the probe open, the probe can go out of the list.
+The status bar then tells that a device is in use or without access.
+A failed read shows `-` in the list, the same as old firmware. The status bar shows the serial number and the error.
 A probe with firmware from before the identity request shows `-` for the board and the version.
+
+Select a probe to see its status panel. The panel shows the fields of `mupp status`.
+The identity fields update each second. They come from the identity request on EP0.
+The CMSIS-DAP fields are the adapter, the supply, VTREF, the bridge mode and the UART mode.
+To read them, the GUI claims the USB interface. A claim each second can make the start of a debugger fail, thus the GUI reads these fields only at these times:
+
+- when you select the probe,
+- after each action,
+- when you click "Refresh".
+
+The panel shows the time of the last read.
+When a read fails, for example because a debugger uses the probe, the panel keeps the old values and shows the error.
+The GUI does not try again until the next of these times.
+The buttons under the panel switch the personality, switch the target supply on and off, set the bridge mode and the UART mode, and reset the probe.
+The GUI shows only the buttons for the commands that the active personality and the firmware have.
+A button runs the `mupp` command with `--serial` of the probe, so it does the same checks and shows the same messages.
+The other buttons stay disabled until the command ends.
+The firmware reports a supply fault in one reply only: the next CMSIS-DAP read or the reply of "Power on" or "Power off".
+The panel keeps "a fault switched it off" from either reply until you click "Clear fault", or until "Power on" succeeds without a new fault.
 
 ## Modules
 
@@ -62,7 +84,7 @@ A probe with firmware from before the identity request shows `-` for the board a
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address, the size limit and the board name of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 | `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
-| `openmupp.gui` | The GUI `mupp-gui`. `openmupp.gui.poll` makes the probe list without Qt. `openmupp.gui.window` has the window and the worker thread. The GUI has no protocol logic: it calls the other modules. |
+| `openmupp.gui` | The GUI `mupp-gui`. `openmupp.gui.poll` makes the probe list and `openmupp.gui.actions` the status panel and the actions, both without Qt. `openmupp.gui.window` has the window and the worker thread. The GUI has no protocol logic: it calls the other modules. |
 | `openmupp.releases` | Read the latest GitHub Release, or the release of one tag, and its `manifest.json`. Select the image for the board, the image type and the personalities of the probe. Download it to the cache directory and check its size and SHA-256. |
 
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
