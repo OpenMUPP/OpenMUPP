@@ -132,7 +132,7 @@ class RealImagesTest(unittest.TestCase):
 
 class LimitsTest(unittest.TestCase):
     def test_limits_of_cmake(self):
-        # CMakeLists.txt: flash - 8 KB bootloader - settings page
+        # The app-8k area of the bootloader: flash - 8 KB bootloader
         self.assertEqual(image.TARGETS["openmuppv1"].max_size, 248 * 1024)
         self.assertEqual(image.TARGETS["stlinkv21"].max_size, 56 * 1024)
 
