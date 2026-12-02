@@ -14,7 +14,9 @@ from .usb import (
     OUT_ENDPOINT,
     PERSONALITIES,
     TIMEOUT_MS,
+    UNKNOWN,
     claimed_interface,
+    get_string,
     is_stall,
 )
 
@@ -50,6 +52,8 @@ TARGET_SUPPLY_MV = 1000
 # The operations of ID_DAP_Vendor6, and the names of its modes
 UART_OPS = {"normal": 0, "single": 1, "status": 2}
 UART_MODES = {0: "normal (two wires)", 1: "single wire"}
+# The short names of the UART modes for "status"
+UART_MODE_NAMES = {0: "normal", 1: "single"}
 # The operations of ID_DAP_Vendor3
 VPP_SETTING_OPS = {"off": 0, "on": 1, "status": 2}
 # The operations and the status codes of ID_DAP_Vendor5
@@ -423,3 +427,66 @@ def send_command(usb, device, active, target):
             # The command went out, so the switch can be in progress: wait
             # for the target device.
             print("No reply (%s), waiting for the device" % error, file=sys.stderr)
+
+
+# The fields of read_status(), in the order of the status view
+STATUS_FIELDS = ("personality", "usb_id", "serial", "board", "image", "personalities", "version", "adapter", "supply", "vtref_mv", "bridge", "uart", "error")
+
+
+def dap_transfer(device, request):
+    """Sends a CMSIS-DAP command on the claimed interface 0 and returns the response."""
+    device.write(OUT_ENDPOINT, request, TIMEOUT_MS)
+    return bytes(device.read(IN_ENDPOINT, 64, TIMEOUT_MS))
+
+
+def read_dap_status(device, status):
+    """Adds the fields of the CMSIS-DAP vendor commands to status. A command that the firmware does not know leaves its field None."""
+    if status["version"] is None:
+        reply = dap_transfer(device, bytes([DAP_INFO, DAP_INFO_FIRMWARE_VERSION]))
+        check_info_reply(reply)
+        status["version"] = info_text(reply) or None
+    reply = dap_transfer(device, bytes([DAP_VENDOR4]))
+    check_id_reply(reply)
+    if reply[0] != DAP_INVALID:
+        status["adapter"] = adapter_text(reply)
+    reply = dap_transfer(device, bytes([DAP_VENDOR2, POWER_OPS["status"]]))
+    check_power_status_reply(reply)
+    if reply[0] != DAP_INVALID:
+        status["supply"] = supply_text(reply)
+        status["vtref_mv"] = power_millivolts(reply)
+    reply = dap_transfer(device, bridge_request("status"))
+    check_bridge_status_reply(reply)
+    # [0x81][0xFF]: firmware without the read
+    if reply[0] != DAP_INVALID and reply[1] == 0:
+        status["bridge"] = BRIDGE_MODE_NAMES[reply[2]]
+    reply = dap_transfer(device, bytes([DAP_VENDOR6, UART_OPS["status"]]))
+    if reply[0] != DAP_INVALID:
+        check_uart_reply(reply)
+        status["uart"] = UART_MODE_NAMES[reply[2]]
+
+
+def read_status(usb, name, device):
+    """The state of a probe as a dict with the keys STATUS_FIELDS.
+
+    name is the personality of find_devices(). A field that the personality or the firmware does not have is None.
+    "error" is the reason when a request failed, else None. The power read takes the fault report of the supply,
+    as the "adapter" command does.
+    """
+    status = dict.fromkeys(STATUS_FIELDS)
+    status.update(personality=name, usb_id="%04x:%04x" % (device.idVendor, device.idProduct), serial=get_string(usb, device, device.iSerialNumber))
+    if name == BOOTLOADER:
+        return status
+    try:
+        identity = request_identity(usb, device)
+        if identity is not None:
+            if name == UNKNOWN:
+                status["personality"] = identity["active"]
+            status.update((key, identity[key]) for key in ("board", "image", "personalities", "version"))
+        if status["personality"] == "cmsis-dap":
+            with claimed_interface(usb, device):
+                read_dap_status(device, status)
+    except (ProbeError, usb.core.USBError, NotImplementedError) as error:
+        status["error"] = str(error)
+    finally:
+        usb.util.dispose_resources(device)
+    return status

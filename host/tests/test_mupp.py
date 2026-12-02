@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import errno
 import io
+import json
 import sys
 import types
 import unittest
@@ -1207,6 +1208,120 @@ class CommandAdapterTest(unittest.TestCase):
         device = FakeDevice(0x1209, 0x0001, product="OpenMUPP CMSIS-DAP", reply=bytes([0x84, 0]))
         code, _ = self.run_adapter(device)
         self.assertEqual(code, 1)
+
+
+# Format 1 from OpenMUPP v1: app-8k, active CMSIS-DAP, all three personalities in the image
+DAP_IDENTITY_REPLY = bytes([1, 1, 1, 0x07, 10]) + b"openmuppv1" + bytes([7]) + b"v0.16.0"
+
+DAP_REPLIES = {
+    bytes([0x00, 0x09]): bytes([0x00, 8]) + b"v0.12.0\0",
+    bytes([0x84]): bytes([0x84, 0, 1, 2, 1, 4, 1]),
+    bytes([0x82, 0x02]): bytes([0x82, 0, 0xE4, 0x0C, 1]),
+    bytes([0x81, 0x04]): bytes([0x81, 0, 2, 2, 1]),
+    bytes([0x86, 0x02]): bytes([0x86, 0, 1]),
+}
+
+# Firmware without the commands: ID_DAP_Invalid, and [0x81][0xFF] for the bridge read
+OLD_DAP_REPLIES = dict.fromkeys(DAP_REPLIES, bytes([0xFF]))
+OLD_DAP_REPLIES[bytes([0x00, 0x09])] = DAP_REPLIES[bytes([0x00, 0x09])]
+OLD_DAP_REPLIES[bytes([0x81, 0x04])] = bytes([0x81, 0xFF])
+
+
+class CommandStatusTest(unittest.TestCase):
+    def status(self, devices, *argv):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            result = cli.main(["status", *argv], fake_usb(devices))
+        return result, stdout.getvalue(), stderr.getvalue()
+
+    def json_status(self, devices, *argv):
+        result, out, _ = self.status(devices, "--json", *argv)
+        return result, json.loads(out)
+
+    def cmsis_dap(self, replies=DAP_REPLIES, **kwargs):
+        return FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=lambda request: replies[request], **kwargs)
+
+    def test_cmsis_dap(self):
+        result, states = self.json_status([self.cmsis_dap(ctrl_reply=DAP_IDENTITY_REPLY)])
+        self.assertEqual(result, 0)
+        self.assertEqual(states, [{
+            "personality": "cmsis-dap", "usb_id": "1209:0001", "serial": "SN1", "board": "openmuppv1", "image": "app-8k",
+            "personalities": ["versaloon", "cmsis-dap", "wch-link"], "version": "v0.16.0", "adapter": "slot 4, Arm adapter",
+            "supply": "on at 3.3 V", "vtref_mv": 3300, "bridge": "auto", "uart": "single", "error": None,
+        }])
+
+    def test_cmsis_dap_text(self):
+        device = self.cmsis_dap(ctrl_reply=DAP_IDENTITY_REPLY)
+        result, out, _ = self.status([device])
+        self.assertEqual(result, 0)
+        self.assertIn("Personality:   cmsis-dap\n", out)
+        self.assertIn("Personalities: versaloon+cmsis-dap+wch-link\n", out)
+        self.assertIn("VTREF:         3300 mV\n", out)
+        self.assertNotIn("Error", out)
+        self.assertEqual(device.interface_calls, ["claim", "release", "dispose"])
+
+    def test_old_cmsis_dap_firmware(self):
+        result, states = self.json_status([self.cmsis_dap(OLD_DAP_REPLIES, ctrl_error=stall())])
+        self.assertEqual(result, 0)
+        self.assertEqual(states[0]["version"], "v0.12.0")
+        for key in ("board", "image", "personalities", "adapter", "supply", "vtref_mv", "bridge", "uart", "error"):
+            self.assertIsNone(states[0][key], key)
+
+    def test_firmware_without_the_supply_state(self):
+        replies = dict(DAP_REPLIES)
+        replies[bytes([0x82, 0x02])] = bytes([0x82, 0, 0xE4, 0x0C])
+        _, states = self.json_status([self.cmsis_dap(replies, ctrl_reply=DAP_IDENTITY_REPLY)])
+        self.assertEqual((states[0]["supply"], states[0]["vtref_mv"]), (None, 3300))
+
+    def test_versaloon(self):
+        device = FakeDevice(0x0483, 0xA038, ctrl_reply=IDENTITY_REPLY)
+        result, out, _ = self.status([device])
+        self.assertEqual(result, 0)
+        self.assertIn("Board:         stlinkv21\n", out)
+        self.assertIn("Adapter:       -\n", out)
+        self.assertIn("UART:          -", out)
+        self.assertEqual(device.writes, [])
+
+    def test_wch_link(self):
+        device = FakeDevice(0x1A86, 0x8010, "WCH-Link", ctrl_reply=bytes([1, 0, 2, 0x04, 1]) + b"x" + bytes([6]) + b"v0.1.0")
+        _, states = self.json_status([device])
+        self.assertEqual((states[0]["personality"], states[0]["image"], states[0]["version"], states[0]["bridge"]), ("wch-link", "standalone", "v0.1.0", None))
+        self.assertEqual(device.writes, [])
+
+    def test_bootloader(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP Bootloader")
+        result, states = self.json_status([device])
+        self.assertEqual(result, 0)
+        self.assertEqual((states[0]["personality"], states[0]["usb_id"], states[0]["version"]), ("bootloader", "1209:0001", None))
+        self.assertEqual(device.ctrl_transfers, [])
+
+    def test_unknown_id_takes_the_personality_of_the_identity(self):
+        device = self.cmsis_dap(ctrl_reply=DAP_IDENTITY_REPLY)
+        _, states = self.json_status([device], "--id", "1209:0001")
+        self.assertEqual((states[0]["personality"], states[0]["uart"]), ("cmsis-dap", "single"))
+
+    def test_active_names_an_unknown_id(self):
+        device = self.cmsis_dap(ctrl_error=stall())
+        _, states = self.json_status([device], "--id", "1209:0001", "--active", "cmsis-dap")
+        self.assertEqual((states[0]["personality"], states[0]["adapter"]), ("cmsis-dap", "slot 4, Arm adapter"))
+
+    def test_no_response_is_an_error(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", ctrl_reply=DAP_IDENTITY_REPLY)
+        result, out, _ = self.status([device])
+        self.assertEqual(result, 1)
+        self.assertIn("Board:         openmuppv1\n", out)
+        self.assertIn("Error:         Operation timed out", out)
+        self.assertEqual(device.interface_calls, ["claim", "release", "dispose"])
+
+    def test_two_dongles(self):
+        _, states = self.json_status([FakeDevice(0x0483, 0xA038, ctrl_reply=IDENTITY_REPLY), self.cmsis_dap(ctrl_reply=DAP_IDENTITY_REPLY)])
+        self.assertEqual([status["personality"] for status in states], ["versaloon", "cmsis-dap"])
+
+    def test_no_dongle(self):
+        result, out, err = self.status([], "--json")
+        self.assertEqual((result, json.loads(out)), (1, []))
+        self.assertIn("No dongle found", err)
+        self.assertEqual(self.status([])[1], "")
 
 if __name__ == "__main__":
     unittest.main()
