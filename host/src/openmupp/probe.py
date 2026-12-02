@@ -196,15 +196,10 @@ def power_report_lines(reply):
     if reply[:1] == bytes([DAP_INVALID]):
         return ["Supply:   unknown (the firmware has no ID_DAP_Vendor2)"]
     millivolts = power_millivolts(reply)
-    if len(reply) < 5:
-        supply = None
-        text = "unknown (the firmware sends no state: update it)"
-    else:
-        supply = reply[4] & 0x03
-        text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
-        if reply[4] & POWER_STATE_FAULT:
-            text += ", a fault switched it off"
+    text = supply_text(reply)
+    supply = None if text is None else reply[4] & 0x03
     if supply is None:
+        text = "unknown (the firmware sends no state: update it)"
         target = "%d mV" % millivolts
     elif supply != 0:
         target = "%d mV, from the probe supply" % millivolts
@@ -216,6 +211,18 @@ def power_report_lines(reply):
     else:
         target = "%d mV, no target supply (%d mV or less)" % (millivolts, TARGET_SUPPLY_MV)
     return ["Supply:   " + text, "VTREF:    " + target]
+
+
+def supply_text(reply):
+    """The state of the target supply in a response to [0x82][2], or None when the firmware sends no state."""
+    reply = bytes(reply)
+    if len(reply) < 5:
+        return None
+    supply = reply[4] & 0x03
+    text = SUPPLY_STATES.get(supply, "unknown state %d" % supply)
+    if reply[4] & POWER_STATE_FAULT:
+        text += ", a fault switched it off"
+    return text
 
 
 def check_uart_reply(reply):
@@ -306,18 +313,29 @@ def identity_text(identity):
         identity["board"], identity["image"], "+".join(identity["personalities"]), identity["version"])
 
 
-def read_identity(usb, device):
-    """The text of the identity request on EP0 for the show command."""
+def request_identity(usb, device):
+    """parse_identity() of the identity request on EP0, or None for firmware from before the request.
+
+    Raises ProbeError for a bad reply and usb.core.USBError when the request fails.
+    """
     try:
         reply = device.ctrl_transfer(IDENTITY_REQUEST_TYPE, IDENTITY_REQUEST, 0, 0, IDENTITY_LENGTH, TIMEOUT_MS)
     except usb.core.USBError as error:
         if is_stall(error):
-            return "no identity (firmware from before the identity request)"
-        return "no identity (%s)" % error
+            return None
+        raise
+    return parse_identity(reply)
+
+
+def read_identity(usb, device):
+    """The text of the identity request on EP0 for the show command."""
     try:
-        return identity_text(parse_identity(reply))
-    except ProbeError as error:
+        identity = request_identity(usb, device)
+    except (usb.core.USBError, ProbeError) as error:
         return "no identity (%s)" % error
+    if identity is None:
+        return "no identity (firmware from before the identity request)"
+    return identity_text(identity)
 
 
 def check_info_reply(reply):
@@ -358,6 +376,14 @@ def describe_id(kind, slot, names, open_text, fault_text="fault: pin shorted to 
     return "unexpected kind %d" % kind
 
 
+def adapter_text(reply):
+    """The adapter in an ID_DAP_Vendor4 response."""
+    reply = bytes(reply)
+    if reply[1] != 0:
+        return "the ADC failed"
+    return describe_id(reply[4], reply[5], ADAPTERS, "no adapter")
+
+
 def id_report_lines(reply):
     """The lines of the "adapter" command for an ID_DAP_Vendor4 response."""
     reply = bytes(reply)
@@ -369,10 +395,7 @@ def id_report_lines(reply):
     else:
         # The firmware also gives a fault when the ADC failed at start-up
         board = "unknown revision (%s)" % describe_id(board_kind, board_slot, {}, "no board ID resistor", "fault: pin shorted to GND, or the ADC failed")
-    if status != 0:
-        adapter = "the ADC failed"
-    else:
-        adapter = describe_id(adapter_kind, adapter_slot, ADAPTERS, "no adapter")
+    adapter = adapter_text(reply)
     if allowed:
         connect = "allowed"
     elif status != 0:
