@@ -18,6 +18,7 @@ The build writes these files into the build directory:
 - `openmupp-with-bootloader.hex` and `.bin`, and copies with the board, the build type and the version in the name: the combined image of the bootloader and the `app-8k` image.
   `tools/mupp_combine_images.py` makes it. The tests are in `tools/tests/test_mupp_combine_images.py`.
 - `mupp-images.txt`: each image with its size limit. CI runs `ci/check-size.sh` on each line.
+- `mupp-build.json`: the board, the personalities, the default personality, the build type, the version and the image tag of the build. `tools/make_release_manifest.py` reads it.
 
 An image that does not fit its limit has no `.hex` and `.bin` files, and no copies (see [Images that do not fit](cmake.md#images-that-do-not-fit)).
 
@@ -257,6 +258,40 @@ The artifacts have no `.elf` or `.map` files, and no bootloader image alone.
 The tag of a multi image has a `+`, also in the name of the artifact archive and of the matrix job.
 In a URL, encode the full job name, for example in a link to `/-/jobs/artifacts/<ref>/download?job=<job>`.
 Encode `+` as `%2B`, the space as `%20`, `,` as `%2C`, `[` as `%5B` and `]` as `%5D`.
+
+## Release
+
+The workflow `.github/workflows/release.yml` makes a release when a tag `v*` is pushed.
+Push the tag on a commit of `dev`. The workflow refuses a tag on another commit.
+It does these steps:
+
+1. It builds the release presets with `ci/compile-preset.sh`, with the strict size check.
+   These are the `-cmsis-dap` and the `-dual` preset of each board that has the `app-8k` image: `mini`, `stlinkv21`, `stlinkv2miniclone` and `openmuppv1`.
+2. `tools/make_release_manifest.py` copies the `app-8k` `.bin` file of each build and writes `manifest.json`.
+   The tool fails when a build is not a Release build, when two builds have the same board and personalities, or when the version of the builds is not the tag.
+3. It makes a draft GitHub Release with the `.bin` files and `manifest.json`. A person publishes the draft.
+
+The files keep the names of the build (see [Image names](cmake.md#image-names)), for example `openmupp-mini-cmsis-dap-app-8k-Release-v0.16.0.bin`.
+The manifest has all other data, so a tool must not read it from the file name.
+The `.hex` files are not in the release.
+
+`manifest.json` has the `format` (now 1), the `version`, and a list `images`.
+Each image has these fields:
+
+| Field | Meaning |
+|---|---|
+| `file` | The file name. |
+| `board` | The board name (`mini`, `stlinkv21`, `stlinkv2miniclone`, `openmuppv1`). |
+| `personalities` | The personalities of the image, in the order of the firmware. |
+| `default_personality` | The personality when no personality is stored. |
+| `image_type` | Always `app-8k` now. There is one image for each board, image type and set of personalities. A tool selects an image with these three fields. |
+| `start_address` | The address where the bootloader writes the image, for example `0x08002000`. The CH32 image links at the alias `0x00002000`. The manifest gives `0x08002000`. |
+| `size` | The size of the file in bytes. |
+| `sha256` | The SHA-256 of the file, in lower-case hex. |
+
+A manual run of the workflow, or a pull request that changes the release files, does the same steps without the release.
+It keeps the files and the manifest as the artifact `release` for 30 days.
+To make the manifest on your computer, build the release presets and run `python3 tools/make_release_manifest.py --out <dir> build/<preset> ...`.
 
 ## Branches
 

@@ -498,6 +498,15 @@ if (CMAKE_CROSSCOMPILING)
     endforeach ()
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/mupp-images.txt" "${_images_list}")
 
+    # mupp-build.json: what the release manifest needs from the build and
+    # cannot get from the files (tools/make_release_manifest.py).
+    string(REPLACE ";" "\", \"" _personalities_json "${MUPP_PERSONALITY_SET}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/mupp-build.json"
+            "{\"board\": \"${BOARD}\", \"personalities\": [\"${_personalities_json}\"], "
+            "\"default_personality\": \"${MUPP_DEFAULT_PERSONALITY_NAME}\", "
+            "\"build_type\": \"${CMAKE_BUILD_TYPE}\", \"version\": \"${FIRMWARE_VERSION}\", "
+            "\"image_tag\": \"${MUPP_IMAGE_TAG}\"}\n")
+
     include(Bootloader)
     if (MUPP_BUILD_BOOTLOADER AND BOARD IN_LIST MUPP_BOOTLOADER_BOARDS)
         mupp_add_bootloader()
