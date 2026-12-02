@@ -154,25 +154,28 @@ class CheckTest(unittest.TestCase):
     def denied(self):
         return FakeDevice(0x1209, 0x0001, FakeUsbError("Access denied", -3, errno.EACCES))
 
-    def test_no_access_without_rules(self):
+    def test_unreadable_device_without_rules(self):
+        # The exit code comes from the rules, not from the device
         with mock.patch.object(setup, "rules_problems", return_value=["No udev rules x"]):
             result, out = self.check([self.denied()], platform="linux")
         self.assertEqual(result, 1)
-        self.assertIn("No udev rules x\n1209:0001 on bus 1 address 7: cannot read its strings: a probe without access, or another device with this ID. Run 'mupp setup'\n", out)
+        self.assertIn("No udev rules x\nNote: cannot read the strings of 1209:0001 on bus 1 address 7: a probe without access, or another device with this ID\n", out)
 
     def test_unreadable_device_with_rules_is_a_note(self):
-        # Another device with a shared ID, for example an STM32 virtual COM port: the rules cannot give access to it
+        # Another device with a shared ID: the rules cannot give access to it
         with mock.patch.object(setup, "rules_problems", return_value=[]):
             result, out = self.check([self.denied()], platform="linux")
         self.assertEqual(result, 0)
-        self.assertIn("Note: 1209:0001 on bus 1 address 7: cannot read its strings: a probe without access, or another device with this ID. If it is a probe, plug it in again\n", out)
+        self.assertIn("Note: cannot read the strings of 1209:0001 on bus 1 address 7: a probe without access, or another device with this ID. If it is a probe, plug it in again\n", out)
         self.assertIn("No problems found", out)
 
-    def test_unreadable_device_on_windows_is_a_note(self):
-        result, out = self.check([self.denied()])
+    def test_stm32_virtual_com_port_on_windows_is_a_note(self):
+        # A change to WinUSB would break the COM port of such a device: no driver hint
+        device = FakeDevice(0x0483, 0x5740, FakeUsbError("Not supported", -12))
+        result, out = self.check([device])
         self.assertEqual(result, 0)
-        self.assertIn("Note: 1209:0001", out)
-        self.assertIn("WinUSB", out)
+        self.assertIn("Note: cannot read the strings of 0483:5740 on bus 1 address 7: a probe without access, or another device with this ID\n", out)
+        self.assertNotIn("WinUSB", out)
 
     def test_no_libusb(self):
         def find(**_kwargs):

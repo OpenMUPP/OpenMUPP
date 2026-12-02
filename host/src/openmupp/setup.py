@@ -76,8 +76,9 @@ def rules_problems(search_dirs=RULES_SEARCH_DIRS):
 def check(usb):
     """The result of "mupp setup --check": (problems, notes, number of probes found), with lists of texts.
 
-    A device with a known ID whose strings the host cannot read is a problem only when the udev rules are also
-    missing or other: other devices share the IDs (0483:5740, 1209:0001), and the rules match only the probe.
+    A device with a known ID whose strings the host cannot read is only a note: other devices share the IDs
+    (0483:5740, 1209:0001), and the rules and drivers must not change for them. On Linux, missing or other udev rules
+    are the problems that "mupp setup" fixes.
     """
     problems = rules_problems() if is_linux() else []
     notes = []
@@ -87,16 +88,13 @@ def check(usb):
     except usb.core.NoBackendError as error:
         problems.append("No libusb (%s): install libusb 1.0, or reinstall openmupp with libusb-package" % error)
         return problems, notes, 0
-    if is_linux():
-        hint = "if it is a probe, plug it in again" if not problems else SETUP_HINT
-    else:
-        hint = "if it is a probe, check that no other program uses it, and on Windows that it uses the WinUSB driver"
+    # With correct rules, a probe without access got its rules after it was plugged in
+    hint = ". If it is a probe, plug it in again" if is_linux() and not problems else ""
     for device in unreadable:
-        text = (
-            "%04x:%04x on bus %s address %s: cannot read its strings: a probe without access, or another device with this ID. %s"
-            % (device.idVendor, device.idProduct, device.bus, device.address, hint[:1].upper() + hint[1:])
+        notes.append(
+            "cannot read the strings of %04x:%04x on bus %s address %s: a probe without access, or another device with this ID%s"
+            % (device.idVendor, device.idProduct, device.bus, device.address, hint)
         )
-        (problems if is_linux() and problems else notes).append(text)
     for name, device in devices:
         if name == BOOTLOADER:
             continue
