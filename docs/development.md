@@ -382,7 +382,7 @@ The directory `packaging/windows/` has the files of the Windows installer:
 
 `build.ps1` uses the PyInstaller configuration of the Linux packages (`packaging/linux/openmupp.spec`).
 The folder has Python, PySide6, the libusb DLL and the two programs `mupp` and `mupp-gui`.
-The installer has no driver step. The probe interfaces work with the drivers of Windows.
+The installer has no driver step. The CMSIS-DAP personality and the bootloaders use the drivers of Windows (see [CMSIS-DAP](cmsis-dap.md)).
 The installer is not signed. Thus Windows SmartScreen shows a warning when a user starts it (see the [main README](../README.md#tools)).
 
 The installer puts the folder in `Program Files\OpenMUPP`.
@@ -399,7 +399,7 @@ The job `installer` runs on `windows-latest`. It builds the installer, then `smo
 2. A check of the files, the libusb DLL, the `PATH` entry and the Start menu entries.
 3. `mupp --help`.
 4. A start of `mupp-gui` on the Qt platform `offscreen`. The GUI must run for 10 seconds.
-5. A silent uninstallation, and a check that the files, the `PATH` entry and the Start menu entries are gone.
+5. A silent uninstallation, and a check that the installation folder, the `PATH` entry, the Start menu folder and the uninstall key of Windows are gone.
 
 It keeps the installer as the artifact `windows-installer` for 30 days.
 The tests with a probe are hardware tests.

@@ -35,10 +35,22 @@ Remove-Item Env:QT_QPA_PLATFORM
 
 $run = Start-Process -Wait -PassThru -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log\uninstall.log"
 if ($run.ExitCode -ne 0) { throw "the uninstaller stopped with exit code $($run.ExitCode)" }
-# The uninstaller can finish its work in a second process, so wait for the folder to go
+# The uninstaller can finish its work in a second process, and it changes the PATH after it deletes the files. So wait
+# until everything is gone.
+$uninstallKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B5B0A-3C0E-4D55-9F1C-5B0E0A0D4F21}_is1"
+$left = {
+    $items = @()
+    if (Test-Path $dir) { $items += "the folder $dir" }
+    if ((& $machinePath) -contains $dir) { $items += "the PATH entry" }
+    if (Test-Path $menu) { $items += "the Start menu folder" }
+    if (Test-Path $uninstallKey) { $items += "the uninstall key" }
+    $items
+}
 $deadline = (Get-Date).AddSeconds(60)
-while ((Test-Path "$dir\mupp.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-if (Test-Path "$dir\mupp.exe") { throw "the uninstaller left mupp.exe" }
-if ((& $machinePath) -contains $dir) { throw "the folder is still in the PATH" }
-if (Test-Path "$menu\OpenMUPP GUI.lnk") { throw "the Start menu entry is still there" }
+while ((& $left).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+$remaining = & $left
+if ($remaining.Count -gt 0) {
+    if (Test-Path $dir) { Get-ChildItem -Recurse -Force $dir | ForEach-Object FullName }
+    throw "the uninstaller left: $($remaining -join ', ')"
+}
 Write-Host "smoke test passed"
