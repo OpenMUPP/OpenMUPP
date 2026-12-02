@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Linux packages
+
+# The .deb and the .rpm package (PyInstaller and nfpm, packaging/linux/) and the Arch package (packaging/arch/PKGBUILD).
+# Each package is installed and tested in a container of its distribution. The artifact "linux-packages" has the .deb
+# and the .rpm. release.yml calls this workflow on a tag and attaches the artifact to the draft release.
+# docs/development.md ("Linux packages") explains the jobs.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/linux-packages.yml
+      - packaging/**
+      - host/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # setuptools-scm reads the version from the tags
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PyInstaller build
+        run: docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 packaging/linux/build.sh
+      - name: Check the version
+        run: |
+          version=$(cat build/linux/version)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # On a tag, the package version must be the tag
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::the package version $version is not the tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - name: nfpm
+        run: |
+          for packager in deb rpm; do
+            docker run --rm -v "$PWD:/src" -w /src -e VERSION goreleaser/nfpm:v2.41.1 \
+              package --config packaging/linux/nfpm.yaml --packager "$packager" --target build/linux/
+          done
+          ls -l build/linux/*.deb build/linux/*.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            build/linux/*.deb
+            build/linux/*.rpm
+          if-no-files-found: error
+          retention-days: 30
+
+  test:
+    name: test ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "fedora:42"]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: packages
+      # Only for the smoke test. The installation uses the package files.
+      - uses: actions/checkout@v5
+        with:
+          path: src
+          persist-credentials: false
+      - name: Install the package
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y ./packages/*.deb
+          else
+            dnf install -y desktop-file-utils ./packages/*.rpm
+          fi
+      - run: src/packaging/linux/smoke-test.sh
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # makepkg does not run as root
+      - name: makepkg
+        run: |
+          source packaging/arch/PKGBUILD
+          pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}" desktop-file-utils
+          useradd -m builder
+          chown -R builder .
+          runuser -u builder -- git config --global --add safe.directory '*'
+          cd packaging/arch
+          runuser -u builder -- makepkg --noconfirm
+          pacman -U --noconfirm ./openmupp-*.pkg.tar.zst
+      - run: packaging/linux/smoke-test.sh
