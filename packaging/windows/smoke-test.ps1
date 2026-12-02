@@ -8,8 +8,9 @@ $dir = "C:\openmupp-smoke"
 $machinePath = { [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";" }
 $log = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 
-& $Installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /TASKS=addtopath "/DIR=$dir" "/LOG=$log\install.log"
-if ($LASTEXITCODE -ne 0) { throw "the installer stopped with exit code $LASTEXITCODE" }
+# The installer is a GUI program: "&" does not wait for it, Start-Process -Wait does
+$run = Start-Process -Wait -PassThru -FilePath $Installer -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/TASKS=addtopath", "/DIR=$dir", "/LOG=$log\install.log"
+if ($run.ExitCode -ne 0) { throw "the installer stopped with exit code $($run.ExitCode)" }
 
 foreach ($file in "mupp.exe", "mupp-gui.exe", "unins000.exe") {
     if (-not (Test-Path "$dir\$file")) { throw "$file is missing" }
@@ -32,8 +33,8 @@ if ($gui.HasExited) { throw "mupp-gui stopped with exit code $($gui.ExitCode)" }
 Stop-Process -Id $gui.Id -Force
 Remove-Item Env:QT_QPA_PLATFORM
 
-& "$dir\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=$log\uninstall.log"
-if ($LASTEXITCODE -ne 0) { throw "the uninstaller stopped with exit code $LASTEXITCODE" }
+$run = Start-Process -Wait -PassThru -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log\uninstall.log"
+if ($run.ExitCode -ne 0) { throw "the uninstaller stopped with exit code $($run.ExitCode)" }
 # The uninstaller can finish its work in a second process, so wait for the folder to go
 $deadline = (Get-Date).AddSeconds(60)
 while ((Test-Path "$dir\mupp.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
