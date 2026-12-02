@@ -659,7 +659,8 @@ def release_image(usb, args):
     return releases.download(found, entry)
 
 
-def command_update(usb, args):
+def command_update(usb, args, report=None):
+    """report(step, done, total) gets each progress step of the update, for the GUI."""
     path = args.file
     if path is None:
         try:
@@ -681,6 +682,8 @@ def command_update(usb, args):
     open_line = [False]
 
     def progress(step, done, total):
+        if report is not None:
+            report(step, done, total)
         if step != updater.WRITE:
             print(UPDATE_STEPS[step] + " ...")
         elif done == 0:
@@ -715,7 +718,8 @@ def add_selection_options(parser, default):
     parser.add_argument("--active", default=default, choices=sorted(set(PERSONALITIES) - {BOOTLOADER}), help="the personality of a dongle with an unknown --id")
 
 
-def main(argv=None, usb=None):
+def main(argv=None, usb=None, progress=None):
+    """Runs the mupp command line argv. progress(step, done, total) gets the progress of "update" (see update.update())."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_selection_options(parser, None)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -768,4 +772,6 @@ def main(argv=None, usb=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
+    if args.command == "update":
+        return command_update(usb, args, progress)
     return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": command_update}[args.command](usb, args)
