@@ -5,11 +5,18 @@ The package gives the command `mupp`.
 
 ## Install
 
+Install the released version from PyPI:
+
+```sh
+pipx install openmupp
+```
+
+To install the version of a checkout, run this command in the root of the repository:
+
 ```sh
 pipx install ./host
 ```
 
-Run this command in the root of the repository.
 On Linux, run `mupp setup` to get access to the probe without `sudo`.
 It installs the udev rules of the package (`src/openmupp/data/70-openmupp-*.rules`) in `/etc/udev/rules.d/`.
 Then plug in the probe again.

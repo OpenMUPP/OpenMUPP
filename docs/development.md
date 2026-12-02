@@ -270,6 +270,14 @@ It does these steps:
 2. `tools/make_release_manifest.py` copies the `app-8k` `.bin` file of each build and writes `manifest.json`.
    The tool fails when a build is not a Release build, when two builds have the same board and personalities, or when the version of the builds is not the tag.
 3. It makes a draft GitHub Release with the `.bin` files and `manifest.json`. A person publishes the draft.
+4. The job `python-dist` builds the sdist (source distribution) and the wheel of the package `openmupp` in `host/`. It checks them with `twine check`.
+   On a tag, the job fails when the package version is not the tag.
+5. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
+   It uses PyPI trusted publishing: PyPI accepts a short-lived token from GitHub, so the repository keeps no PyPI token.
+   The job runs in the GitHub environment `pypi`.
+
+PyPI does not accept the same version two times.
+If the job `pypi` fails after the upload of one file, a new run of the job also fails. Then make a new tag with a new version.
 
 The files keep the names of the build (see [Image names](cmake.md#image-names)), for example `openmupp-mini-cmsis-dap-app-8k-Release-v0.16.0.bin`.
 The manifest has all other data, so a tool must not read it from the file name.
@@ -289,9 +297,35 @@ Each image has these fields:
 | `size` | The size of the file in bytes. |
 | `sha256` | The SHA-256 of the file, in lower-case hex. |
 
-A manual run of the workflow, or a pull request that changes the release files, does the same steps without the release.
+A manual run of the workflow, or a pull request that changes the release files, does the same steps without the release and without the PyPI upload.
 It keeps the files and the manifest as the artifact `release` for 30 days.
+It keeps the sdist and the wheel as the artifact `python-dist` for 30 days.
 To make the manifest on your computer, build the release presets and run `python3 tools/make_release_manifest.py --out <dir> build/<preset> ...`.
+
+### PyPI setup
+
+The job `pypi` needs this setup one time, before the first release tag.
+A maintainer of the GitHub repository and an account on PyPI must do these steps.
+
+1. On GitHub, open **Settings > Environments** of the repository and make the environment `pypi`.
+2. In the environment `pypi`, add one or more required reviewers.
+   Then a person must approve each upload to PyPI.
+3. In the environment `pypi`, set **Deployment branches and tags** to "Selected branches and tags".
+   Add the tag rule `v*`.
+4. On PyPI, open **Your account > Publishing** and add a pending publisher for GitHub.
+   Use these values:
+
+   | Field | Value |
+   |---|---|
+   | PyPI project name | `openmupp` |
+   | Owner | `OpenMUPP` |
+   | Repository name | `OpenMUPP` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi` |
+
+The first upload makes the project `openmupp` on PyPI, and the pending publisher becomes a normal trusted publisher.
+A pending publisher does not reserve the name. Push the first tag soon after step 4.
+After the first upload, add the other maintainers to the project on PyPI.
 
 ## Branches
 
