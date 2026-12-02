@@ -4,6 +4,7 @@
 import gzip
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -234,3 +235,20 @@ class MainWindowTest(unittest.TestCase):
         self.assertIn("Run the same command again with --board mini", text)
         self.assertIn("To complete the update in a terminal: mupp --serial %s update --file " % SERIAL, text)
         self.assertTrue(text.endswith(".hex --board mini"), text)
+
+    def test_close_waits_for_the_update(self):
+        release = threading.Event()
+
+        def slow_write(*_args):
+            release.wait(10)
+            raise update.UpdateError("stopped by the test", True)
+
+        self.start_world(World("openmuppv1"))
+        with mock.patch.object(update, "_write_dfu", side_effect=slow_write), mock.patch("openmupp.gui.window.QMessageBox.information") as message:
+            self.window.file_button.click()
+            self.wait_for(lambda: self.window.update_bar.maximum() > 0 or "Writing" in self.window.result.text())
+            self.window.close()
+            self.assertTrue(self.window.isVisible())
+            self.assertIn("update is running", message.call_args[0][2])
+            release.set()
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "), 15.0)

@@ -87,6 +87,7 @@ When an update fails, the GUI shows the message of `mupp update`, which tells ho
 When the probe stays in the bootloader after "Update from file", the GUI also shows the command that completes the update in a terminal.
 This command has `--serial` and, from an earlier identity of the probe, `--board`.
 After a failed "Update", the message of `mupp update` gives the command with the downloaded image and `--serial`.
+While an update runs, the GUI does not close: it tells you to close the window after the end of the update.
 A probe that stays in the bootloader cannot tell its personalities, thus only "Update from file" is available for it.
 For a probe in the bootloader, the GUI adds `--board` with the board from an earlier identity of the probe.
 

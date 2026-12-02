@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QMainWindow,
     QFileDialog,
     QProgressBar,
@@ -339,6 +340,12 @@ class MainWindow(QMainWindow):
         self.result.setText(text if ok else "Failed: " + text)
 
     def closeEvent(self, event):
+        # quit() does not stop a running update, so wait() would freeze the window until its end. A forced quit then
+        # stops the write in the middle.
+        if self.busy and self.pending[1][0] == "update":
+            QMessageBox.information(self, "Update", "An update is running. Close the window after it ends, else the probe can stay in the bootloader.")
+            event.ignore()
+            return
         self.poll_thread.quit()
         self.poll_thread.wait()
         super().closeEvent(event)
