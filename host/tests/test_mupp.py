@@ -925,6 +925,15 @@ class PowerCommandTest(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("own supply", err)
 
+    def test_fault_in_the_reply_of_on_and_off(self):
+        # A short circuit trips the switch during the switch-on: the reply of "on" carries the fault report
+        for operation, status in (("on", 0x00), ("on", 0x01), ("off", 0x00)):
+            device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x82, status, 0x00, 0x00, 0x80])
+            result, out, err = self.run_main([operation], [device])
+            self.assertEqual(result, 1)
+            self.assertEqual(out, "")
+            self.assertIn("the target supply is off, a fault switched it off (target voltage 0 mV)", err)
+
     def test_interface_is_released_after_a_command(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x82, 0x00, 0xE4, 0x0C])
         self.run_main(["on"], [device])

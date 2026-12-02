@@ -262,6 +262,7 @@ from .probe import (
     VPP_SETTING_OPS,
     VPP_TIMEOUT_MS,
     STATUS_FIELDS,
+    SUPPLY_FAULT_TEXT,
     ProbeError,
     bridge_request,
     bridge_status_text,
@@ -428,7 +429,7 @@ def status_text(status):
         if key == "supply_fault" or (key == "error" and value is None):
             continue
         if key == "supply" and status["supply_fault"]:
-            value += ", a fault switched it off"
+            value += SUPPLY_FAULT_TEXT
         if key == "personalities" and value is not None:
             value = "+".join(value)
         if key == "vtref_mv" and value is not None:
