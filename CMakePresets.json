@@ -484,6 +484,14 @@
       ]
     },
     {
+      "name": "openmuppv1-dual",
+      "displayName": "OpenMUPP v1, dual image, CMSIS-DAP and WCH-Link (firmware image)",
+      "inherits": [
+        "board-openmuppv1",
+        "personalities-dual"
+      ]
+    },
+    {
       "name": "openmuppv1-debug",
       "displayName": "OpenMUPP v1, CMSIS-DAP, Debug (firmware image)",
       "inherits": [
@@ -634,6 +642,10 @@
     {
       "name": "openmuppv1-cmsis-dap",
       "configurePreset": "openmuppv1-cmsis-dap"
+    },
+    {
+      "name": "openmuppv1-dual",
+      "configurePreset": "openmuppv1-dual"
     },
     {
       "name": "openmuppv1-debug",

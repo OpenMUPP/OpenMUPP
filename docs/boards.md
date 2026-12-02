@@ -202,7 +202,7 @@ It has a CH32V307RCT6 (LQFP64), an 8 MHz crystal and level shifters for targets 
 The schematics, the design notes and the full pin map are in the repository [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1) (`docs/hardware.md`).
 
 The board `openmuppv1` is the board definition `src/board/boards/OpenMuppV1.h`.
-The preset `openmuppv1-cmsis-dap` builds its firmware image.
+The presets `openmuppv1-cmsis-dap` and `openmuppv1-dual` build its firmware images.
 The YD-CH32V307VCT6 board is the test board for the same MCU.
 The definition uses the pin map of the YD board for the JTAG, SWD and debugWIRE pins and the TCK link (PC10, through R10).
 These items are different:
