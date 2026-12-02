@@ -634,6 +634,8 @@ def command_update(usb, args):
         print("Cannot read the image: %s" % error, file=sys.stderr)
         return 1
     tty = sys.stdout.isatty()
+    # True while the percentage line has no newline
+    open_line = [False]
 
     def progress(step, done, total):
         if step != updater.WRITE:
@@ -641,16 +643,21 @@ def command_update(usb, args):
         elif done == 0:
             print("Writing %d bytes ..." % total)
         elif tty:
-            print("\r%3d %%" % (100 * done // total), end="\n" if done == total else "", flush=True)
+            open_line[0] = done != total
+            print("\r%3d %%" % (100 * done // total), end="" if open_line[0] else "\n", flush=True)
 
     try:
         version = updater.update(usb, firmware, args.board, args.serial, progress)
     except updater.UpdateError as error:
+        if open_line[0]:
+            print()
         print("The update failed: %s" % error, file=sys.stderr)
-        if error.in_bootloader:
-            print("The probe stays in the bootloader. Run the same command again; "
-                  "on an STM32F1 board (%s), add --board" % ", ".join(
-                      name for name, target in image.TARGETS.items() if target.arch == "cortex-m3"), file=sys.stderr)
+        if error.retry:
+            # The STM32F1 bootloader cannot tell the board
+            board = " --board %s" % error.board if args.board is None and image.TARGETS[error.board].arch == "cortex-m3" else ""
+            print("The probe stays in the bootloader. Run the same command again%s" % (" with" + board if board else ""), file=sys.stderr)
+        elif error.in_bootloader:
+            print("The probe runs the bootloader.", file=sys.stderr)
         return 1
     print("The probe runs firmware %s" % version)
     return 0

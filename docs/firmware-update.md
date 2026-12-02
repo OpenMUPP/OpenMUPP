@@ -41,7 +41,8 @@ Firmware from before the identity request also needs `--board`.
 On OpenMUPP v1, the DFU bootloader tells the board.
 
 After a failure in step 5 or 6, the probe stays in the bootloader.
-Run the same command again, with `--board` on an STM32F1 board.
+Run the same command again. The command tells the `--board` option to add on an STM32F1 board.
+After a failure before step 5, the probe stays as it was. A probe that runs the bootloader then still runs it.
 On Linux, the command needs access to the probe and to the bootloader: run `mupp setup`.
 
 ## Start the bootloader

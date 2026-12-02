@@ -29,11 +29,18 @@ VERSION = "version"
 
 
 class UpdateError(Exception):
-    """A failed update. in_bootloader: the probe is (or can be) in the bootloader now."""
+    """A failed update.
+
+    in_bootloader: the probe is (or can be) in the bootloader now. retry: the
+    failure came in or after the write, so the same update again can complete
+    it; board is then the board of the probe.
+    """
 
     def __init__(self, message, in_bootloader=False):
         super().__init__(message)
         self.in_bootloader = in_bootloader
+        self.retry = False
+        self.board = None
 
 
 def _usb_id(device):
@@ -180,16 +187,20 @@ def update(usb, firmware, board=None, serial=None, progress=None, timeout_s=ENUM
     def write_progress(done, total):
         report(WRITE, done, total)
 
-    report(WRITE, 0, len(data))
-    # The writer of the board: the DFU bootloader of the CH32V307, the AN3155 bootloader of the STM32F1
-    if image.TARGETS[board].arch == "riscv":
-        _write_dfu(usb, serial, data, write_progress, timeout_s, sleep)
-    else:
-        _write_an3155(serial, data, write_progress, timeout_s, sleep, comports, open_port)
+    try:
+        report(WRITE, 0, len(data))
+        # The writer of the board: the DFU bootloader of the CH32V307, the AN3155 bootloader of the STM32F1
+        if image.TARGETS[board].arch == "riscv":
+            _write_dfu(usb, serial, data, write_progress, timeout_s, sleep)
+        else:
+            _write_an3155(serial, data, write_progress, timeout_s, sleep, comports, open_port)
 
-    report(RESTART)
-    active, device = _wait(lambda: _one([(n, d) for n, d in find_devices(usb, serial) if n != BOOTLOADER]),
-                           "the firmware (the image is written, but it did not start)", timeout_s, sleep)
+        report(RESTART)
+        active, device = _wait(lambda: _one([(n, d) for n, d in find_devices(usb, serial) if n != BOOTLOADER]),
+                               "the firmware (the image is written, but it did not start)", timeout_s, sleep)
+    except UpdateError as error:
+        error.retry, error.board = error.in_bootloader, board
+        raise
     report(VERSION)
     try:
         identity = request_identity(usb, device)

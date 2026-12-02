@@ -9,6 +9,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from openmupp import cli, image, update
 from openmupp.update import dfu
@@ -156,6 +157,20 @@ class UpdateTest(unittest.TestCase):
         self.assert_fails(world, v1_image(), "the image is not for this probe", False)
         self.assertNotIn((0x40, 0x0E, 0xB0), world.firmware.ctrl_transfers)
 
+    def test_image_of_another_stm32f1_board(self):
+        world = World("stlinkv21")
+        self.assert_fails(world, mini_image(), "the image is not for stlinkv21", False)
+        self.assertNotIn((0x40, 0x0E, 0xB0), world.firmware.ctrl_transfers)
+
+    def test_retry_only_after_the_start_of_the_write(self):
+        with self.assertRaises(update.UpdateError) as raised:
+            self.update(World("mini", corrupt_reads=True), mini_image())
+        self.assertEqual((raised.exception.retry, raised.exception.board), (True, "mini"))
+        # In the bootloader, but the same command gives the same error
+        with self.assertRaises(update.UpdateError) as raised:
+            self.update(World("mini", state="bootloader"), v1_image(), board="mini")
+        self.assertEqual((raised.exception.in_bootloader, raised.exception.retry), (True, False))
+
     def test_standalone_firmware(self):
         world = World("mini", identity=identity_reply("mini", "v0.14.0", "standalone"))
         self.assert_fails(world, mini_image(), "runs the standalone image", False)
@@ -222,6 +237,24 @@ class CommandUpdateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("The update failed: the DFU write failed", err)
         self.assertIn("The probe stays in the bootloader. Run the same command again", err)
+
+    def test_bootloader_error_before_the_write(self):
+        world = World("openmuppv1", state="bootloader")
+        code, _out, err = self.run_cli(world, ["update", "--file", self.write_image(v1_image().data), "--board", "mini"])
+        self.assertEqual(code, 1)
+        self.assertIn("not the bootloader of mini", err)
+        self.assertIn("The probe runs the bootloader.", err)
+        self.assertNotIn("Run the same command again", err)
+
+    def test_retry_hint_names_the_stm32f1_board(self):
+        error = update.UpdateError("the write failed", True)
+        error.retry, error.board = True, "mini"
+        path = self.write_image(mini_image().data)
+        with mock.patch.object(update, "update", side_effect=error):
+            _code, _out, err = self.run_cli(World("mini"), ["update", "--file", path])
+            self.assertIn("Run the same command again with --board mini", err)
+            _code, _out, err = self.run_cli(World("mini"), ["update", "--file", path, "--board", "mini"])
+            self.assertIn("Run the same command again\n", err)
 
     def test_bad_file(self):
         code, _out, err = self.run_cli(World("openmuppv1"), ["update", "--file", "missing.bin"])
