@@ -14,12 +14,17 @@ dynamic = ["version"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+# The GUI mupp-gui
+gui = ["PySide6>=6.5"]
 
 [project.urls]
 Homepage = "https://github.com/OpenMUPP/OpenMUPP"
 
 [project.scripts]
 mupp = "openmupp.cli:main"
+
+[project.gui-scripts]
+mupp-gui = "openmupp.gui:main"
 
 [tool.setuptools.package-data]
 # The udev rules for "mupp setup"

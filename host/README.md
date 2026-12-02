@@ -36,6 +36,22 @@ mupp --help
 The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each command.
 `python -m openmupp` is the same as `mupp`.
 
+## GUI
+
+The extra `gui` gives the GUI `mupp-gui`. It needs PySide6:
+
+```sh
+pipx install "openmupp[gui]"
+mupp-gui
+```
+
+The window lists each probe with its serial number, board, personality and firmware version.
+The list updates each second, so it shows a probe that you plug in or remove.
+libusb has no hot-plug events on Windows, thus the GUI polls.
+A worker thread does all USB access, so the window does not wait for USB.
+The poll reads only the identity request on EP0. It does not claim the interface, so a debugger can use the probe at the same time.
+A probe with firmware from before the identity request shows `-` for the board and the version.
+
 ## Modules
 
 | Module | Purpose |
@@ -46,6 +62,7 @@ The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each com
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address, the size limit and the board name of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 | `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
+| `openmupp.gui` | The GUI `mupp-gui`. `openmupp.gui.poll` makes the probe list without Qt. `openmupp.gui.window` has the window and the worker thread. The GUI has no protocol logic: it calls the other modules. |
 | `openmupp.releases` | Read the latest GitHub Release, or the release of one tag, and its `manifest.json`. Select the image for the board, the image type and the personalities of the probe. Download it to the cache directory and check its size and SHA-256. |
 
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
@@ -56,6 +73,8 @@ The module refuses an `app-32k` image by its reset vector, also as a `.bin` file
 ## Tests
 
 The tests need no hardware, no network and no `pyusb`. They give a fake `usb` module to `openmupp.cli.main()`.
+The window tests of the GUI need PySide6 (`pip install -e "./host[test,gui]"`). Without PySide6, pytest skips them.
+They use the Qt platform `offscreen`, so they need no display.
 
 ```sh
 pip install -e "./host[test]"
