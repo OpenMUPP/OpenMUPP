@@ -28,3 +28,9 @@ The unit tests in `tools/tests/` run with this command:
 ```sh
 python3 -m unittest discover -s tools -p "test_*.py"
 ```
+
+The unit tests of the `mupp` command are in `host/tests/`. They run with this command:
+
+```sh
+PYTHONPATH=host/src python3 -m unittest discover -s host/tests
+```
