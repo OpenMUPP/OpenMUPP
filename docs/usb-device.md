@@ -265,6 +265,7 @@ python3 tools/mupp_probe.py switch bootloader
 python3 tools/mupp_probe.py reset
 ```
 
+`show` also shows the board, the image type, the personalities and the firmware version of each dongle (see [Identity request on EP0](#identity-request-on-ep0)).
 `switch bootloader` starts `openmupp-bootloader` (see [Bootloader code](firmware-update.md#bootloader-code)).
 `reset` resets the dongle and keeps its personality (see [Switch request on EP0](#switch-request-on-ep0)).
 After the request, the tool waits for a maximum of 10 s until the dongle with the same serial number enumerates again at a new USB address.
@@ -532,6 +533,8 @@ With libusb, the call is:
 uint8_t reply[64];
 int length = libusb_control_transfer(handle, 0xC0, 0x10, 0, 0, reply, sizeof(reply), 1000);
 ```
+
+`python3 tools/mupp_probe.py show` sends the request to each dongle that is not in a bootloader, and shows the board, the image type, the personalities and the version.
 
 ## Versaloon commands
 

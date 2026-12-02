@@ -131,6 +131,13 @@ measurement failed. Firmware v0.13.0 sends no supply state. A board or an image 
 that tells this. The read takes the fault report of the supply: the next
 read does not show the fault again.
 
+"show" lists the dongles. For each dongle that is not in a bootloader, it
+also sends the identity request on EP0 (bmRequestType 0xC0, bRequest 0x10,
+wValue 0, wIndex 0, wLength 64) and shows the reply: the board, the image
+type, the personalities of the image and the firmware version. Firmware from
+before the request stalls it. See docs/usb-device.md, "Identity request on
+EP0".
+
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
 
@@ -229,6 +236,11 @@ NO_SERIAL_IDS = {(0x0483, 0xDF11)}
 
 SWITCH_REQUEST_TYPE = 0x40  # vendor, host to device, recipient device
 SWITCH_REQUEST = 0x0E
+IDENTITY_REQUEST_TYPE = 0xC0  # vendor, device to host, recipient device
+IDENTITY_REQUEST = 0x10
+IDENTITY_LENGTH = 64
+# The image types of the identity reply (usb::ImageType)
+IMAGE_TYPES = {0: "standalone", 1: "app-8k", 2: "app-10k", 3: "app-32k"}
 # The wValue of the switch request that resets the dongle (boot::resetCode)
 RESET_CODE = 0xB1
 OUT_ENDPOINT = 0x03
@@ -504,6 +516,53 @@ def check_vpp_reply(reply):
         raise ProbeError("VPP_SENSE2 shows a short or an overload on J4 pin 19: VPP is off." + senses)
     if reply[1] != 0:
         raise ProbeError("unexpected response %s" % reply.hex())
+
+
+def parse_identity(reply):
+    """The fields of an identity reply as a dict. Raises ProbeError for a bad reply.
+
+    The fields after the version string come from a later format version:
+    the function ignores them.
+    """
+    reply = bytes(reply)
+    if len(reply) < 5 or reply[0] < 1:
+        raise ProbeError("unexpected identity reply %s" % reply.hex())
+    texts = []
+    offset = 4
+    for _ in range(2):
+        if offset >= len(reply) or offset + 1 + reply[offset] > len(reply):
+            raise ProbeError("unexpected identity reply %s" % reply.hex())
+        texts.append(reply[offset + 1:offset + 1 + reply[offset]].decode("ascii", "replace"))
+        offset += 1 + reply[offset]
+    names = {code: name for name, (code, _ids) in PERSONALITIES.items() if name != BOOTLOADER}
+    return {
+        "format": reply[0],
+        "image": IMAGE_TYPES.get(reply[1], "image type %d" % reply[1]),
+        "active": names.get(reply[2], "code %d" % reply[2]),
+        "personalities": [names.get(code, "code %d" % code) for code in range(8) if reply[3] & (1 << code)],
+        "board": texts[0],
+        "version": texts[1],
+    }
+
+
+def identity_text(identity):
+    """One line with the fields of parse_identity()."""
+    return "board %s, image %s, personalities %s, version %s" % (
+        identity["board"], identity["image"], "+".join(identity["personalities"]), identity["version"])
+
+
+def read_identity(usb, device):
+    """The text of the identity request on EP0 for the show command."""
+    try:
+        reply = device.ctrl_transfer(IDENTITY_REQUEST_TYPE, IDENTITY_REQUEST, 0, 0, IDENTITY_LENGTH, TIMEOUT_MS)
+    except usb.core.USBError as error:
+        if is_stall(error):
+            return "no identity (firmware from before the identity request)"
+        return "no identity (%s)" % error
+    try:
+        return identity_text(parse_identity(reply))
+    except ProbeError as error:
+        return "no identity (%s)" % error
 
 
 def check_info_reply(reply):
@@ -804,6 +863,8 @@ def command_show(usb, args):
     for name, device in devices:
         serial = get_string(usb, device, device.iSerialNumber)
         print("%s  %04x:%04x  serial %s" % (name, device.idVendor, device.idProduct, serial))
+        if name != BOOTLOADER:
+            print("    " + read_identity(usb, device))
     return 0
 
 
@@ -974,7 +1035,7 @@ def main(argv=None, usb=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_selection_options(parser, None)
     commands = parser.add_subparsers(dest="command", required=True)
-    show = commands.add_parser("show", help="list the dongles and their personality")
+    show = commands.add_parser("show", help="list the dongles with their personality, board, image type and firmware version")
     switch = commands.add_parser("switch", help="switch to a personality")
     switch.add_argument("personality", choices=sorted(PERSONALITIES))
     bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
