@@ -87,7 +87,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install "./host[test]" build
+      # The extra gui gives PySide6 for the window tests of mupp-gui
+      - run: python -m pip install "./host[test,gui]" build
       - run: python -m pytest host -v
       - run: python -m build --outdir dist host
       - run: mupp --help
