@@ -1247,7 +1247,7 @@ class CommandStatusTest(unittest.TestCase):
         self.assertEqual(states, [{
             "personality": "cmsis-dap", "usb_id": "1209:0001", "serial": "SN1", "board": "openmuppv1", "image": "app-8k",
             "personalities": ["versaloon", "cmsis-dap", "wch-link"], "version": "v0.16.0", "adapter": "slot 4, Arm adapter",
-            "supply": "on at 3.3 V", "vtref_mv": 3300, "bridge": "auto", "uart": "single", "error": None,
+            "supply": "3.3V", "supply_fault": False, "vtref_mv": 3300, "bridge": "auto", "uart": "single", "error": None,
         }])
 
     def test_cmsis_dap_text(self):
@@ -1256,6 +1256,7 @@ class CommandStatusTest(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn("Personality:   cmsis-dap\n", out)
         self.assertIn("Personalities: versaloon+cmsis-dap+wch-link\n", out)
+        self.assertIn("Supply:        3.3V\n", out)
         self.assertIn("VTREF:         3300 mV\n", out)
         self.assertNotIn("Error", out)
         self.assertEqual(device.interface_calls, ["claim", "release", "dispose"])
@@ -1264,14 +1265,23 @@ class CommandStatusTest(unittest.TestCase):
         result, states = self.json_status([self.cmsis_dap(OLD_DAP_REPLIES, ctrl_error=stall())])
         self.assertEqual(result, 0)
         self.assertEqual(states[0]["version"], "v0.12.0")
-        for key in ("board", "image", "personalities", "adapter", "supply", "vtref_mv", "bridge", "uart", "error"):
+        for key in ("board", "image", "personalities", "adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart", "error"):
             self.assertIsNone(states[0][key], key)
 
     def test_firmware_without_the_supply_state(self):
         replies = dict(DAP_REPLIES)
         replies[bytes([0x82, 0x02])] = bytes([0x82, 0, 0xE4, 0x0C])
         _, states = self.json_status([self.cmsis_dap(replies, ctrl_reply=DAP_IDENTITY_REPLY)])
-        self.assertEqual((states[0]["supply"], states[0]["vtref_mv"]), (None, 3300))
+        self.assertEqual((states[0]["supply"], states[0]["supply_fault"], states[0]["vtref_mv"]), (None, None, 3300))
+
+    def test_supply_fault(self):
+        replies = dict(DAP_REPLIES)
+        replies[bytes([0x82, 0x02])] = bytes([0x82, 0, 0, 0, 0x80])
+        device = self.cmsis_dap(replies, ctrl_reply=DAP_IDENTITY_REPLY)
+        _, states = self.json_status([device])
+        self.assertEqual((states[0]["supply"], states[0]["supply_fault"]), ("off", True))
+        out = self.status([self.cmsis_dap(replies, ctrl_reply=DAP_IDENTITY_REPLY)])[1]
+        self.assertIn("Supply:        off, a fault switched it off\n", out)
 
     def test_versaloon(self):
         device = FakeDevice(0x0483, 0xA038, ctrl_reply=IDENTITY_REPLY)

@@ -47,6 +47,8 @@ POWER_NOT_SUPPORTED = 0xFF
 # The supply in bits 0-1 of the state byte, and the fault bit
 SUPPLY_STATES = {0: "off", 1: "on at 3.3 V", 2: "on at 5 V"}
 POWER_STATE_FAULT = 0x80
+# The short names of the supply states for "status"
+SUPPLY_NAMES = {0: "off", 1: "3.3V", 2: "5V"}
 # TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal
 TARGET_SUPPLY_MV = 1000
 # The operations of ID_DAP_Vendor6, and the names of its modes
@@ -430,7 +432,7 @@ def send_command(usb, device, active, target):
 
 
 # The fields of read_status(), in the order of the status view
-STATUS_FIELDS = ("personality", "usb_id", "serial", "board", "image", "personalities", "version", "adapter", "supply", "vtref_mv", "bridge", "uart", "error")
+STATUS_FIELDS = ("personality", "usb_id", "serial", "board", "image", "personalities", "version", "adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart", "error")
 
 
 def dap_transfer(device, request):
@@ -452,7 +454,11 @@ def read_dap_status(device, status):
     reply = dap_transfer(device, bytes([DAP_VENDOR2, POWER_OPS["status"]]))
     check_power_status_reply(reply)
     if reply[0] != DAP_INVALID:
-        status["supply"] = supply_text(reply)
+        # v0.13.0 sends no state byte
+        if len(reply) >= 5:
+            state = reply[4] & 0x03
+            status["supply"] = SUPPLY_NAMES.get(state, "state %d" % state)
+            status["supply_fault"] = bool(reply[4] & POWER_STATE_FAULT)
         status["vtref_mv"] = power_millivolts(reply)
     reply = dap_transfer(device, bridge_request("status"))
     check_bridge_status_reply(reply)

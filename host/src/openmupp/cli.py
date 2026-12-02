@@ -147,7 +147,9 @@ personality has the adapter, the supply, VTREF, the bridge and the UART: the
 command reads them as "adapter", "bridge status" and "uart status" do. For
 firmware without the identity request, the version comes from DAP_Info. A
 dongle in the bootloader shows only the USB fields. --json writes the same
-fields as a JSON list, with null for "-" and VTREF in mV (vtref_mv).
+fields as a JSON list, with null for "-" and VTREF in mV (vtref_mv). The
+supply is "off", "3.3V" or "5V", and supply_fault is true when a fault
+switched it off.
 
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on interface 0:
@@ -383,15 +385,16 @@ def status_text(status):
     lines = []
     for key in STATUS_FIELDS:
         value = status[key]
-        if key == "error" and value is None:
+        if key == "supply_fault" or (key == "error" and value is None):
             continue
+        if key == "supply" and status["supply_fault"]:
+            value += ", a fault switched it off"
         if key == "personalities" and value is not None:
             value = "+".join(value)
         if key == "vtref_mv" and value is not None:
             value = "%d mV" % value
         lines.append("%-14s %s" % (STATUS_LABELS[key] + ":", "-" if value is None else value))
     return lines
-
 
 
 def command_status(usb, args):
