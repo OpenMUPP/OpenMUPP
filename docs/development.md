@@ -344,6 +344,8 @@ It has these jobs:
 
 `smoke-test.sh` runs `mupp --help` and `mupp setup --check`, and starts `mupp-gui` on the Qt platform `offscreen`.
 It fails when a file is missing, or when `mupp setup --check` reports missing udev rules or no libusb.
+For the `.deb` and the `.rpm`, it also runs `ldd` on the Qt platform plugins `xcb` and `wayland`. It fails when a library is missing.
+Thus the dependencies of the packages must give all libraries of these plugins, also after an update of PySide6.
 The tests with a probe are hardware tests.
 
 To build the `.deb` and the `.rpm` on your computer, run these commands in the root of the repository:

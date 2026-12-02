@@ -12,6 +12,21 @@ if command -v desktop-file-validate >/dev/null; then
     desktop-file-validate /usr/share/applications/openmupp.desktop || exit 1
 fi
 
+# The .deb and the .rpm: the dependencies of the package give all libraries of the Qt platform plugins. The test below
+# uses the platform "offscreen", so it does not load xcb and wayland. The PyInstaller bootloader sets LD_LIBRARY_PATH to
+# _internal, so ldd uses it too.
+internal=/opt/openmupp/_internal
+if [ -d "$internal" ]; then
+    command -v ldd >/dev/null || { echo "ldd is missing"; exit 1; }
+    plugins=("$internal"/PySide6/Qt/plugins/platforms/libqxcb.so "$internal"/PySide6/Qt/plugins/platforms/libqwayland-*.so)
+    missing=$(LD_LIBRARY_PATH="$internal:$internal/PySide6/Qt/lib" ldd "${plugins[@]}" | grep -E "^/|not found")
+    echo "$missing"
+    if grep -q "not found" <<<"$missing"; then
+        echo "a Qt platform plugin needs a library that is not a dependency of the package"
+        exit 1
+    fi
+fi
+
 # The udev rules of the package and libusb satisfy "mupp setup --check". A container has no probe and maybe no USB, so
 # only these problems are errors.
 output=$(mupp setup --check 2>&1)

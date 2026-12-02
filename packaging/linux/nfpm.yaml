@@ -46,6 +46,7 @@ scripts:
   postremove: packaging/linux/udev-reload.sh
 
 # Qt and libusb come from the system. The PyInstaller build has the Python libraries and PySide6.
+# smoke-test.sh checks with ldd that the dependencies give all libraries of the Qt platform plugins xcb and wayland.
 overrides:
   deb:
     depends:
@@ -55,6 +56,11 @@ overrides:
       - libgl1
       - libxkbcommon-x11-0
       - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-keysyms1
+      - libxcb-shape0
+      - libwayland-cursor0
+      - libwayland-egl1
       - libfontconfig1
       - libdbus-1-3
   rpm:
@@ -66,5 +72,10 @@ overrides:
       - libGL.so.1()(64bit)
       - libxkbcommon-x11.so.0()(64bit)
       - libxcb-cursor.so.0()(64bit)
+      - libxcb-icccm.so.4()(64bit)
+      - libxcb-keysyms.so.1()(64bit)
+      - libxcb-shape.so.0()(64bit)
+      - libwayland-cursor.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
       - libfontconfig.so.1()(64bit)
       - libdbus-1.so.3()(64bit)
