@@ -62,7 +62,7 @@ The probe has the USB ID `1209:0001` and the product name `OpenMUPP CMSIS-DAP`.
 The host tools find the CMSIS-DAP v2 interface by the text `CMSIS-DAP` in its interface string.
 
 On Linux, a udev rule gives a normal user access to the probe.
-Copy `etc/70-openmupp-cmsis-dap.rules` to `/etc/udev/rules.d/`.
+Run `mupp setup`, or copy `host/src/openmupp/data/70-openmupp-cmsis-dap.rules` to `/etc/udev/rules.d/`.
 The file number must stay below 73, because systemd applies the `uaccess` tag in `73-seat-late.rules`.
 The rule checks the product string, because other devices use the test ID too.
 The file has this line:
@@ -71,7 +71,7 @@ The file has this line:
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTRS{product}=="OpenMUPP CMSIS-DAP", MODE="0660", TAG+="uaccess"
 ```
 
-Then reload the rules with `udevadm control --reload` and plug in the probe again.
+After a copy, reload the rules with `udevadm control --reload`. Then plug in the probe again.
 
 On Windows 10 or later, the probe needs no driver installation and no Zadig.
 The device has MS OS 2.0 descriptors (see [MS OS 2.0 descriptors](usb-device.md#ms-os-20-descriptors)).

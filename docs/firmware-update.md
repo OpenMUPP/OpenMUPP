@@ -64,8 +64,9 @@ It finds the DFU bootloader of OpenMUPP v1 by the ID `1209:0001`, the product st
 
 The tool must open the bootloader to read its strings.
 On Linux, a udev rule gives a normal user this access.
-Copy `etc/70-openmupp-bootloader.rules` to `/etc/udev/rules.d/`.
-Then reload the rules with `udevadm control --reload`, and start the bootloader again.
+Run `mupp setup`: it installs the udev rules and reloads them.
+Alternatively, copy `host/src/openmupp/data/70-openmupp-bootloader.rules` to `/etc/udev/rules.d/` and reload the rules with `udevadm control --reload`.
+Then start the bootloader again.
 Without access, the tool does not find the bootloader.
 It then stops after 10 s with an error and a hint, also when the bootloader runs.
 
@@ -133,7 +134,7 @@ dfu-util -d 1209:0001 -D openmupp-app-8k.bin
   The write area ends at the end of the 256 KB zero-wait flash, so the `app-8k` image can be up to 248 KB (253952 bytes).
   The settings page of the firmware is behind this area, so a download keeps the settings.
 - On Linux, `dfu-util` and `mupp_probe.py` need access to the device.
-  `etc/70-openmupp-bootloader.rules` has a udev rule for `1209:0001` with the product string `OpenMUPP Bootloader`.
+  `host/src/openmupp/data/70-openmupp-bootloader.rules` has a udev rule for `1209:0001` with the product string `OpenMUPP Bootloader`.
 
 The `app-8k` image of OpenMUPP v1 links at `0x00002000`, the flash alias of `0x08002000`, because the bootloader jumps to the alias.
 The build also makes `openmupp-with-bootloader.bin`: the bootloader and the `app-8k` image in one file from `0x08000000`, for a new board and a debug probe.

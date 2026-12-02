@@ -21,6 +21,10 @@ Homepage = "https://github.com/OpenMUPP/OpenMUPP"
 [project.scripts]
 mupp = "openmupp.cli:main"
 
+[tool.setuptools.package-data]
+# The udev rules for "mupp setup"
+openmupp = ["data/*.rules"]
+
 [tool.setuptools_scm]
 # The version comes from the tag vMAJOR.MINOR.BUILD of the repository, as the firmware version
 root = ".."

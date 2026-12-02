@@ -10,7 +10,10 @@ pipx install ./host
 ```
 
 Run this command in the root of the repository.
-On Linux, install the udev rules in `etc/` (`70-openmupp-*.rules`) to get access to the probe without `sudo`.
+On Linux, run `mupp setup` to get access to the probe without `sudo`.
+It installs the udev rules of the package (`src/openmupp/data/70-openmupp-*.rules`) in `/etc/udev/rules.d/`.
+Then plug in the probe again.
+`mupp setup --check` reports the problems of the host on each system.
 
 ## Use
 
