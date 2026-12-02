@@ -177,6 +177,21 @@ constexpr bool hasBootloaderEntry = true;
 #else
 constexpr bool hasBootloaderEntry = false;
 #endif
+// The reply of the identity request on EP0
+// (usb/IdentityRequest.h). CMake defines MUPP_IMAGE_TYPE for this file of
+// each image, for the same reason as MUPP_HAS_BOOTLOADER_ENTRY.
+#if !defined(MUPP_IMAGE_TYPE)
+#error "MUPP_IMAGE_TYPE is not defined: mupp_add_app_image() in CMakeLists.txt defines it"
+#endif
+constexpr usb::Identity identityFields{
+   .board = board::current.name,
+   .image = usb::ImageType::MUPP_IMAGE_TYPE,
+   .personalities =
+   usb::personalityMask(art::span<const personality::Personality>(personality::all.data(), personality::all.size())),
+   .version = versionString,
+};
+// Not const: UsbStack sets the active personality in it
+constinit auto identity = usb::encodeIdentity<usb::identitySize(identityFields)>(identityFields);
 boot::BootloaderEntry bootloaderEntry;
 boot::BootloaderEntry *const bootloader = hasBootloaderEntry ? &bootloaderEntry : nullptr;
 
@@ -550,6 +565,7 @@ usb::UsbStack usbStack{ activePersonality, usb::UsbStack::Functions{
                                            .personalitySwitch = nullptr,
 #endif
                                            .bootloader = bootloader,
+                                           .identity = art::span<uint8_t>(identity.data(), identity.size()),
                                            } };
 
 #if defined(MUPP_WITH_VERSALOON) || defined(MUPP_WITH_CMSIS_DAP)

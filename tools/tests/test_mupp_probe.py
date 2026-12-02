@@ -107,7 +107,7 @@ def stall():
 class FakeDevice:
     """A dongle. ctrl_error and reply select how it answers."""
 
-    def __init__(self, vid, pid, product="", serial="SN1", ctrl_error=None, reply=None, manufacturer="OpenMUPP", claim_error=None):
+    def __init__(self, vid, pid, product="", serial="SN1", ctrl_error=None, reply=None, manufacturer="OpenMUPP", claim_error=None, ctrl_reply=b""):
         self.idVendor = vid
         self.idProduct = pid
         self.iManufacturer = 1
@@ -117,6 +117,7 @@ class FakeDevice:
         self.address = 7
         self.strings = {1: manufacturer, 2: product, 3: serial}
         self.ctrl_error = ctrl_error
+        self.ctrl_reply = ctrl_reply
         self.reply = reply
         self.claim_error = claim_error
         self.interface_calls = []
@@ -128,6 +129,7 @@ class FakeDevice:
         self.ctrl_transfers.append(args)
         if self.ctrl_error is not None:
             raise self.ctrl_error
+        return self.ctrl_reply
 
     def is_kernel_driver_active(self, _interface):
         return False
@@ -285,6 +287,52 @@ class CommandShowTest(unittest.TestCase):
         result, out, _ = self.show([FakeDevice(0x1234, 0x5678)], (0x1234, 0x5678))
         self.assertEqual(result, 0)
         self.assertIn("unknown  1234:5678", out)
+
+
+    def test_identity(self):
+        device = FakeDevice(0x0483, 0xA038, ctrl_reply=IDENTITY_REPLY)
+        result, out, _ = self.show([device])
+        self.assertEqual(result, 0)
+        self.assertEqual(device.ctrl_transfers, [(0xC0, 0x10, 0, 0, 64, mp.TIMEOUT_MS)])
+        self.assertIn("board stlinkv21, image app-8k, personalities versaloon+cmsis-dap, version v0.13.0", out)
+
+    def test_identity_stall_of_old_firmware(self):
+        result, out, _ = self.show([FakeDevice(0x0483, 0xA038, ctrl_error=stall())])
+        self.assertEqual(result, 0)
+        self.assertIn("no identity (firmware from before the identity request)", out)
+
+    def test_no_identity_request_to_the_bootloader(self):
+        device = FakeDevice(0x0483, 0xDF11)
+        result, _, _ = self.show([device])
+        self.assertEqual(result, 0)
+        self.assertEqual(device.ctrl_transfers, [])
+
+
+# Format 1: app-8k, active CMSIS-DAP, Versaloon and CMSIS-DAP in the image
+IDENTITY_REPLY = bytes([1, 1, 1, 0x03, 9]) + b"stlinkv21" + bytes([7]) + b"v0.13.0"
+
+
+class ParseIdentityTest(unittest.TestCase):
+    def test_fields(self):
+        self.assertEqual(
+            mp.parse_identity(IDENTITY_REPLY),
+            {"format": 1, "image": "app-8k", "active": "cmsis-dap", "personalities": ["versaloon", "cmsis-dap"], "board": "stlinkv21", "version": "v0.13.0"},
+        )
+
+    def test_later_format_with_more_fields(self):
+        identity = mp.parse_identity(bytes([2]) + IDENTITY_REPLY[1:] + b"\x05\x06")
+        self.assertEqual((identity["format"], identity["board"], identity["version"]), (2, "stlinkv21", "v0.13.0"))
+
+    def test_unknown_codes(self):
+        identity = mp.parse_identity(bytes([1, 9, 5, 0x24, 1]) + b"x" + bytes([0]))
+        self.assertEqual(identity["image"], "image type 9")
+        self.assertEqual(identity["active"], "code 5")
+        self.assertEqual(identity["personalities"], ["wch-link", "code 5"])
+
+    def test_bad_replies(self):
+        for reply in (b"", bytes([0, 1, 1, 3, 0, 0]), IDENTITY_REPLY[:-1], IDENTITY_REPLY[:13]):
+            with self.assertRaises(mp.ProbeError):
+                mp.parse_identity(reply)
 
 
 class MainTest(unittest.TestCase):

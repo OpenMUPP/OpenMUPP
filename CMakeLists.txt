@@ -453,6 +453,12 @@ if (CMAKE_CROSSCOMPILING)
         if (image STREQUAL "app-8k" OR (image STREQUAL "standalone" AND STM32_FAMILY STREQUAL "STM32H5"))
             target_compile_definitions(${_target} PRIVATE MUPP_HAS_BOOTLOADER_ENTRY)
         endif ()
+        # The image type of the identity request on EP0 (usb::ImageType in
+        # src/usb/IdentityRequest.h), for src/main.cpp only
+        set(_image_type_standalone Standalone)
+        set(_image_type_app-8k App8k)
+        set(_image_type_app-32k App32k)
+        target_compile_definitions(${_target} PRIVATE MUPP_IMAGE_TYPE=${_image_type_${image}})
         # Relink when a linker script or the size check changes
         set_target_properties(${_target} PROPERTIES LINK_DEPENDS
                 "${MUPP_LDSCRIPT_DIR}/${_ldscript};${MUPP_LIBS_LD};${MUPP_LDSCRIPT_DIR}/sections.ld;${PROJECT_SOURCE_DIR}/cmake/ImageSize.cmake")
