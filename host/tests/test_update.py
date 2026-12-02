@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests of openmupp.update.update() with a fake probe, fake bootloaders and real images."""
+"""Tests of openmupp.update.update() and "mupp update" with a fake probe, fake bootloaders and real images."""
 
+import contextlib
 import gzip
+import io
+import tempfile
 import types
 import unittest
+from pathlib import Path
 
-from openmupp import image, update
+from openmupp import cli, image, update
 from openmupp.update import dfu
 from test_an3155 import FakeBootloaderPort, port_info
 from test_dfu import FakeDfuBootloader
@@ -189,6 +193,44 @@ class UpdateTest(unittest.TestCase):
         self.assert_fails(world, mini_image(), "no probe found", False)
 
 
+class CommandUpdateTest(unittest.TestCase):
+    def run_cli(self, world, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(argv, usb=world.usb())
+        return code, out.getvalue(), err.getvalue()
+
+    def write_image(self, data):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = Path(temp.name, "openmupp-app-8k.bin")
+        path.write_bytes(data)
+        return str(path)
+
+    def test_update(self):
+        world = World("openmuppv1")
+        code, out, err = self.run_cli(world, ["update", "--file", self.write_image(v1_image().data)])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Starting the bootloader ...", out)
+        self.assertIn("Writing %d bytes ..." % len(v1_image().data), out)
+        self.assertIn("The probe runs firmware %s" % V1_VERSION, out)
+
+    def test_failure_tells_to_run_again(self):
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        code, _out, err = self.run_cli(world, ["update", "--file", self.write_image(v1_image().data)])
+        self.assertEqual(code, 1)
+        self.assertIn("The update failed: the DFU write failed", err)
+        self.assertIn("The probe stays in the bootloader. Run the same command again", err)
+
+    def test_bad_file(self):
+        code, _out, err = self.run_cli(World("openmuppv1"), ["update", "--file", "missing.bin"])
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot read the image", err)
+
+    def test_id_is_refused(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["--id", "1209:0001", "update", "--file", "x.bin"], usb=World("openmuppv1").usb())
 
 
 if __name__ == "__main__":
