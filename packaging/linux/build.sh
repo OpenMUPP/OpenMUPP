@@ -9,8 +9,9 @@ set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-# PyInstaller finds the libraries of Qt and libusb with ldd and objdump. They must be on the build system.
-apt-get install -y --no-install-recommends ca-certificates git binutils python3 python3-venv \
+# PyInstaller finds the libraries of Qt and libusb with ldd and objdump. They must be on the build system. PyInstaller
+# also needs the shared library of Python (libpython3.10).
+apt-get install -y --no-install-recommends ca-certificates git binutils python3 python3-venv libpython3.10 \
     libusb-1.0-0 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3
 
 # setuptools-scm runs git in a checkout that belongs to another user
