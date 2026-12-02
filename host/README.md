@@ -38,6 +38,7 @@ The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each com
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address, the size limit and the board name of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 | `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
+| `openmupp.releases` | Read the latest GitHub Release, or the release of one tag, and its `manifest.json`. Select the image for the board, the image type and the personalities of the probe. Download it to the cache directory and check its size and SHA-256. |
 
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
 The size limit is 248 KB on OpenMUPP v1 and 56 KB on the STM32F1 boards, as in the bootloader.
@@ -46,7 +47,7 @@ The module refuses an `app-32k` image by its reset vector, also as a `.bin` file
 
 ## Tests
 
-The tests need no hardware and no `pyusb`. They give a fake `usb` module to `openmupp.cli.main()`.
+The tests need no hardware, no network and no `pyusb`. They give a fake `usb` module to `openmupp.cli.main()`.
 
 ```sh
 pip install -e "./host[test]"
