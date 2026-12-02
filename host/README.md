@@ -83,7 +83,10 @@ The firmware panel updates the selected probe:
 The buttons run the `mupp update` command in the worker thread, so the GUI uses the same checks and writers.
 A progress bar shows each step and the bytes of the write.
 During an update, the GUI disables the list and all buttons, and it does not poll.
-When an update fails, the GUI shows the message of `mupp update`, which tells how to recover, and the same command for a terminal.
+When an update fails, the GUI shows the message of `mupp update`, which tells how to recover.
+When the probe stays in the bootloader after "Update from file", the GUI also shows the command that completes the update in a terminal.
+This command has `--serial` and, from an earlier identity of the probe, `--board`.
+After a failed "Update", the message of `mupp update` gives the command with the downloaded image and `--serial`.
 A probe that stays in the bootloader cannot tell its personalities, thus only "Update from file" is available for it.
 For a probe in the bootloader, the GUI adds `--board` with the board from an earlier identity of the probe.
 

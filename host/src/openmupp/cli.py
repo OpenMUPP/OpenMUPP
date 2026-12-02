@@ -701,7 +701,9 @@ def command_update(usb, args, report=None):
         print("The update failed: %s" % error, file=sys.stderr)
         if error.retry and args.file is None:
             # The bootloader cannot tell the personalities: write the downloaded image
-            print("The probe stays in the bootloader. Run 'mupp update --file %s --board %s'" % (path, error.board), file=sys.stderr)
+            # With --serial, the hint keeps it: other probes can be connected (mupp-gui always gives it)
+            serial = " --serial %s" % args.serial if args.serial else ""
+            print("The probe stays in the bootloader. Run 'mupp update --file %s --board %s%s'" % (path, error.board, serial), file=sys.stderr)
         elif error.retry:
             # The STM32F1 bootloader cannot tell the board
             board = " --board %s" % error.board if args.board is None and image.TARGETS[error.board].arch == "cortex-m3" else ""

@@ -362,6 +362,11 @@ class CommandUpdateLatestTest(unittest.TestCase):
         code, _out, err = self.run_cli(world, ["update", "latest"])
         self.assertEqual(code, 1)
         self.assertIn("Run 'mupp update --file %s --board openmuppv1'" % Path(self.cache, VERSION, self.entry["file"]), err)
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        code, _out, err = self.run_cli(world, ["update", "latest", "--serial", SERIAL])
+        self.assertEqual(code, 1)
+        self.assertIn("Run 'mupp update --file %s --board openmuppv1 --serial %s'" % (Path(self.cache, VERSION, self.entry["file"]), SERIAL), err)
 
     def test_options(self):
         for argv in (["update"], ["update", "latest", "--file", "x.bin"], ["update", "--check", "latest"],

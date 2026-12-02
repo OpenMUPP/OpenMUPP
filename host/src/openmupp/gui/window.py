@@ -26,7 +26,7 @@ from ..update import WRITE
 
 # The fields of read_status() that only a CMSIS-DAP read with a claim of the interface gives
 DAP_FIELDS = ("adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart")
-from .actions import actions, can_read_release, command_text, run_action, status_lines, update_arguments
+from .actions import actions, can_read_release, recovery_command, run_action, status_lines, update_arguments
 from .poll import COLUMNS, poll, row_texts
 
 # libusb has no hot-plug events on Windows, so the worker polls
@@ -325,9 +325,11 @@ class MainWindow(QMainWindow):
         if arguments[0] == "update":
             if "--check" in arguments:
                 self.firmware.setText(text)
-            elif not ok:
-                # The output tells how to recover. The command line makes "run the same command again" exact.
-                text += "\nThe same update in a terminal: " + command_text(serial, arguments)
+            elif not ok and "stays in the bootloader" in text:
+                # The output of mupp tells how to recover. This command line makes "run the same command again" exact.
+                command = recovery_command(serial, arguments, self.boards.get(serial))
+                if command is not None:
+                    text += "\nTo complete the update in a terminal: " + command
         # The reply of each power operation takes the one-shot fault report, so the next poll does not see it
         if arguments[0] == "power" and SUPPLY_FAULT_TEXT in text:
             self.faults.add(serial)

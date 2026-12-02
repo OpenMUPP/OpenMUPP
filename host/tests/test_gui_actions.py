@@ -94,3 +94,8 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("The probe runs firmware", text)
         self.assertEqual(steps[0][0], "check")
         self.assertEqual(steps[-1][0], "version")
+
+    def test_recovery_command(self):
+        self.assertEqual(actions.recovery_command("A", ["update", "--file", "a.bin"], "mini"), "mupp --serial A update --file a.bin --board mini")
+        self.assertEqual(actions.recovery_command("A", ["update", "--file", "a.bin"], None), "mupp --serial A update --file a.bin")
+        self.assertIsNone(actions.recovery_command("A", ["update", "latest"], "mini"))

@@ -52,6 +52,17 @@ def command_text(serial, arguments):
     return "mupp " + subprocess.list2cmdline(["--serial", serial] + arguments)
 
 
+def recovery_command(serial, arguments, board):
+    """The terminal command that completes a failed "update --file" on the probe in the bootloader, or None.
+
+    The STM32F1 bootloader cannot tell its board, so the command gives --board when board is known. For
+    "update latest", the message of mupp names the downloaded file and the serial number: None.
+    """
+    if arguments[:2] != ["update", "--file"]:
+        return None
+    return command_text(serial, update_arguments({"personality": BOOTLOADER}, board, arguments[2]))
+
+
 def run_action(usb, serial, arguments, progress=None):
     """(ok, text): runs mupp --serial <serial> <arguments> and gives its output.
 
