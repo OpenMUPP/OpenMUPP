@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Arch Linux package of the OpenMUPP host tools, from the files of this checkout. Run makepkg in this directory:
+#   makepkg -si
+# makepkg writes the version of pkgver() into this file. Do not commit that change.
+# An AUR package must use a source array with the Git URL instead of the checkout.
+pkgname=openmupp
+pkgver=0.0.0
+pkgrel=1
+pkgdesc="Host tools of the OpenMUPP debug probe: mupp, mupp-gui and the udev rules"
+arch=(any)
+url="https://github.com/OpenMUPP/OpenMUPP"
+license=(GPL-3.0-or-later)
+depends=(python python-pyusb python-pyserial pyside6)
+makedepends=(git python-build python-installer python-setuptools python-setuptools-scm python-wheel)
+
+# The root of the checkout
+_root="$(realpath "$startdir/../..")"
+
+prepare() {
+  rm -rf host
+  cp -r "$_root/host" host
+  # Old build output of the checkout
+  rm -rf host/build host/dist
+}
+
+pkgver() {
+  # The version of the Python package, from the Git tags (setuptools-scm)
+  cd "$_root/host"
+  python -m setuptools_scm
+}
+
+build() {
+  cd host
+  # The copy has no Git data, so setuptools-scm gets the version of pkgver()
+  SETUPTOOLS_SCM_PRETEND_VERSION="$pkgver" python -m build --wheel --no-isolation
+}
+
+package() {
+  python -m installer --destdir="$pkgdir" host/dist/*.whl
+  # The same files as "mupp setup" installs, so "mupp setup --check" accepts them. pacman reloads udev.
+  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$_root"/host/src/openmupp/data/70-openmupp-*.rules
+  install -Dm644 "$_root/packaging/linux/openmupp.desktop" "$pkgdir/usr/share/applications/openmupp.desktop"
+  install -Dm644 "$_root/packaging/linux/openmupp.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/openmupp.svg"
+}
