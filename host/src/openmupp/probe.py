@@ -77,12 +77,6 @@ class ProbeError(Exception):
     pass
 
 
-def personality_of(vid, pid):
-    """The personality name of a VID:PID, or None when it is unknown or shared."""
-    names = [name for name, (_code, ids) in PERSONALITIES.items() if (vid, pid) in ids]
-    return names[0] if len(names) == 1 else None
-
-
 def switch_request(active, target):
     """The in-protocol command that switches from the active personality to target."""
     code = PERSONALITIES[target][0]
