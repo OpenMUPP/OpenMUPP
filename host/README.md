@@ -36,6 +36,7 @@ The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each com
 | `openmupp.setup` | The udev rules and the checks of `mupp setup`. |
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address and the size limit of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
+| `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
 
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
 The size limit is 248 KB on OpenMUPP v1 and 56 KB on the STM32F1 boards, as in the bootloader.
