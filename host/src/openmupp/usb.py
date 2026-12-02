@@ -108,7 +108,7 @@ def import_usb():
     except ImportError:
         return usb
     # libusb-package has the libusb DLL for Windows. Without its own library, it uses the libusb of the system.
-    return types.SimpleNamespace(core=types.SimpleNamespace(USBError=usb.core.USBError, find=libusb_package.find), util=usb.util)
+    return types.SimpleNamespace(core=types.SimpleNamespace(USBError=usb.core.USBError, NoBackendError=usb.core.NoBackendError, find=libusb_package.find), util=usb.util)
 
 
 def get_string(usb, device, index):

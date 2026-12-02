@@ -84,7 +84,7 @@ def check(usb):
     unreadable = []
     try:
         devices = find_devices(usb, unreadable=unreadable)
-    except getattr(usb.core, "NoBackendError", ValueError) as error:
+    except usb.core.NoBackendError as error:
         problems.append("No libusb (%s): install libusb 1.0, or reinstall openmupp with libusb-package" % error)
         return problems, notes, 0
     if is_linux():

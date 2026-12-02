@@ -101,6 +101,10 @@ class FakeUsbError(Exception):
         self.errno = errno_
 
 
+class FakeNoBackendError(ValueError):
+    pass
+
+
 def stall():
     return FakeUsbError("Pipe error", -9, errno.EPIPE)
 
@@ -168,7 +172,7 @@ def fake_usb(devices):
     def find(find_all, idVendor, idProduct):
         return [d for d in devices if (d.idVendor, d.idProduct) == (idVendor, idProduct)]
 
-    usb.core = types.SimpleNamespace(USBError=FakeUsbError, find=find)
+    usb.core = types.SimpleNamespace(USBError=FakeUsbError, NoBackendError=FakeNoBackendError, find=find)
     usb.util = types.SimpleNamespace(
         get_string=get_string,
         claim_interface=fake_claim,
@@ -255,6 +259,7 @@ class ImportUsbTest(unittest.TestCase):
     def modules(self, with_libusb_package):
         core = types.ModuleType("usb.core")
         core.USBError = FakeUsbError
+        core.NoBackendError = FakeNoBackendError
         core.find = lambda **kwargs: "pyusb"
         util = types.ModuleType("usb.util")
         package = types.ModuleType("usb")
@@ -269,6 +274,7 @@ class ImportUsbTest(unittest.TestCase):
             usb = usbio.import_usb()
         self.assertEqual(usb.core.find(find_all=True), "libusb-package")
         self.assertIs(usb.core.USBError, FakeUsbError)
+        self.assertIs(usb.core.NoBackendError, FakeNoBackendError)
 
     def test_without_libusb_package(self):
         with mock.patch.dict(sys.modules, self.modules(False)):

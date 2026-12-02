@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from openmupp import cli, setup
-from test_mupp import IDENTITY_REPLY, FakeDevice, FakeUsbError, fake_usb, stall
+from test_mupp import IDENTITY_REPLY, FakeDevice, FakeNoBackendError, FakeUsbError, fake_usb, stall
 
 
 class RuleFilesTest(unittest.TestCase):
@@ -175,15 +175,11 @@ class CheckTest(unittest.TestCase):
         self.assertIn("WinUSB", out)
 
     def test_no_libusb(self):
-        class NoBackendError(ValueError):
-            pass
-
         def find(**_kwargs):
-            raise NoBackendError("No backend available")
+            raise FakeNoBackendError("No backend available")
 
         usb = fake_usb([])
         usb.core.find = find
-        usb.core.NoBackendError = NoBackendError
         result, out = self.check([], usb=usb)
         self.assertEqual(result, 1)
         self.assertIn("No libusb (No backend available)", out)
