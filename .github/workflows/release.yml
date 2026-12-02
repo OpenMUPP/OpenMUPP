@@ -82,6 +82,8 @@ jobs:
 
   release:
     needs: build
+    # The skipped check-tag of a dry run would skip this job without the condition
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
