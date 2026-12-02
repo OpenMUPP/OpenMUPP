@@ -49,7 +49,10 @@ The window lists each probe with its serial number, board, personality and firmw
 The list updates each second, so it shows a probe that you plug in or remove.
 libusb has no hot-plug events on Windows, thus the GUI polls.
 A worker thread does all USB access, so the window does not wait for USB.
-The poll reads only the identity request on EP0. It does not claim the interface, so a debugger can use the probe at the same time.
+The poll reads only the identity request on EP0. It does not claim the interface, so on Linux a debugger can use the probe at the same time.
+On Windows, WinUSB lets only one program open the probe. While a debugger has the probe open, the probe can go out of the list.
+The status bar then tells that a device is in use or without access.
+A failed read shows `-` in the list, the same as old firmware. The status bar shows the serial number and the error.
 A probe with firmware from before the identity request shows `-` for the board and the version.
 
 ## Modules

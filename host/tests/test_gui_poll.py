@@ -25,6 +25,12 @@ class PollTest(unittest.TestCase):
         rows, _ = poll.poll(fake_usb([bootloader, old]))
         self.assertEqual([poll.row_texts(row) for row in rows], [["D", "-", "versaloon", "-"], ["C", "-", "bootloader", "-"]])
 
+    def test_read_error(self):
+        broken = FakeDevice(0x0483, 0xA038, serial="E", ctrl_reply=bytes([0]))
+        rows, message = poll.poll(fake_usb([broken]))
+        self.assertEqual(poll.row_texts(rows[0]), ["E", "-", "versaloon", "-"])
+        self.assertTrue(message.startswith("E: unexpected identity reply"), message)
+
     def test_no_probe(self):
         self.assertEqual(poll.poll(fake_usb([])), ([], "No probe found"))
 
