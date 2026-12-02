@@ -295,6 +295,7 @@ pipx install ./host
 
 The package installs `pyusb`, `pyserial` and `libusb-package`. On Windows, `libusb-package` supplies libusb.
 `tools/mupp_probe.py` runs the same commands from the checkout without an installation, for example `tools/mupp_probe.py show`.
+The extra `gui` also gives the GUI `mupp-gui`: `pipx install "openmupp[gui]"`. It installs PySide6.
 See [host/README.md](host/README.md) for the tests of the package.
 
 The other host tools in `tools/` need Python 3.
