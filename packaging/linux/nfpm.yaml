@@ -50,6 +50,7 @@ overrides:
   deb:
     depends:
       - libusb-1.0-0
+      - libglib2.0-0
       - libegl1
       - libgl1
       - libxkbcommon-x11-0
@@ -59,6 +60,8 @@ overrides:
   rpm:
     depends:
       - libusb-1.0.so.0()(64bit)
+      - libglib-2.0.so.0()(64bit)
+      - libgthread-2.0.so.0()(64bit)
       - libEGL.so.1()(64bit)
       - libGL.so.1()(64bit)
       - libxkbcommon-x11.so.0()(64bit)

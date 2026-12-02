@@ -12,7 +12,7 @@ apt-get update
 # PyInstaller finds the libraries of Qt and libusb with ldd and objdump. They must be on the build system. PyInstaller
 # also needs the shared library of Python (libpython3.10).
 apt-get install -y --no-install-recommends ca-certificates git binutils python3 python3-venv libpython3.10 \
-    libusb-1.0-0 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3
+    libusb-1.0-0 libglib2.0-0 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3
 
 # setuptools-scm runs git in a checkout that belongs to another user
 git config --global --add safe.directory "$PWD"
@@ -24,4 +24,6 @@ python3 -m venv /tmp/venv
 mkdir -p build/linux
 (cd host && /tmp/venv/bin/python -m setuptools_scm) > build/linux/version
 /tmp/venv/bin/pyinstaller --noconfirm --distpath build/linux --workpath build/linux/work packaging/linux/openmupp.spec
+# Without a library of Qt on the build system, PyInstaller only warns and leaves out the Qt plugins
+test -f build/linux/openmupp/_internal/PySide6/Qt/plugins/platforms/libqxcb.so
 echo "openmupp $(cat build/linux/version) in build/linux/openmupp"
