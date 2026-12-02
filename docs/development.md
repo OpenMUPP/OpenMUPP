@@ -207,6 +207,7 @@ The jobs:
   It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.
   The CH32 jobs read the toolchain directory from `RISCV_GCC_TOOLCHAIN_PREFIX`.
+- `build-openmuppv1-dual`: build of the dual image (CMSIS-DAP and WCH-Link) of the same board with the `openmuppv1-dual` preset, plus the size check. This job keeps no artifacts.
 - `build-openmuppv1-debug`: build of the same board with the `openmuppv1-debug` preset, plus the size check.
   It builds the debug log on the CDC port and on UART5. This job keeps no artifacts.
 - `build-mini`: release build of all images of the Mini with the `mini-cmsis-dap` preset, plus the size check of each image in `mupp-images.txt`.

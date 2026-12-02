@@ -118,6 +118,7 @@ Git ignores this file.
 These presets build OpenMUPP v1:
 
 - `openmuppv1-cmsis-dap`: the CMSIS-DAP personality with the CMSIS-DAP v1 (HID) interface and the AVR personality (`MUPP_CMSIS_DAP_HID`, `MUPP_CMSIS_DAP_AVR`).
+- `openmuppv1-dual`: the dual image with the CMSIS-DAP and the WCH-Link personality.
 - `openmuppv1-debug`: the same personalities, as a Debug build with the debug log on the serial port and on UART5 (see [docs/debug-log.md](docs/debug-log.md)).
 
 All personalities build for OpenMUPP v1.
