@@ -137,6 +137,14 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(image.TARGETS["stlinkv21"].max_size, 56 * 1024)
 
 
+class CrcTest(unittest.TestCase):
+    def test_vectors_of_the_bootloader(self):
+        # openmupp-bootloader/tests/vectors/crc32-stm32.txt
+        for crc, data in (("ffffffff", ""), ("df8a8a2b", "78563412"), ("c704dd7b", "00000000"),
+                          ("7d24a31b", "78563412f0debc9a"), ("fefc54f9", "3132333435363738")):
+            self.assertEqual(image.crc32_stm32(bytes.fromhex(data)), int(crc, 16), data)
+
+
 class ReadHexTest(unittest.TestCase):
     def test_gap_is_erased_flash(self):
         text = to_hex(b"\x01\x02\x03\x04", 0x08002000).replace(":00000001FF\n", "") + to_hex(b"\x05", 0x08002008)
