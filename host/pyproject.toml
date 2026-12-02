@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[build-system]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openmupp"
+description = "Host tools of the OpenMUPP debug probe"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.9"
+dependencies = ["pyusb", "pyserial", "libusb-package"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/OpenMUPP/OpenMUPP"
+
+[project.scripts]
+mupp = "openmupp.cli:main"
+
+[tool.setuptools_scm]
+# The version comes from the tag vMAJOR.MINOR.BUILD of the repository, as the firmware version
+root = ".."
+fallback_version = "0.0.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

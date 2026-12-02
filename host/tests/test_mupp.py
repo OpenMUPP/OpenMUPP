@@ -1,96 +1,96 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Host tests for mupp_probe.py. They need no pyusb and no hardware.
+"""Tests of the mupp command and its modules. They need no pyusb and no hardware.
 
-Run: python3 -m unittest discover -s tools -p "test_*.py"
+Run: pytest host
 """
 
 import argparse
 import contextlib
 import errno
 import io
-import os
 import sys
 import types
 import unittest
+from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import mupp_probe as mp  # noqa: E402
+from openmupp import cli, probe
+from openmupp import usb as usbio
 
 
 class PersonalityOfTest(unittest.TestCase):
     def test_known_ids(self):
-        self.assertEqual(mp.personality_of(0x0483, 0xA038), "versaloon")
-        self.assertEqual(mp.personality_of(0x1A86, 0x8010), "wch-link")
+        self.assertEqual(usbio.personality_of(0x0483, 0xA038), "versaloon")
+        self.assertEqual(usbio.personality_of(0x1A86, 0x8010), "wch-link")
 
     def test_legacy_cmsis_dap_id(self):
-        self.assertEqual(mp.personality_of(0x0403, 0x9B3C), "cmsis-dap")
+        self.assertEqual(usbio.personality_of(0x0403, 0x9B3C), "cmsis-dap")
 
     def test_shared_id_is_unknown(self):
-        self.assertIsNone(mp.personality_of(0x1209, 0x0001))
+        self.assertIsNone(usbio.personality_of(0x1209, 0x0001))
 
     def test_bootloader_id(self):
-        self.assertEqual(mp.personality_of(0x0483, 0x5740), "bootloader")
-        self.assertEqual(mp.personality_of(0x0483, 0xDF11), "bootloader")
+        self.assertEqual(usbio.personality_of(0x0483, 0x5740), "bootloader")
+        self.assertEqual(usbio.personality_of(0x0483, 0xDF11), "bootloader")
 
     def test_unknown_id(self):
-        self.assertIsNone(mp.personality_of(0x0483, 0x5741))
+        self.assertIsNone(usbio.personality_of(0x0483, 0x5741))
 
 
 class SwitchRequestTest(unittest.TestCase):
     def test_versaloon_sends_switch_personality(self):
-        self.assertEqual(mp.switch_request("versaloon", "cmsis-dap"), bytes([0x0E, 0x01]))
+        self.assertEqual(probe.switch_request("versaloon", "cmsis-dap"), bytes([0x0E, 0x01]))
 
     def test_cmsis_dap_sends_vendor0(self):
-        self.assertEqual(mp.switch_request("cmsis-dap", "versaloon"), bytes([0x80, 0x00]))
+        self.assertEqual(probe.switch_request("cmsis-dap", "versaloon"), bytes([0x80, 0x00]))
 
     def test_code_of_wch_link(self):
-        self.assertEqual(mp.switch_request("versaloon", "wch-link"), bytes([0x0E, 0x02]))
-        self.assertEqual(mp.switch_request("cmsis-dap", "wch-link"), bytes([0x80, 0x02]))
+        self.assertEqual(probe.switch_request("versaloon", "wch-link"), bytes([0x0E, 0x02]))
+        self.assertEqual(probe.switch_request("cmsis-dap", "wch-link"), bytes([0x80, 0x02]))
 
     def test_bootloader_code(self):
-        self.assertEqual(mp.switch_request("cmsis-dap", "bootloader"), bytes([0x80, 0xB0]))
+        self.assertEqual(probe.switch_request("cmsis-dap", "bootloader"), bytes([0x80, 0xB0]))
 
     def test_versaloon_sends_fw_update_for_the_bootloader(self):
-        self.assertEqual(mp.switch_request("versaloon", "bootloader"), bytes([0x0F, 0xAA]))
+        self.assertEqual(probe.switch_request("versaloon", "bootloader"), bytes([0x0F, 0xAA]))
 
     def test_wch_link_has_no_command(self):
-        with self.assertRaises(mp.ProbeError):
-            mp.switch_request("wch-link", "versaloon")
+        with self.assertRaises(probe.ProbeError):
+            probe.switch_request("wch-link", "versaloon")
 
 
 class CheckReplyTest(unittest.TestCase):
     def test_versaloon_accepted(self):
-        mp.check_reply("versaloon", [0x00])
+        probe.check_reply("versaloon", [0x00])
 
     def test_versaloon_refused(self):
-        with self.assertRaisesRegex(mp.ProbeError, "one personality"):
-            mp.check_reply("versaloon", [0x01])
+        with self.assertRaisesRegex(probe.ProbeError, "one personality"):
+            probe.check_reply("versaloon", [0x01])
 
     def test_versaloon_wrong_size(self):
-        with self.assertRaises(mp.ProbeError):
-            mp.check_reply("versaloon", [])
+        with self.assertRaises(probe.ProbeError):
+            probe.check_reply("versaloon", [])
 
     def test_bootloader_refused(self):
-        with self.assertRaisesRegex(mp.ProbeError, "no bootloader entry"):
-            mp.check_reply("versaloon", [0x01], "bootloader")
-        with self.assertRaisesRegex(mp.ProbeError, "status 255.*no bootloader entry"):
-            mp.check_reply("cmsis-dap", [0x80, 0xFF], "bootloader")
+        with self.assertRaisesRegex(probe.ProbeError, "no bootloader entry"):
+            probe.check_reply("versaloon", [0x01], "bootloader")
+        with self.assertRaisesRegex(probe.ProbeError, "status 255.*no bootloader entry"):
+            probe.check_reply("cmsis-dap", [0x80, 0xFF], "bootloader")
 
     def test_cmsis_dap_accepted(self):
-        mp.check_reply("cmsis-dap", [0x80, 0x00])
+        probe.check_reply("cmsis-dap", [0x80, 0x00])
 
     def test_cmsis_dap_refused(self):
-        with self.assertRaisesRegex(mp.ProbeError, "refused .*status 255.*one personality.*wch-link"):
-            mp.check_reply("cmsis-dap", [0x80, 0xFF], "wch-link")
+        with self.assertRaisesRegex(probe.ProbeError, "refused .*status 255.*one personality.*wch-link"):
+            probe.check_reply("cmsis-dap", [0x80, 0xFF], "wch-link")
 
     def test_cmsis_dap_invalid(self):
-        with self.assertRaisesRegex(mp.ProbeError, "one personality"):
-            mp.check_reply("cmsis-dap", [0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "one personality"):
+            probe.check_reply("cmsis-dap", [0xFF])
 
     def test_cmsis_dap_other_response(self):
-        with self.assertRaises(mp.ProbeError):
-            mp.check_reply("cmsis-dap", [0x00, 0x00])
+        with self.assertRaises(probe.ProbeError):
+            probe.check_reply("cmsis-dap", [0x00, 0x00])
 
 
 class FakeUsbError(Exception):
@@ -186,7 +186,7 @@ class FindDevicesTest(unittest.TestCase):
         real = FakeDevice(0x1A86, 0x8010, "WCH-Link", manufacturer="wch.cn")
         ours_wch_id = FakeDevice(0x1A86, 0x8010, "OpenMUPP WCH-Link")
         ours_probe_rs = FakeDevice(0x1A86, 0x8010, "WCH-Link")
-        found = mp.find_devices(fake_usb([ours, dap, old, other, real, ours_wch_id, ours_probe_rs]))
+        found = usbio.find_devices(fake_usb([ours, dap, old, other, real, ours_wch_id, ours_probe_rs]))
         self.assertEqual(
             found,
             [("cmsis-dap", dap), ("wch-link", ours), ("wch-link", old), ("wch-link", ours_wch_id), ("wch-link", ours_probe_rs)],
@@ -195,70 +195,95 @@ class FindDevicesTest(unittest.TestCase):
     def test_unreadable_product_string(self):
         for error in (FakeUsbError("Access denied", -3, errno.EACCES), NotImplementedError("not supported"), ValueError()):
             device = FakeDevice(0x1209, 0x0001, error)
-            self.assertEqual(mp.find_devices(fake_usb([device])), [])
+            self.assertEqual(usbio.find_devices(fake_usb([device])), [])
 
     def test_unreadable_serial(self):
         device = FakeDevice(0x0483, 0xA038, serial=NotImplementedError("not supported"))
-        self.assertEqual(mp.find_devices(fake_usb([device])), [("versaloon", device)])
-        self.assertEqual(mp.find_devices(fake_usb([device]), "A"), [])
+        self.assertEqual(usbio.find_devices(fake_usb([device])), [("versaloon", device)])
+        self.assertEqual(usbio.find_devices(fake_usb([device]), "A"), [])
 
     def test_bootloader_needs_the_product_string(self):
         ours = FakeDevice(0x0483, 0x5740, "Bootloader")
         other = FakeDevice(0x0483, 0x5740, "STM32 Virtual ComPort")
-        self.assertEqual(mp.find_devices(fake_usb([ours, other])), [("bootloader", ours)])
+        self.assertEqual(usbio.find_devices(fake_usb([ours, other])), [("bootloader", ours)])
 
     def test_dfu_bootloader_shares_the_test_id(self):
         # The DFU bootloader of OpenMUPP v1 has the pid.codes test ID of the firmware
         bootloader = FakeDevice(0x1209, 0x0001, "OpenMUPP Bootloader")
         dap = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP")
-        self.assertEqual(mp.find_devices(fake_usb([bootloader, dap])), [("cmsis-dap", dap), ("bootloader", bootloader)])
+        self.assertEqual(usbio.find_devices(fake_usb([bootloader, dap])), [("cmsis-dap", dap), ("bootloader", bootloader)])
 
     def test_rom_dfu_needs_no_product_string(self):
         dfu = FakeDevice(0x0483, 0xDF11, "DFU in FS Mode", serial="ROM")
-        self.assertEqual(mp.find_devices(fake_usb([dfu])), [("bootloader", dfu)])
+        self.assertEqual(usbio.find_devices(fake_usb([dfu])), [("bootloader", dfu)])
 
     def test_rom_dfu_has_a_strict_serial_check(self):
         # Another STM32 board in ROM DFU mode does not hide the selected dongle
         ours = FakeDevice(0x0483, 0xA038, serial="SN1")
         dfu = FakeDevice(0x0483, 0xDF11, serial="ROM")
-        self.assertEqual(mp.find_devices(fake_usb([ours, dfu]), "SN1"), [("versaloon", ours)])
-        self.assertEqual(mp.find_devices(fake_usb([ours, dfu]), "SN1", mp.NO_SERIAL_IDS), [("versaloon", ours), ("bootloader", dfu)])
+        self.assertEqual(usbio.find_devices(fake_usb([ours, dfu]), "SN1"), [("versaloon", ours)])
+        self.assertEqual(usbio.find_devices(fake_usb([ours, dfu]), "SN1", usbio.NO_SERIAL_IDS), [("versaloon", ours), ("bootloader", dfu)])
 
     def test_unreadable_product_string_is_listed(self):
         denied = FakeDevice(0x1209, 0x0001, FakeUsbError("Access denied", -3, errno.EACCES))
         other = FakeDevice(0x1209, 0x0001, "Some test device")
         unreadable = []
-        self.assertEqual(mp.find_devices(fake_usb([denied, other]), unreadable=unreadable), [])
+        self.assertEqual(usbio.find_devices(fake_usb([denied, other]), unreadable=unreadable), [])
         self.assertEqual(unreadable, [denied])
 
     def test_usb_id_needs_no_product_string(self):
         other = FakeDevice(0x1209, 0x0001, "Some test device")
         denied = FakeDevice(0x1209, 0x0001, FakeUsbError("Access denied", -3, errno.EACCES))
         unreadable = []
-        found = mp.find_devices(fake_usb([other, denied]), usb_id=(0x1209, 0x0001), unreadable=unreadable)
+        found = usbio.find_devices(fake_usb([other, denied]), usb_id=(0x1209, 0x0001), unreadable=unreadable)
         self.assertEqual(found, [("unknown", other), ("unknown", denied)])
         self.assertEqual(unreadable, [])
 
     def test_usb_id_selects_only_this_id(self):
         a = FakeDevice(0x0483, 0xA038)
         custom = FakeDevice(0x1234, 0x5678)
-        self.assertEqual(mp.find_devices(fake_usb([a, custom]), usb_id=(0x1234, 0x5678)), [("unknown", custom)])
+        self.assertEqual(usbio.find_devices(fake_usb([a, custom]), usb_id=(0x1234, 0x5678)), [("unknown", custom)])
 
     def test_serial(self):
         a = FakeDevice(0x0483, 0xA038, serial="A")
         b = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", serial="B")
-        self.assertEqual(mp.find_devices(fake_usb([a, b]), "B"), [("cmsis-dap", b)])
+        self.assertEqual(usbio.find_devices(fake_usb([a, b]), "B"), [("cmsis-dap", b)])
+
+
+class ImportUsbTest(unittest.TestCase):
+    def modules(self, with_libusb_package):
+        core = types.ModuleType("usb.core")
+        core.USBError = FakeUsbError
+        core.find = lambda **kwargs: "pyusb"
+        util = types.ModuleType("usb.util")
+        package = types.ModuleType("usb")
+        package.core, package.util = core, util
+        modules = {"usb": package, "usb.core": core, "usb.util": util, "libusb_package": None}
+        if with_libusb_package:
+            modules["libusb_package"] = types.SimpleNamespace(find=lambda **kwargs: "libusb-package")
+        return modules
+
+    def test_find_uses_libusb_package(self):
+        with mock.patch.dict(sys.modules, self.modules(True)):
+            usb = usbio.import_usb()
+        self.assertEqual(usb.core.find(find_all=True), "libusb-package")
+        self.assertIs(usb.core.USBError, FakeUsbError)
+
+    def test_without_libusb_package(self):
+        with mock.patch.dict(sys.modules, self.modules(False)):
+            usb = usbio.import_usb()
+        self.assertEqual(usb.core.find(find_all=True), "pyusb")
 
 
 class ParseUsbIdTest(unittest.TestCase):
     def test_hex(self):
-        self.assertEqual(mp.parse_usb_id("1209:0001"), (0x1209, 1))
-        self.assertEqual(mp.parse_usb_id("1A86:8010"), (0x1A86, 0x8010))
+        self.assertEqual(cli.parse_usb_id("1209:0001"), (0x1209, 1))
+        self.assertEqual(cli.parse_usb_id("1A86:8010"), (0x1A86, 0x8010))
 
     def test_bad_text(self):
         for text in ("1209", "1209:", "xyz:1", "1:2:3", "10000:1"):
             with self.assertRaises(argparse.ArgumentTypeError):
-                mp.parse_usb_id(text)
+                cli.parse_usb_id(text)
 
 
 class CommandShowTest(unittest.TestCase):
@@ -266,7 +291,7 @@ class CommandShowTest(unittest.TestCase):
         args = argparse.Namespace(serial=None, id=usb_id, active=None)
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.command_show(fake_usb(devices), args)
+            result = cli.command_show(fake_usb(devices), args)
         return result, stdout.getvalue(), stderr.getvalue()
 
     def test_unreadable_device_is_reported(self):
@@ -293,7 +318,7 @@ class CommandShowTest(unittest.TestCase):
         device = FakeDevice(0x0483, 0xA038, ctrl_reply=IDENTITY_REPLY)
         result, out, _ = self.show([device])
         self.assertEqual(result, 0)
-        self.assertEqual(device.ctrl_transfers, [(0xC0, 0x10, 0, 0, 64, mp.TIMEOUT_MS)])
+        self.assertEqual(device.ctrl_transfers, [(0xC0, 0x10, 0, 0, 64, usbio.TIMEOUT_MS)])
         self.assertIn("board stlinkv21, image app-8k, personalities versaloon+cmsis-dap, version v0.13.0", out)
 
     def test_identity_stall_of_old_firmware(self):
@@ -315,75 +340,75 @@ IDENTITY_REPLY = bytes([1, 1, 1, 0x03, 9]) + b"stlinkv21" + bytes([7]) + b"v0.13
 class ParseIdentityTest(unittest.TestCase):
     def test_fields(self):
         self.assertEqual(
-            mp.parse_identity(IDENTITY_REPLY),
+            probe.parse_identity(IDENTITY_REPLY),
             {"format": 1, "image": "app-8k", "active": "cmsis-dap", "personalities": ["versaloon", "cmsis-dap"], "board": "stlinkv21", "version": "v0.13.0"},
         )
 
     def test_later_format_with_more_fields(self):
-        identity = mp.parse_identity(bytes([2]) + IDENTITY_REPLY[1:] + b"\x05\x06")
+        identity = probe.parse_identity(bytes([2]) + IDENTITY_REPLY[1:] + b"\x05\x06")
         self.assertEqual((identity["format"], identity["board"], identity["version"]), (2, "stlinkv21", "v0.13.0"))
 
     def test_unknown_codes(self):
-        identity = mp.parse_identity(bytes([1, 9, 5, 0x24, 1]) + b"x" + bytes([0]))
+        identity = probe.parse_identity(bytes([1, 9, 5, 0x24, 1]) + b"x" + bytes([0]))
         self.assertEqual(identity["image"], "image type 9")
         self.assertEqual(identity["active"], "code 5")
         self.assertEqual(identity["personalities"], ["wch-link", "code 5"])
 
     def test_bad_replies(self):
         for reply in (b"", bytes([0, 1, 1, 3, 0, 0]), IDENTITY_REPLY[:-1], IDENTITY_REPLY[:13]):
-            with self.assertRaises(mp.ProbeError):
-                mp.parse_identity(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.parse_identity(reply)
 
 
 class MainTest(unittest.TestCase):
     def test_active_needs_an_unknown_id(self):
         for argv in (["--active", "wch-link", "show"], ["--id", "0483:a038", "--active", "wch-link", "show"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                mp.main(argv)
+                cli.main(argv)
 
 
 class WaitForTest(unittest.TestCase):
     def test_bootloader_wait_skips_the_serial_of_the_rom_dfu(self):
         dfu = FakeDevice(0x0483, 0xDF11, serial="ROM")
-        self.assertTrue(mp.wait_for(fake_usb([dfu]), "bootloader", "SN1", 1.0))
+        self.assertTrue(usbio.wait_for(fake_usb([dfu]), "bootloader", "SN1", 1.0))
 
     def test_other_waits_check_the_serial(self):
         device = FakeDevice(0x0483, 0xA038, serial="ROM")
-        self.assertFalse(mp.wait_for(fake_usb([device]), "versaloon", "SN1", 0.0))
+        self.assertFalse(usbio.wait_for(fake_usb([device]), "versaloon", "SN1", 0.0))
 
 
 class CommandSwitchTest(unittest.TestCase):
     def setUp(self):
         self.waited = []
         self.wait_result = True
-        original = mp.wait_for
+        original = cli.wait_for
 
         def wait_for(_usb, target, serial, _timeout_s):
             self.waited.append((target, serial))
             return self.wait_result
 
-        mp.wait_for = wait_for
-        self.addCleanup(setattr, mp, "wait_for", original)
+        cli.wait_for = wait_for
+        self.addCleanup(setattr, cli, "wait_for", original)
 
     def switch(self, device, target, usb_id=None, active=None):
         args = argparse.Namespace(serial=None, personality=target, id=usb_id, active=active)
         stderr = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
-            result = mp.command_switch(fake_usb([device]), args)
+            result = cli.command_switch(fake_usb([device]), args)
         self.stderr = stderr.getvalue()
         return result
 
     def test_ep0_request(self):
         device = FakeDevice(0x0483, 0xA038)
         self.assertEqual(self.switch(device, "wch-link"), 0)
-        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 2, 0, None, mp.TIMEOUT_MS)])
+        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 2, 0, None, usbio.TIMEOUT_MS)])
         self.assertEqual(device.writes, [])
         self.assertEqual(self.waited, [("wch-link", "SN1")])
 
     def test_ep0_request_from_wch_link(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP WCH-Link")
         self.assertEqual(self.switch(device, "cmsis-dap"), 0)
-        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 1, 0, None, mp.TIMEOUT_MS)])
+        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 1, 0, None, usbio.TIMEOUT_MS)])
         self.assertEqual(self.waited, [("cmsis-dap", "SN1")])
 
     def test_ep0_no_status_stage_waits(self):
@@ -430,13 +455,13 @@ class CommandSwitchTest(unittest.TestCase):
     def test_fallback_versaloon(self):
         device = FakeDevice(0x0483, 0xA038, ctrl_error=stall(), reply=[0x00])
         self.assertEqual(self.switch(device, "cmsis-dap"), 0)
-        self.assertEqual(device.writes, [(mp.OUT_ENDPOINT, bytes([0x0E, 0x01]))])
+        self.assertEqual(device.writes, [(usbio.OUT_ENDPOINT, bytes([0x0E, 0x01]))])
         self.assertEqual(self.waited, [("cmsis-dap", "SN1")])
 
     def test_fallback_cmsis_dap(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", ctrl_error=stall(), reply=[0x80, 0x00])
         self.assertEqual(self.switch(device, "versaloon"), 0)
-        self.assertEqual(device.writes, [(mp.OUT_ENDPOINT, bytes([0x80, 0x00]))])
+        self.assertEqual(device.writes, [(usbio.OUT_ENDPOINT, bytes([0x80, 0x00]))])
 
     def test_fallback_backend_error_code_only(self):
         device = FakeDevice(0x0483, 0xA038, ctrl_error=FakeUsbError("Pipe error", -9), reply=[0x00])
@@ -458,20 +483,20 @@ class CommandSwitchTest(unittest.TestCase):
             self.waited = []
             device = FakeDevice(vid, pid, product)
             self.assertEqual(self.switch(device, "bootloader"), 0)
-            self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0xB0, 0, None, mp.TIMEOUT_MS)])
+            self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0xB0, 0, None, usbio.TIMEOUT_MS)])
             self.assertEqual(device.writes, [])
             self.assertEqual(self.waited, [("bootloader", "SN1")])
 
     def test_bootloader_fallback_versaloon_sends_fw_update(self):
         device = FakeDevice(0x0483, 0xA038, ctrl_error=stall(), reply=[0x00])
         self.assertEqual(self.switch(device, "bootloader"), 0)
-        self.assertEqual(device.writes, [(mp.OUT_ENDPOINT, bytes([0x0F, 0xAA]))])
+        self.assertEqual(device.writes, [(usbio.OUT_ENDPOINT, bytes([0x0F, 0xAA]))])
         self.assertEqual(self.waited, [("bootloader", "SN1")])
 
     def test_bootloader_fallback_cmsis_dap_refused(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", ctrl_error=stall(), reply=[0xFF])
         self.assertEqual(self.switch(device, "bootloader"), 1)
-        self.assertEqual(device.writes, [(mp.OUT_ENDPOINT, bytes([0x80, 0xB0]))])
+        self.assertEqual(device.writes, [(usbio.OUT_ENDPOINT, bytes([0x80, 0xB0]))])
         self.assertEqual(self.waited, [])
 
     def test_no_switch_from_the_bootloader(self):
@@ -490,7 +515,7 @@ class CommandSwitchTest(unittest.TestCase):
     def test_usb_id_switches_without_the_product_string(self):
         device = FakeDevice(0x1209, 0x0001, "Some test device")
         self.assertEqual(self.switch(device, "versaloon", usb_id=(0x1209, 0x0001)), 0)
-        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0, 0, None, mp.TIMEOUT_MS)])
+        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0, 0, None, usbio.TIMEOUT_MS)])
 
     def test_usb_id_without_access_gives_the_udev_hint(self):
         denied = FakeUsbError("Access denied", -3, errno.EACCES)
@@ -504,7 +529,7 @@ class CommandSwitchTest(unittest.TestCase):
         args = argparse.Namespace(serial="SN1", id=(0x1209, 0x0001), active=None)
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            self.assertEqual(mp.command_show(fake_usb([device]), args), 1)
+            self.assertEqual(cli.command_show(fake_usb([device]), args), 1)
         self.assertIn("1209:0001 on bus 1 address 7", stderr.getvalue())
         self.assertIn("No dongle found", stdout.getvalue())
 
@@ -516,7 +541,7 @@ class CommandSwitchTest(unittest.TestCase):
         args = argparse.Namespace(serial=None, personality="wch-link", id=None, active=None)
         stderr = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
-            mp.command_switch(usb, args)
+            cli.command_switch(usb, args)
         self.assertIn("1209:0001 on bus 1 address 7", stderr.getvalue())
 
     def test_unknown_id_uses_the_ep0_request(self):
@@ -533,7 +558,7 @@ class CommandSwitchTest(unittest.TestCase):
     def test_unknown_id_with_active(self):
         device = FakeDevice(0x1234, 0x5678, ctrl_error=stall(), reply=[0x00])
         self.assertEqual(self.switch(device, "cmsis-dap", usb_id=(0x1234, 0x5678), active="versaloon"), 0)
-        self.assertEqual(device.writes, [(mp.OUT_ENDPOINT, bytes([0x0E, 0x01]))])
+        self.assertEqual(device.writes, [(usbio.OUT_ENDPOINT, bytes([0x0E, 0x01]))])
 
     def test_no_enumeration(self):
         self.wait_result = False
@@ -548,41 +573,41 @@ class CommandSwitchTest(unittest.TestCase):
 class WaitForResetTest(unittest.TestCase):
     def test_waits_for_a_new_address(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP")
-        self.assertIsNone(mp.wait_for_reset(fake_usb([device]), "SN1", None, (1, 7), 0.0))
+        self.assertIsNone(usbio.wait_for_reset(fake_usb([device]), "SN1", None, (1, 7), 0.0))
         device.address = 8
-        self.assertEqual(mp.wait_for_reset(fake_usb([device]), "SN1", None, (1, 7), 1.0), "cmsis-dap")
+        self.assertEqual(usbio.wait_for_reset(fake_usb([device]), "SN1", None, (1, 7), 1.0), "cmsis-dap")
 
     def test_checks_the_serial(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", serial="SN2")
         device.address = 8
-        self.assertIsNone(mp.wait_for_reset(fake_usb([device]), "SN1", None, (1, 7), 0.0))
+        self.assertIsNone(usbio.wait_for_reset(fake_usb([device]), "SN1", None, (1, 7), 0.0))
 
 
 class CommandResetTest(unittest.TestCase):
     def setUp(self):
         self.waited = []
         self.wait_result = "cmsis-dap"
-        original = mp.wait_for_reset
+        original = cli.wait_for_reset
 
         def wait_for_reset(_usb, serial, usb_id, location, _timeout_s):
             self.waited.append((serial, usb_id, location))
             return self.wait_result
 
-        mp.wait_for_reset = wait_for_reset
-        self.addCleanup(setattr, mp, "wait_for_reset", original)
+        cli.wait_for_reset = wait_for_reset
+        self.addCleanup(setattr, cli, "wait_for_reset", original)
 
     def reset(self, devices, usb_id=None):
         args = argparse.Namespace(serial=None, id=usb_id, active=None)
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.command_reset(fake_usb(devices), args)
+            result = cli.command_reset(fake_usb(devices), args)
         self.stdout, self.stderr = stdout.getvalue(), stderr.getvalue()
         return result
 
     def test_sends_the_reset_code_and_waits(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP")
         self.assertEqual(self.reset([device]), 0)
-        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0xB1, 0, None, mp.TIMEOUT_MS)])
+        self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0xB1, 0, None, usbio.TIMEOUT_MS)])
         self.assertEqual(device.writes, [])
         self.assertEqual(self.waited, [("SN1", None, (1, 7))])
         self.assertIn("cmsis-dap personality", self.stdout)
@@ -591,7 +616,7 @@ class CommandResetTest(unittest.TestCase):
         for vid, pid, product in ((0x0483, 0xA038, ""), (0x1209, 0x0001, "OpenMUPP WCH-Link")):
             device = FakeDevice(vid, pid, product)
             self.assertEqual(self.reset([device]), 0)
-            self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0xB1, 0, None, mp.TIMEOUT_MS)])
+            self.assertEqual(device.ctrl_transfers, [(0x40, 0x0E, 0xB1, 0, None, usbio.TIMEOUT_MS)])
 
     def test_stall_is_old_firmware(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", ctrl_error=stall())
@@ -635,40 +660,40 @@ class CommandResetTest(unittest.TestCase):
 
 class BridgeRequestTest(unittest.TestCase):
     def test_modes(self):
-        self.assertEqual(mp.bridge_request("on"), bytes([0x81, 0x01]))
-        self.assertEqual(mp.bridge_request("off"), bytes([0x81, 0x00]))
-        self.assertEqual(mp.bridge_request("auto"), bytes([0x81, 0x02]))
-        self.assertEqual(mp.bridge_request("stored"), bytes([0x81, 0x03]))
+        self.assertEqual(probe.bridge_request("on"), bytes([0x81, 0x01]))
+        self.assertEqual(probe.bridge_request("off"), bytes([0x81, 0x00]))
+        self.assertEqual(probe.bridge_request("auto"), bytes([0x81, 0x02]))
+        self.assertEqual(probe.bridge_request("stored"), bytes([0x81, 0x03]))
 
     def test_store(self):
-        self.assertEqual(mp.bridge_request("off", store=True), bytes([0x81, 0x80]))
-        self.assertEqual(mp.bridge_request("on", store=True), bytes([0x81, 0x81]))
-        self.assertEqual(mp.bridge_request("auto", store=True), bytes([0x81, 0x82]))
+        self.assertEqual(probe.bridge_request("off", store=True), bytes([0x81, 0x80]))
+        self.assertEqual(probe.bridge_request("on", store=True), bytes([0x81, 0x81]))
+        self.assertEqual(probe.bridge_request("auto", store=True), bytes([0x81, 0x82]))
 
 
 class BridgeCheckReplyTest(unittest.TestCase):
     def test_done(self):
-        mp.check_bridge_reply([0x81, 0x00])
+        probe.check_bridge_reply([0x81, 0x00])
 
     def test_no_bridge(self):
-        with self.assertRaisesRegex(mp.ProbeError, "no RISC-V bridge"):
-            mp.check_bridge_reply([0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "no RISC-V bridge"):
+            probe.check_bridge_reply([0xFF])
 
     def test_refused(self):
-        with self.assertRaisesRegex(mp.ProbeError, "status 255"):
-            mp.check_bridge_reply([0x81, 0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "status 255"):
+            probe.check_bridge_reply([0x81, 0xFF])
 
     def test_other_response(self):
         for reply in ([], [0x80, 0x00], [0x81]):
-            with self.assertRaises(mp.ProbeError):
-                mp.check_bridge_reply(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.check_bridge_reply(reply)
 
 
 class BridgeCommandTest(unittest.TestCase):
     def run_main(self, argv, devices):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.main(["bridge", *argv], fake_usb(devices))
+            result = cli.main(["bridge", *argv], fake_usb(devices))
         return result, stdout.getvalue(), stderr.getvalue()
 
     def test_on(self):
@@ -773,7 +798,7 @@ class BridgeCommandTest(unittest.TestCase):
         b = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", serial="B", reply=[0x81, 0x00])
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
-            self.assertEqual(mp.main(["--serial", "B", "bridge", "on"], fake_usb([a, b])), 0)
+            self.assertEqual(cli.main(["--serial", "B", "bridge", "on"], fake_usb([a, b])), 0)
         self.assertEqual(a.writes, [])
 
     def test_id_needs_active_for_a_shared_id(self):
@@ -788,50 +813,50 @@ class BridgeCommandTest(unittest.TestCase):
 
 class PowerCheckReplyTest(unittest.TestCase):
     def test_done(self):
-        mp.check_power_reply([0x82, 0x00, 0xE4, 0x0C])
+        probe.check_power_reply([0x82, 0x00, 0xE4, 0x0C])
 
     def test_old_firmware(self):
-        with self.assertRaisesRegex(mp.ProbeError, "v0.13.0"):
-            mp.check_power_reply([0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "v0.13.0"):
+            probe.check_power_reply([0xFF])
 
     def test_refused_shows_the_voltage(self):
-        with self.assertRaisesRegex(mp.ProbeError, "refused the switch-on.* 3300 mV"):
-            mp.check_power_reply([0x82, 0x01, 0xE4, 0x0C])
+        with self.assertRaisesRegex(probe.ProbeError, "refused the switch-on.* 3300 mV"):
+            probe.check_power_reply([0x82, 0x01, 0xE4, 0x0C])
 
     def test_no_switch(self):
-        with self.assertRaisesRegex(mp.ProbeError, "no power switch"):
-            mp.check_power_reply([0x82, 0xFF, 0x00, 0x00])
+        with self.assertRaisesRegex(probe.ProbeError, "no power switch"):
+            probe.check_power_reply([0x82, 0xFF, 0x00, 0x00])
 
     def test_other_response(self):
         for reply in ([], [0x81, 0x00, 0x00, 0x00], [0x82, 0x00], [0x82, 0x02, 0x00, 0x00]):
-            with self.assertRaises(mp.ProbeError):
-                mp.check_power_reply(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.check_power_reply(reply)
 
 
 class VppCheckReplyTest(unittest.TestCase):
     def test_done(self):
-        mp.check_vpp_reply([0x85, 0x00, 0xE0, 0x2E, 0xE5, 0x2E, 0xC8, 0x2E])
+        probe.check_vpp_reply([0x85, 0x00, 0xE0, 0x2E, 0xE5, 0x2E, 0xC8, 0x2E])
 
     def test_old_firmware(self):
-        with self.assertRaisesRegex(mp.ProbeError, "ID_DAP_Vendor5"):
-            mp.check_vpp_reply([0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "ID_DAP_Vendor5"):
+            probe.check_vpp_reply([0xFF])
 
     def test_errors_show_the_senses(self):
         for status, text in ((1, "refused"), (2, "did not show the level"), (3, "short")):
-            with self.assertRaisesRegex(mp.ProbeError, text + ".*VPP_SENSE 4600 mV, VPP_SENSE2 0 mV"):
-                mp.check_vpp_reply([0x85, status, 0x00, 0x00, 0xF8, 0x11, 0x00, 0x00])
+            with self.assertRaisesRegex(probe.ProbeError, text + ".*VPP_SENSE 4600 mV, VPP_SENSE2 0 mV"):
+                probe.check_vpp_reply([0x85, status, 0x00, 0x00, 0xF8, 0x11, 0x00, 0x00])
 
     def test_other_response(self):
         for reply in ([], [0x84] + [0] * 7, [0x85, 0x00, 0x00], [0x85, 0x04] + [0] * 6):
-            with self.assertRaises(mp.ProbeError):
-                mp.check_vpp_reply(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.check_vpp_reply(reply)
 
 
 class VppCommandTest(unittest.TestCase):
     def run_main(self, argv, devices):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.main(["vpp", *argv], fake_usb(devices))
+            result = cli.main(["vpp", *argv], fake_usb(devices))
         return result, stdout.getvalue(), stderr.getvalue()
 
     def test_on(self):
@@ -840,7 +865,7 @@ class VppCommandTest(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(device.writes, [(0x03, bytes([0x85, 0x01, 0xE0, 0x2E]))])
         # The switch-on can take 2 s
-        self.assertEqual(device.read_timeouts, [mp.VPP_TIMEOUT_MS])
+        self.assertEqual(device.read_timeouts, [probe.VPP_TIMEOUT_MS])
         self.assertIn("VPP: on at 12000 mV", out)
         self.assertIn("VPP_SENSE:  12005 mV", out)
         self.assertIn("VPP_SENSE2: 11976 mV", out)
@@ -864,14 +889,14 @@ class VppCommandTest(unittest.TestCase):
     def test_level_only_with_on(self):
         for argv in (["on"], ["off", "5000"], ["status", "5000"], ["on", "70000"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                mp.main(["vpp", *argv], fake_usb([]))
+                cli.main(["vpp", *argv], fake_usb([]))
 
 
 class PowerCommandTest(unittest.TestCase):
     def run_main(self, argv, devices):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.main(["power", *argv], fake_usb(devices))
+            result = cli.main(["power", *argv], fake_usb(devices))
         return result, stdout.getvalue(), stderr.getvalue()
 
     def test_operations(self):
@@ -928,23 +953,23 @@ class PowerCommandTest(unittest.TestCase):
 
 class UartCheckReplyTest(unittest.TestCase):
     def test_done(self):
-        mp.check_uart_reply([0x86, 0x00, 0x01])
+        probe.check_uart_reply([0x86, 0x00, 0x01])
 
     def test_no_command(self):
-        with self.assertRaisesRegex(mp.ProbeError, "UART_TX_DIR"):
-            mp.check_uart_reply([0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "UART_TX_DIR"):
+            probe.check_uart_reply([0xFF])
 
     def test_other_response(self):
         for reply in ([], [0x84, 0x00, 0x00], [0x86, 0x00], [0x86, 0xFF, 0x00], [0x86, 0x00, 0x02]):
-            with self.assertRaises(mp.ProbeError):
-                mp.check_uart_reply(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.check_uart_reply(reply)
 
 
 class UartCommandTest(unittest.TestCase):
     def run_main(self, argv, devices):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.main(["uart", *argv], fake_usb(devices))
+            result = cli.main(["uart", *argv], fake_usb(devices))
         return result, stdout.getvalue(), stderr.getvalue()
 
     def test_modes(self):
@@ -966,27 +991,27 @@ class UartCommandTest(unittest.TestCase):
 
 class VppSettingCheckReplyTest(unittest.TestCase):
     def test_done(self):
-        mp.check_vpp_setting_reply([0x83, 0x00, 0x01])
+        probe.check_vpp_setting_reply([0x83, 0x00, 0x01])
 
     def test_no_command(self):
-        with self.assertRaisesRegex(mp.ProbeError, "ID_DAP_Vendor3"):
-            mp.check_vpp_setting_reply([0xFF])
+        with self.assertRaisesRegex(probe.ProbeError, "ID_DAP_Vendor3"):
+            probe.check_vpp_setting_reply([0xFF])
 
     def test_failed_store(self):
-        with self.assertRaisesRegex(mp.ProbeError, "store"):
-            mp.check_vpp_setting_reply([0x83, 0xFF, 0x00])
+        with self.assertRaisesRegex(probe.ProbeError, "store"):
+            probe.check_vpp_setting_reply([0x83, 0xFF, 0x00])
 
     def test_other_response(self):
         for reply in ([], [0x84, 0x00, 0x00], [0x83, 0x00], [0x83, 0x00, 0x02]):
-            with self.assertRaises(mp.ProbeError):
-                mp.check_vpp_setting_reply(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.check_vpp_setting_reply(reply)
 
 
 class VppSettingCommandTest(unittest.TestCase):
     def run_main(self, argv, devices):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = mp.main(["vpp-setting", *argv], fake_usb(devices))
+            result = cli.main(["vpp-setting", *argv], fake_usb(devices))
         return result, stdout.getvalue(), stderr.getvalue()
 
     def test_operations(self):
@@ -1007,44 +1032,44 @@ class VppSettingCommandTest(unittest.TestCase):
 
 class IdReportLinesTest(unittest.TestCase):
     def test_known_board_and_adapter(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 1, 1, 5, 1]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 1, 5, 1]))
         self.assertEqual(lines, ["Board:    OpenMUPP v1, revision 1", "Adapter:  slot 5, pin-header adapter", "Connect:  allowed"])
 
     def test_no_adapter(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 1, 0, 0, 1]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 0, 0, 1]))
         self.assertEqual(lines[1], "Adapter:  no adapter")
 
     def test_free_slot(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 1, 3, 6, 1]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 3, 6, 1]))
         self.assertEqual(lines[1], "Adapter:  slot 6, unknown (free slot)")
 
     def test_adapter_fault_refuses(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 1, 2, 0, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 2, 0, 0]))
         self.assertEqual(lines[1:], ["Adapter:  fault: pin shorted to GND", "Connect:  refused: adapter fault"])
 
     def test_board_revision_2_has_the_tx_pull_up(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 2, 1, 5, 1]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 2, 1, 5, 1]))
         self.assertEqual(lines, ["Board:    OpenMUPP v1, revision 2 (pull-up on UART TX)", "Adapter:  slot 5, pin-header adapter", "Connect:  allowed"])
 
     def test_unknown_board_revision_refuses(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 3, 1, 4, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 3, 1, 4, 0]))
         self.assertEqual(lines[0], "Board:    unknown revision (slot 3, unknown)")
         self.assertEqual(lines[2], "Connect:  refused: unknown board revision")
 
     def test_adapter_fault_on_an_unknown_board_gives_the_adapter_fault(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 1, 3, 2, 0, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 3, 2, 0, 0]))
         self.assertEqual(lines[2], "Connect:  refused: adapter fault")
 
     def test_board_fault_names_the_adc(self):
-        lines = mp.id_report_lines(bytes([0x84, 0, 2, 0, 1, 5, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 2, 0, 1, 5, 0]))
         self.assertEqual(lines[0], "Board:    unknown revision (fault: pin shorted to GND, or the ADC failed)")
 
     def test_failed_adc(self):
-        lines = mp.id_report_lines(bytes([0x84, 0xFF, 1, 1, 0, 0, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0xFF, 1, 1, 0, 0, 0]))
         self.assertEqual(lines[1:], ["Adapter:  the ADC failed", "Connect:  refused: the ADC failed"])
 
     def test_no_id_report(self):
-        lines = mp.id_report_lines(bytes([0xFF]))
+        lines = probe.id_report_lines(bytes([0xFF]))
         self.assertEqual(len(lines), 1)
         self.assertIn("no board ID", lines[0])
 
@@ -1052,7 +1077,7 @@ class IdReportLinesTest(unittest.TestCase):
 class PowerReportLinesTest(unittest.TestCase):
     @staticmethod
     def lines(millivolts, state):
-        return mp.power_report_lines(bytes([0x82, 0]) + millivolts.to_bytes(2, "little") + bytes([state]))
+        return probe.power_report_lines(bytes([0x82, 0]) + millivolts.to_bytes(2, "little") + bytes([state]))
 
     def test_target_with_own_supply(self):
         self.assertEqual(self.lines(3300, 0), ["Supply:   off", "VTREF:    3300 mV, target supply found (above 1000 mV)"])
@@ -1072,21 +1097,21 @@ class PowerReportLinesTest(unittest.TestCase):
         self.assertEqual(self.lines(0, 0)[1], "VTREF:    0 mV (no sense, or the measurement failed)")
 
     def test_firmware_without_state(self):
-        lines = mp.power_report_lines(bytes([0x82, 0, 0xE4, 0x0C]))
+        lines = probe.power_report_lines(bytes([0x82, 0, 0xE4, 0x0C]))
         self.assertEqual(lines, ["Supply:   unknown (the firmware sends no state: update it)", "VTREF:    3300 mV"])
 
     def test_no_command(self):
-        lines = mp.power_report_lines([0xFF])
+        lines = probe.power_report_lines([0xFF])
         self.assertEqual(len(lines), 1)
         self.assertIn("no ID_DAP_Vendor2", lines[0])
 
     def test_check(self):
-        mp.check_power_status_reply([0xFF])
-        mp.check_power_status_reply([0x82, 0, 0, 0, 0])
-        mp.check_power_status_reply([0x82, 0, 0, 0])
+        probe.check_power_status_reply([0xFF])
+        probe.check_power_status_reply([0x82, 0, 0, 0, 0])
+        probe.check_power_status_reply([0x82, 0, 0, 0])
         for reply in ([0x82, 0, 0], [0x82, 0xFF, 0, 0, 0], [0x81, 0, 0, 0, 0]):
-            with self.assertRaises(mp.ProbeError):
-                mp.check_power_status_reply(reply)
+            with self.assertRaises(probe.ProbeError):
+                probe.check_power_status_reply(reply)
 
 
 class CommandAdapterTest(unittest.TestCase):
@@ -1105,7 +1130,7 @@ class CommandAdapterTest(unittest.TestCase):
     def run_adapter(self, device):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = mp.main(["adapter"], usb=fake_usb([device]))
+            code = cli.main(["adapter"], usb=fake_usb([device]))
         return code, out.getvalue()
 
     def test_prints_version_board_and_adapter(self):

@@ -62,3 +62,6 @@ CMakeUserPresets.json
 # Python
 __pycache__/
 *.pyc
+.pytest_cache/
+*.egg-info/
+/host/dist/

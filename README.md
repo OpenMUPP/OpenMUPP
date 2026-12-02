@@ -274,12 +274,23 @@ See [docs/boards.md](docs/boards.md) for the board definitions and how to add a 
 
 ## Tools
 
-The host tools in `tools/` need Python 3.
-Each script is executable, for example `tools/mupp_probe.py show`. On Windows, start it with `py`.
+The Python package `openmupp` in `host/` gives the command `mupp`.
+It needs Python 3.9 or later. To install it, run this command in the root of the repository:
 
-| Script | Function | Needs |
+```sh
+pipx install ./host
+```
+
+The package installs `pyusb`, `pyserial` and `libusb-package`. On Windows, `libusb-package` supplies libusb.
+`tools/mupp_probe.py` runs the same commands from the checkout without an installation, for example `tools/mupp_probe.py show`.
+See [host/README.md](host/README.md) for the tests of the package.
+
+The other host tools in `tools/` need Python 3.
+Each script is executable. On Windows, start it with `py`.
+
+| Tool | Function | Needs |
 |---|---|---|
-| `tools/mupp_probe.py` | `show` lists the probes and their personality. `switch <personality>` switches a multi image to `versaloon`, `cmsis-dap` or `wch-link`. `switch bootloader` starts the bootloader. `bridge off`, `on`, `auto` and `stored` set the mode of the RISC-V bridge of a CMSIS-DAP image. `bridge --store` also stores the mode: the mode after a USB reset and at power-up (see [docs/cmsis-dap.md](docs/cmsis-dap.md#bridge-switch)). `power on` switches the target supply of a CMSIS-DAP image on at 3.3 V, `off` switches it off, and `status` shows the target voltage (see [docs/cmsis-dap.md](docs/cmsis-dap.md#target-power)). `vpp on <mV>`, `off` and `status` set or show VPP on OpenMUPP v1, for the hardware test (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-control)). `vpp-setting on`, `off` and `status` store or show the setting "VPP without an adapter" (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-without-an-adapter)). `uart normal`, `single` and `status` set or show the wire mode of the UART on OpenMUPP v1 (see [docs/cmsis-dap.md](docs/cmsis-dap.md#uart-wire-mode)). `adapter` shows the firmware version, the board revision and the adapter of a CMSIS-DAP image (see [docs/cmsis-dap.md](docs/cmsis-dap.md#board-id-and-adapter-id)). `reset` resets the probe in each personality (see [docs/usb-device.md](docs/usb-device.md#switch-request-on-ep0)). `--id VID:PID` selects a probe by its USB ID. | `pyusb` |
+| `mupp` (or `tools/mupp_probe.py`) | `show` lists the probes and their personality. `switch <personality>` switches a multi image to `versaloon`, `cmsis-dap` or `wch-link`. `switch bootloader` starts the bootloader. `bridge off`, `on`, `auto` and `stored` set the mode of the RISC-V bridge of a CMSIS-DAP image. `bridge --store` also stores the mode: the mode after a USB reset and at power-up (see [docs/cmsis-dap.md](docs/cmsis-dap.md#bridge-switch)). `power on` switches the target supply of a CMSIS-DAP image on at 3.3 V, `off` switches it off, and `status` shows the target voltage (see [docs/cmsis-dap.md](docs/cmsis-dap.md#target-power)). `vpp on <mV>`, `off` and `status` set or show VPP on OpenMUPP v1, for the hardware test (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-control)). `vpp-setting on`, `off` and `status` store or show the setting "VPP without an adapter" (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-without-an-adapter)). `uart normal`, `single` and `status` set or show the wire mode of the UART on OpenMUPP v1 (see [docs/cmsis-dap.md](docs/cmsis-dap.md#uart-wire-mode)). `adapter` shows the firmware version, the board revision and the adapter of a CMSIS-DAP image (see [docs/cmsis-dap.md](docs/cmsis-dap.md#board-id-and-adapter-id)). `reset` resets the probe in each personality (see [docs/usb-device.md](docs/usb-device.md#switch-request-on-ep0)). `--id VID:PID` selects a probe by its USB ID. | `pyusb` |
 | `tools/mupp_combine_images.py` | Combines the bootloader and an application image into one flash image from `0x08000000`, for a new board. The build uses it to make `openmupp-with-bootloader.bin`. | none |
 
 [docs/test-tools.md](docs/test-tools.md) describes the hardware tests, the benchmarks and the decoders in `tools/hwtest/` and `tools/analysis/`.
