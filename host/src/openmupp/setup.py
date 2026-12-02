@@ -55,8 +55,10 @@ def install_rules(sources=None, rules_dir=RULES_DIR):
         return False
     result = subprocess.run(argv)
     if result.returncode != 0:
-        # pkexec gives 126 when the user cancels the dialog, and 127 when the user is not authorized
-        print("The installation failed (exit code %d)" % result.returncode, file=sys.stderr)
+        # pkexec gives 126 when the user cancels the dialog, and 127 when the user is not authorized. It writes its
+        # own reason to file descriptor 2, which mupp-gui does not see, so the text tells the reason.
+        reasons = {126: "the password dialog was cancelled", 127: "not authorized to install the udev rules"} if argv[0] == "pkexec" else {}
+        print("The installation failed (exit code %d)%s" % (result.returncode, ": " + reasons[result.returncode] if result.returncode in reasons else ""), file=sys.stderr)
         return False
     return True
 

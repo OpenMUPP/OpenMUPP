@@ -3,6 +3,7 @@
 
 import gzip
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -23,7 +24,7 @@ from openmupp.gui.window import MainWindow  # noqa: E402
 from openmupp.probe import STATUS_FIELDS  # noqa: E402
 from test_image import DATA  # noqa: E402
 from test_update import SERIAL, V1_VERSION, World, v1_image  # noqa: E402
-from openmupp import update  # noqa: E402
+from openmupp import setup, update  # noqa: E402
 from openmupp.update import dfu  # noqa: E402
 from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, FakeUsbError, fake_usb  # noqa: E402
 
@@ -252,3 +253,65 @@ class MainWindowTest(unittest.TestCase):
             self.assertIn("update is running", message.call_args[0][2])
             release.set()
             self.wait_for(lambda: self.window.result.text().startswith("Failed: "), 15.0)
+
+    def setup_window(self, linux):
+        """A new window with the setup panel of Linux or of another system."""
+        with mock.patch.object(setup, "is_linux", return_value=linux):
+            self.window.close()
+            self.window = MainWindow(fake_usb(self.devices))
+            self.window.show()
+        return {button.text(): button for button in self.window.setup_buttons}
+
+    def test_other_systems_have_no_install(self):
+        self.assertEqual(list(self.setup_window(False)), ["Check setup"])
+
+    def test_setup_shows_a_missing_rule_and_installs_it(self):
+        setup_buttons = self.setup_window(True)
+        problems = [["No udev rules 70-openmupp-test.rules: run 'mupp setup'"]]
+        with mock.patch.object(setup, "is_linux", return_value=True), \
+                mock.patch.object(setup, "rules_problems", side_effect=lambda: problems[-1]), \
+                mock.patch.object(setup, "install_rules", side_effect=lambda: problems.append([]) or True) as install:
+            setup_buttons["Check setup"].click()
+            self.wait_for(lambda: "No udev rules 70-openmupp-test.rules" in self.window.setup_text.text())
+            setup_buttons["Install udev rules"].click()
+            self.wait_for(lambda: "No problems found" in self.window.setup_text.text())
+        install.assert_called_once_with()
+        self.assertIn("The udev rules are installed", self.window.result.text())
+        self.assertTrue(all(button.isEnabled() for button in setup_buttons.values()))
+
+    def failed_pkexec(self, run):
+        """Patches of a user with pkexec, whose pkexec run gives run()."""
+        return (mock.patch.object(setup.os, "geteuid", return_value=1000, create=True),
+                mock.patch.object(setup.shutil, "which", return_value="/usr/bin/pkexec"),
+                mock.patch.object(setup.subprocess, "run", side_effect=run))
+
+    def test_cancelled_install(self):
+        setup_buttons = self.setup_window(True)
+        problems = ["No udev rules 70-openmupp-test.rules: run 'mupp setup'"]
+        euid, which, run = self.failed_pkexec(lambda argv: subprocess.CompletedProcess(argv, 126))
+        with mock.patch.object(setup, "is_linux", return_value=True), mock.patch.object(setup, "rules_problems", return_value=problems), \
+                euid, which, run:
+            setup_buttons["Install udev rules"].click()
+            self.wait_for(lambda: "No udev rules 70-openmupp-test.rules" in self.window.setup_text.text())
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "))
+        text = self.window.result.text()
+        self.assertIn("the password dialog was cancelled", text)
+        self.assertIn("sudo install -m 644", text)
+
+    def test_close_waits_for_the_password_dialog(self):
+        setup_buttons = self.setup_window(True)
+        answer = threading.Event()
+
+        def dialog(argv):
+            answer.wait(10)
+            return subprocess.CompletedProcess(argv, 126)
+
+        euid, which, run = self.failed_pkexec(dialog)
+        with mock.patch.object(setup, "is_linux", return_value=True), euid, which, run, \
+                mock.patch("openmupp.gui.window.QMessageBox.information") as message:
+            setup_buttons["Install udev rules"].click()
+            self.window.close()
+            self.assertTrue(self.window.isVisible())
+            self.assertIn("password dialog", message.call_args[0][2])
+            answer.set()
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "))

@@ -4,7 +4,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from openmupp import setup
 from openmupp.gui import actions, poll
 from test_update import SERIAL, World, v1_image
 from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, fake_usb
@@ -99,3 +101,31 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(actions.recovery_command("A", ["update", "--file", "a.bin"], "mini"), "mupp --serial A update --file a.bin --board mini")
         self.assertEqual(actions.recovery_command("A", ["update", "--file", "a.bin"], None), "mupp --serial A update --file a.bin")
         self.assertIsNone(actions.recovery_command("A", ["update", "latest"], "mini"))
+
+
+class SetupTest(unittest.TestCase):
+    def test_install_only_on_linux(self):
+        with mock.patch.object(setup, "is_linux", return_value=True):
+            self.assertEqual(actions.setup_actions(), [("Check setup", ["setup", "--check"]), ("Install udev rules", ["setup"])])
+        with mock.patch.object(setup, "is_linux", return_value=False):
+            self.assertEqual(actions.setup_actions(), [("Check setup", ["setup", "--check"])])
+
+    def test_check_without_a_probe_selection(self):
+        with mock.patch.object(setup, "is_linux", return_value=False):
+            ok, text = actions.run_action(fake_usb([cmsis_dap()]), None, actions.SETUP_CHECK)
+        self.assertTrue(ok, text)
+        self.assertEqual(text, "Probes found: 1\nNo problems found")
+
+    def test_missing_rules(self):
+        problems = ["No udev rules 70-openmupp-test.rules: run 'mupp setup'"]
+        with mock.patch.object(setup, "is_linux", return_value=True), mock.patch.object(setup, "rules_problems", return_value=problems):
+            ok, text = actions.run_action(fake_usb([]), None, actions.SETUP_CHECK)
+        self.assertFalse(ok)
+        self.assertIn("No udev rules 70-openmupp-test.rules", text)
+
+    def test_install(self):
+        with mock.patch.object(setup, "is_linux", return_value=True), mock.patch.object(setup, "install_rules", return_value=True) as install:
+            ok, text = actions.run_action(fake_usb([]), None, ["setup"])
+        self.assertTrue(ok)
+        install.assert_called_once_with()
+        self.assertIn("The udev rules are installed", text)
