@@ -116,6 +116,15 @@ class RealImagesTest(unittest.TestCase):
         image.check(image.Image(padded, None), "mini")
         self.assert_refused(image.Image(restamp(padded + b"\xff" * 4), None), "mini", "the image is %d bytes" % (limit + 4))
 
+    def test_app_32k_link(self):
+        # The flash vectors of an app-32k link point 0x6000 further
+        data = bytearray(self.mini.data)
+        for offset in range(4, 0x130, 4):
+            vector = struct.unpack_from("<I", data, offset)[0]
+            if image.FLASH_BASE <= vector < image.FLASH_BASE + 0x10000:
+                struct.pack_into("<I", data, offset, vector + 0x6000)
+        self.assert_refused(image.Image(restamp(data), None), "mini", "an app-32k image?")
+
     def test_unknown_board(self):
         with self.assertRaisesRegex(image.ImageError, "does not know the board 'weacth523'"):
             image.check(self.mini, "weacth523")

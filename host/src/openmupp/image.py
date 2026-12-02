@@ -21,6 +21,8 @@ import struct
 from typing import NamedTuple, Optional
 
 FLASH_BASE = 0x08000000
+# The start of the app-32k image (CMakeLists.txt, MUPP_APP_OFFSET_app-32k)
+APP_32K_START = FLASH_BASE + 0x8000
 APP_8K = "app-8k"
 
 MAGIC = 0x314C5356
@@ -243,6 +245,10 @@ def header_errors(data, base, max_length, arch):
     reset = _word(data, 4)
     if not reset & 1 or not base <= (reset & ~1) < base + length:
         errors.append("the reset vector 0x%08X is not odd or not inside the image" % reset)
+    elif base < APP_32K_START <= reset & ~1:
+        # The start-up code follows the vector table (.after_vectors), so the
+        # reset handler of an app-8k image is in its first few KB.
+        errors.append("the reset vector 0x%08X points into the app-32k area (an app-32k image?)" % reset)
     return errors
 
 

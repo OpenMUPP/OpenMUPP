@@ -39,8 +39,7 @@ The main [README](https://github.com/OpenMUPP/OpenMUPP#tools) describes each com
 `openmupp.image` accepts only `app-8k` images, because the updater writes only through `openmupp-bootloader`.
 The size limit is 248 KB on OpenMUPP v1 and 56 KB on the STM32F1 boards, as in the bootloader.
 An STM32F1 image larger than 55 KB has no settings page. Its update erases the stored settings, which it does not use.
-A `.bin` file has no address. Thus the module cannot find an `app-32k` `.bin` file that has a valid header.
-Use the `.hex` file, or the `.bin` file of a release.
+The module refuses an `app-32k` image by its reset vector, also as a `.bin` file.
 
 ## Tests
 
