@@ -231,6 +231,16 @@ class CommandUpdateTest(unittest.TestCase):
         self.assertIn("Writing %d bytes ..." % len(v1_image().data), out)
         self.assertIn("The probe runs firmware %s" % V1_VERSION, out)
 
+    def test_progress_callback(self):
+        world = World("openmuppv1")
+        steps = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["update", "--file", self.write_image(v1_image().data)], usb=world.usb(), progress=lambda *step: steps.append(step))
+        self.assertEqual(code, 0)
+        self.assertEqual([step for step, _done, _total in steps if step != update.WRITE], [update.CHECK, update.BOOTLOADER_STEP, update.RESTART, update.VERSION])
+        total = len(v1_image().data)
+        self.assertEqual((steps[2], steps[-3]), ((update.WRITE, 0, total), (update.WRITE, total, total)))
+
     def test_failure_tells_to_run_again(self):
         world = World("openmuppv1")
         world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
@@ -352,6 +362,11 @@ class CommandUpdateLatestTest(unittest.TestCase):
         code, _out, err = self.run_cli(world, ["update", "latest"])
         self.assertEqual(code, 1)
         self.assertIn("Run 'mupp update --file %s --board openmuppv1'" % Path(self.cache, VERSION, self.entry["file"]), err)
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        code, _out, err = self.run_cli(world, ["update", "latest", "--serial", SERIAL])
+        self.assertEqual(code, 1)
+        self.assertIn("Run 'mupp update --file %s --board openmuppv1 --serial %s'" % (Path(self.cache, VERSION, self.entry["file"]), SERIAL), err)
 
     def test_options(self):
         for argv in (["update"], ["update", "latest", "--file", "x.bin"], ["update", "--check", "latest"],

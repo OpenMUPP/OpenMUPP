@@ -10,7 +10,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QMainWindow,
+    QFileDialog,
+    QProgressBar,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -18,11 +21,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..cli import UPDATE_STEPS
 from ..probe import SUPPLY_FAULT_TEXT
+from ..update import WRITE
 
 # The fields of read_status() that only a CMSIS-DAP read with a claim of the interface gives
 DAP_FIELDS = ("adapter", "supply", "supply_fault", "vtref_mv", "bridge", "uart")
-from .actions import actions, run_action, status_lines
+from .actions import actions, can_read_release, recovery_command, run_action, status_lines, update_arguments
 from .poll import COLUMNS, poll, row_texts
 
 # libusb has no hot-plug events on Windows, so the worker polls
@@ -35,6 +40,8 @@ class ProbeWorker(QObject):
 
     probes = Signal(object, str)
     done = Signal(bool, str)
+    # (step, done, total) of an update, see update.update()
+    progress = Signal(str, int, int)
 
     def __init__(self, usb):
         super().__init__()
@@ -67,7 +74,7 @@ class ProbeWorker(QObject):
     @Slot(object, object)
     def run(self, serial, arguments):
         """Runs an action, then reads the fields again. The poll waits, because it runs in the same thread."""
-        self.done.emit(*run_action(self.usb, serial, arguments))
+        self.done.emit(*run_action(self.usb, serial, arguments, self.progress.emit))
         self.refresh(serial)
 
 
@@ -97,6 +104,24 @@ class MainWindow(QMainWindow):
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.clicked.connect(self.refresh_clicked)
         self.button_actions = []
+
+        # The firmware panel. The installed version is in the status panel.
+        self.firmware = QLabel()
+        self.firmware.setWordWrap(True)
+        self.update_bar = QProgressBar()
+        self.update_bar.hide()
+        self.check_button = QPushButton("Check latest")
+        self.check_button.clicked.connect(lambda: self.start_action("Checking the latest release", ["update", "--check"]))
+        self.latest_button = QPushButton("Update")
+        self.latest_button.setToolTip("Update to the latest release")
+        self.latest_button.clicked.connect(self.update_latest_clicked)
+        self.file_button = QPushButton("Update from file")
+        self.file_button.clicked.connect(self.update_file_clicked)
+        firmware_buttons = QHBoxLayout()
+        for button in (self.check_button, self.latest_button, self.file_button):
+            firmware_buttons.addWidget(button)
+        # The board of each serial number from an earlier identity, for an update of a probe in the bootloader
+        self.boards = {}
         # The serial numbers of the probes with a supply fault that the user did not clear yet
         self.faults = set()
         self.busy = False
@@ -114,6 +139,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.status)
         layout.addWidget(self.refresh_button)
         layout.addLayout(self.buttons)
+        layout.addWidget(self.firmware)
+        layout.addLayout(firmware_buttons)
+        layout.addWidget(self.update_bar)
         layout.addWidget(self.result)
         central = QWidget()
         central.setLayout(layout)
@@ -128,7 +156,9 @@ class MainWindow(QMainWindow):
         self.worker.probes.connect(self.show_probes)
         self.worker.done.connect(self.action_done)
         self.action.connect(self.worker.run)
+        self.worker.progress.connect(self.show_progress)
         self.refresh.connect(self.worker.refresh)
+        self.set_firmware_buttons()
         self.poll_thread.start()
 
     def selected_serial(self):
@@ -144,6 +174,7 @@ class MainWindow(QMainWindow):
             return
         self.selected = serial
         self.dap = None
+        self.firmware.setText("")
         if serial is not None:
             self.refresh.emit(serial)
 
@@ -188,6 +219,8 @@ class MainWindow(QMainWindow):
         for row, status in enumerate(rows):
             for column, text in enumerate(row_texts(status)):
                 self.table.setItem(row, column, QTableWidgetItem(text))
+            if status["serial"] is not None and status["board"] is not None:
+                self.boards[status["serial"]] = status["board"]
             if status["serial"] is not None and status["serial"] == selected:
                 self.table.selectRow(row)
                 current = status
@@ -199,6 +232,7 @@ class MainWindow(QMainWindow):
     def show_status(self, status):
         """Fills the status panel and the action buttons for the selected probe, or empties them."""
         self.current = status
+        self.set_firmware_buttons()
         if status is None:
             self.status.setText("Select a probe")
             self.set_buttons([])
@@ -227,7 +261,10 @@ class MainWindow(QMainWindow):
 
     def set_busy(self, busy):
         self.busy = busy
+        # The worker does the action, so it also does no poll until the action ends
+        self.table.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
+        self.set_firmware_buttons()
         for index in range(self.buttons.count()):
             self.buttons.itemAt(index).widget().setEnabled(not busy)
 
@@ -246,9 +283,54 @@ class MainWindow(QMainWindow):
         self.result.setText("%s ..." % label)
         self.action.emit(serial, arguments)
 
+    def set_firmware_buttons(self):
+        status = self.current
+        self.file_button.setEnabled(status is not None and not self.busy)
+        for button in (self.check_button, self.latest_button):
+            button.setEnabled(status is not None and not self.busy and can_read_release(status))
+
+    def ask_file(self):
+        """The path of the image that the user selects, or None."""
+        path, _filter = QFileDialog.getOpenFileName(self, "Firmware image", "", "Firmware images (*.bin *.hex)")
+        return path or None
+
+    def update_latest_clicked(self):
+        self.start_update(None)
+
+    def update_file_clicked(self):
+        path = self.ask_file()
+        if path is not None:
+            self.start_update(path)
+
+    def start_update(self, path):
+        if self.current is None:
+            return
+        self.update_bar.setRange(0, 0)
+        self.update_bar.show()
+        self.start_action("Update", update_arguments(self.current, self.boards.get(self.current["serial"]), path))
+
+    @Slot(str, int, int)
+    def show_progress(self, step, done, total):
+        if step == WRITE and total:
+            self.update_bar.setRange(0, total)
+            self.update_bar.setValue(done)
+            self.result.setText("Writing %d bytes ..." % total)
+        else:
+            self.update_bar.setRange(0, 0)
+            self.result.setText(UPDATE_STEPS.get(step, step) + " ...")
+
     @Slot(bool, str)
     def action_done(self, ok, text):
         serial, arguments = self.pending
+        self.update_bar.hide()
+        if arguments[0] == "update":
+            if "--check" in arguments:
+                self.firmware.setText(text)
+            elif not ok and "stays in the bootloader" in text:
+                # The output of mupp tells how to recover. This command line makes "run the same command again" exact.
+                command = recovery_command(serial, arguments, self.boards.get(serial))
+                if command is not None:
+                    text += "\nTo complete the update in a terminal: " + command
         # The reply of each power operation takes the one-shot fault report, so the next poll does not see it
         if arguments[0] == "power" and SUPPLY_FAULT_TEXT in text:
             self.faults.add(serial)
@@ -258,6 +340,12 @@ class MainWindow(QMainWindow):
         self.result.setText(text if ok else "Failed: " + text)
 
     def closeEvent(self, event):
+        # quit() does not stop a running update, so wait() would freeze the window until its end. A forced quit then
+        # stops the write in the middle.
+        if self.busy and self.pending[1][0] == "update":
+            QMessageBox.information(self, "Update", "An update is running. Close the window after it ends, else the probe can stay in the bootloader.")
+            event.ignore()
+            return
         self.poll_thread.quit()
         self.poll_thread.wait()
         super().closeEvent(event)

@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests of the mupp-gui window. They skip when PySide6 is not installed."""
 
+import gzip
 import os
+import tempfile
+import threading
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 # No display in CI
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,6 +21,10 @@ except ImportError as error:
 
 from openmupp.gui.window import MainWindow  # noqa: E402
 from openmupp.probe import STATUS_FIELDS  # noqa: E402
+from test_image import DATA  # noqa: E402
+from test_update import SERIAL, V1_VERSION, World, v1_image  # noqa: E402
+from openmupp import update  # noqa: E402
+from openmupp.update import dfu  # noqa: E402
 from test_mupp import DAP_IDENTITY_REPLY, DAP_REPLIES, IDENTITY_REPLY, FakeDevice, FakeUsbError, fake_usb  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
@@ -167,3 +176,79 @@ class MainWindowTest(unittest.TestCase):
         claims, identities = device.interface_calls.count("claim"), len(device.ctrl_transfers)
         self.wait_for(lambda: len(device.ctrl_transfers) >= identities + 2)
         self.assertEqual(device.interface_calls.count("claim"), claims)
+
+    def start_world(self, world, name="openmupp-app-8k.bin", data=None):
+        """A window on the USB devices of world, with the probe selected. ask_file() gives an image with data."""
+        self.window.close()
+        self.window = MainWindow(world.usb())
+        self.window.show()
+        self.wait_for(lambda: self.window.table.rowCount() == 1)
+        self.window.table.selectRow(0)
+        self.wait_for(lambda: self.window.file_button.isEnabled())
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name, name)
+        path.write_bytes(v1_image().data if data is None else data)
+        self.window.ask_file = lambda: str(path)
+        steps = []
+        self.window.worker.progress.connect(lambda *step: steps.append(step))
+        return steps
+
+    def test_update_from_file(self):
+        steps = self.start_world(World("openmuppv1"))
+        self.window.file_button.click()
+        # The other actions wait for the end of the update
+        self.assertFalse(self.window.table.isEnabled())
+        self.assertFalse(any(button.isEnabled() for button in (self.window.refresh_button, self.window.file_button, self.window.latest_button)))
+        self.wait_for(lambda: "The probe runs firmware %s" % V1_VERSION in self.window.result.text(), 15.0)
+        total = len(v1_image().data)
+        self.wait_for(lambda: (update.WRITE, total, total) in steps)
+        self.assertEqual(steps[0][0], update.CHECK)
+        self.assertTrue(self.window.update_bar.isHidden())
+        self.assertTrue(self.window.table.isEnabled())
+        self.wait_for(lambda: texts(self.window.table)[0][3] == V1_VERSION)
+
+    def test_failed_update_shows_the_recovery_command(self):
+        world = World("openmuppv1")
+        world.bootloader.run_work = lambda: setattr(world.bootloader, "state", dfu.STATE_ERROR) or setattr(world.bootloader, "status", dfu.STATUS_VERIFY)
+        self.start_world(world)
+        self.window.file_button.click()
+        self.wait_for(lambda: self.window.result.text().startswith("Failed: "), 15.0)
+        text = self.window.result.text()
+        self.assertIn("The probe stays in the bootloader. Run the same command again", text)
+        self.assertIn("To complete the update in a terminal: mupp --serial %s update --file " % SERIAL, text)
+        self.assertTrue(text.endswith(" --board openmuppv1"), text)
+        # The probe in the bootloader cannot tell its personalities: only the update from a file stays
+        self.wait_for(lambda: texts(self.window.table)[0][2] == "bootloader")
+        self.assertTrue(self.window.file_button.isEnabled())
+        self.assertFalse(self.window.latest_button.isEnabled())
+        self.assertEqual(self.window.boards[SERIAL], "openmuppv1")
+
+    def test_failed_stm32f1_update_gives_the_board(self):
+        # The STM32F1 bootloader cannot tell its board: the recovery command must give it
+        hex_text = gzip.decompress((DATA / "mini-cmsis-dap-app-8k.hex.gz").read_bytes())
+        self.start_world(World("mini"), "openmupp-app-8k.hex", hex_text)
+        with mock.patch.object(update, "_write_an3155", side_effect=update.UpdateError("the write failed", True)):
+            self.window.file_button.click()
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "), 15.0)
+        text = self.window.result.text()
+        self.assertIn("Run the same command again with --board mini", text)
+        self.assertIn("To complete the update in a terminal: mupp --serial %s update --file " % SERIAL, text)
+        self.assertTrue(text.endswith(".hex --board mini"), text)
+
+    def test_close_waits_for_the_update(self):
+        release = threading.Event()
+
+        def slow_write(*_args):
+            release.wait(10)
+            raise update.UpdateError("stopped by the test", True)
+
+        self.start_world(World("openmuppv1"))
+        with mock.patch.object(update, "_write_dfu", side_effect=slow_write), mock.patch("openmupp.gui.window.QMessageBox.information") as message:
+            self.window.file_button.click()
+            self.wait_for(lambda: self.window.update_bar.maximum() > 0 or "Writing" in self.window.result.text())
+            self.window.close()
+            self.assertTrue(self.window.isVisible())
+            self.assertIn("update is running", message.call_args[0][2])
+            release.set()
+            self.wait_for(lambda: self.window.result.text().startswith("Failed: "), 15.0)

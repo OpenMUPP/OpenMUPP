@@ -244,6 +244,7 @@ The unit tests in host/tests need no pyusb and no hardware.
 """
 
 import argparse
+import functools
 import json
 import sys
 
@@ -659,7 +660,8 @@ def release_image(usb, args):
     return releases.download(found, entry)
 
 
-def command_update(usb, args):
+def command_update(usb, args, report=None):
+    """report(step, done, total) gets each progress step of the update, for the GUI."""
     path = args.file
     if path is None:
         try:
@@ -681,6 +683,8 @@ def command_update(usb, args):
     open_line = [False]
 
     def progress(step, done, total):
+        if report is not None:
+            report(step, done, total)
         if step != updater.WRITE:
             print(UPDATE_STEPS[step] + " ...")
         elif done == 0:
@@ -697,7 +701,9 @@ def command_update(usb, args):
         print("The update failed: %s" % error, file=sys.stderr)
         if error.retry and args.file is None:
             # The bootloader cannot tell the personalities: write the downloaded image
-            print("The probe stays in the bootloader. Run 'mupp update --file %s --board %s'" % (path, error.board), file=sys.stderr)
+            # With --serial, the hint keeps it: other probes can be connected (mupp-gui always gives it)
+            serial = " --serial %s" % args.serial if args.serial else ""
+            print("The probe stays in the bootloader. Run 'mupp update --file %s --board %s%s'" % (path, error.board, serial), file=sys.stderr)
         elif error.retry:
             # The STM32F1 bootloader cannot tell the board
             board = " --board %s" % error.board if args.board is None and image.TARGETS[error.board].arch == "cortex-m3" else ""
@@ -715,7 +721,8 @@ def add_selection_options(parser, default):
     parser.add_argument("--active", default=default, choices=sorted(set(PERSONALITIES) - {BOOTLOADER}), help="the personality of a dongle with an unknown --id")
 
 
-def main(argv=None, usb=None):
+def main(argv=None, usb=None, progress=None):
+    """Runs the mupp command line argv. progress(step, done, total) gets the progress of "update" (see update.update())."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_selection_options(parser, None)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -768,4 +775,4 @@ def main(argv=None, usb=None):
         parser.error("the level is 0 to 65535 mV")
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": command_update}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": functools.partial(command_update, report=progress)}[args.command](usb, args)
