@@ -8,7 +8,15 @@ def main(argv=None, usb=None):
     try:
         from PySide6.QtWidgets import QApplication
     except ImportError:
-        sys.exit("PySide6 is missing: install openmupp[gui]")
+        # Debian 12 and Ubuntu 22.04/24.04 have no PySide6 package, but the .deb package installs there
+        sys.exit(
+            "PySide6 is missing. Install the PySide6 package of your distribution:\n"
+            "  Debian 13, Ubuntu 26.04 and later: python3-pyside6.qtwidgets\n"
+            "  Fedora: python3-pyside6\n"
+            "  Arch Linux: pyside6\n"
+            'Or install the GUI with pipx: pipx install "openmupp[gui]"\n'
+            "The command mupp does not need PySide6."
+        )
     from ..usb import import_usb
     from .window import MainWindow
 
