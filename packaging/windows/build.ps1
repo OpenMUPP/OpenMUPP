@@ -9,7 +9,7 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) { throw "$($args -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
-# Fixed versions give the same build each time. They are the versions of the Linux packages (packaging/linux/build.sh).
+# Fixed versions give the same build each time. Increase them together, and check the installer test in CI.
 Invoke-Native python -m pip install "./host[gui]" "PySide6==6.8.1" "pyinstaller==6.11.1" setuptools-scm
 
 New-Item -ItemType Directory -Force build/windows | Out-Null
@@ -18,8 +18,7 @@ $version = (python -m setuptools_scm).Trim()
 Pop-Location
 Set-Content -NoNewline -Path build/windows/version -Value $version
 
-# The same PyInstaller configuration as the Linux packages
-Invoke-Native pyinstaller --noconfirm --distpath build/windows --workpath build/windows/work packaging/linux/openmupp.spec
+Invoke-Native pyinstaller --noconfirm --distpath build/windows --workpath build/windows/work packaging/windows/openmupp.spec
 # Without these files, the programs start but find no probe or show no window
 foreach ($pattern in "libusb*.dll", "qwindows.dll", "qoffscreen.dll") {
     if (-not (Get-ChildItem -Recurse -Filter $pattern build/windows/openmupp)) { throw "$pattern is missing in the build" }

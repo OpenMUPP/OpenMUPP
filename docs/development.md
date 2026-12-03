@@ -317,7 +317,6 @@ The directory `packaging/` has the files of the Linux packages:
 | File | Purpose |
 |---|---|
 | `packaging/linux/build.sh` | The PyInstaller build of `mupp` and `mupp-gui`. It runs in a container of Ubuntu 22.04 and writes `build/linux/openmupp/` and `build/linux/version`. |
-| `packaging/linux/openmupp.spec` | The PyInstaller configuration: one folder with the two programs. They share the libraries. |
 | `packaging/linux/nfpm.yaml` | The nfpm configuration of the `.deb` and the `.rpm` package. |
 | `packaging/linux/udev-reload.sh` | The script after the installation and after the removal. It reloads the udev rules and applies them to the connected probes. |
 | `packaging/linux/openmupp.desktop`, `openmupp.svg` | The menu entry and the icon of `mupp-gui`. |
@@ -377,10 +376,11 @@ The directory `packaging/windows/` has the files of the Windows installer:
 | File | Purpose |
 |---|---|
 | `packaging/windows/build.ps1` | The PyInstaller build, then Inno Setup. It writes `build/windows/openmupp/`, `build/windows/version` and `build/windows/openmupp-setup-<version>.exe`. |
+| `packaging/windows/openmupp.spec` | The PyInstaller configuration: one folder with the two programs. They share the libraries. |
+| `packaging/windows/mupp.py`, `mupp-gui.py` | The entry scripts of the two programs for PyInstaller. |
 | `packaging/windows/openmupp.iss` | The Inno Setup script of the installer. |
 | `packaging/windows/smoke-test.ps1` | The test of the installer, without a probe: silent installation, checks, uninstallation. |
 
-`build.ps1` uses the PyInstaller configuration of the Linux packages (`packaging/linux/openmupp.spec`).
 The folder has Python, PySide6, the libusb DLL and the two programs `mupp` and `mupp-gui`.
 The installer has no driver step. The CMSIS-DAP personality and the bootloaders use the drivers of Windows (see [CMSIS-DAP](cmsis-dap.md)).
 The installer is not signed. Thus Windows SmartScreen shows a warning when a user starts it (see the [main README](../README.md#tools)).
