@@ -345,6 +345,7 @@ The packages need these packages of the distribution:
 PySide6 is a recommended package, not a dependency.
 Debian 12, Ubuntu 22.04 and Ubuntu 24.04 have no PySide6 package. The packages also install there.
 On these systems, `mupp` works, and `mupp-gui` tells how to get PySide6.
+Without a terminal, for example after a start from the menu entry, `mupp-gui` also sends a notification with `notify-send`, if it is installed.
 Debian 13, Ubuntu 26.04 and later, and Fedora have a PySide6 package. apt and dnf install recommended packages by default.
 The packages do not need `libusb-package`, because pyusb uses the libusb of the system.
 

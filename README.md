@@ -302,6 +302,7 @@ The udev rules of the package give access to the probe, so `mupp setup` is not n
 - Arch Linux: run `makepkg -si` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
 
 Debian 12, Ubuntu 22.04 and Ubuntu 24.04 have no PySide6 package. On these systems, `mupp` works, but `mupp-gui` does not start.
+The menu entry then shows a desktop notification. Run `mupp-gui` in a terminal to see the steps.
 To get the GUI there, run `pipx install "openmupp[gui]"`.
 
 [docs/development.md](docs/development.md#linux-packages) tells how the packages are made.
