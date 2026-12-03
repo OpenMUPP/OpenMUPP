@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: Linux packages
 
-# The .deb and the .rpm package (PyInstaller and nfpm, packaging/linux/) and the Arch package (packaging/arch/PKGBUILD).
+# The .deb and the .rpm package (wheel and nfpm, packaging/linux/) and the Arch package (packaging/arch/PKGBUILD).
 # Each package is installed and tested in a container of its distribution. The artifact "linux-packages" has the .deb
 # and the .rpm. release.yml calls this workflow on a tag and attaches the artifact to the draft release.
 # docs/development.md ("Linux packages") explains the jobs.
@@ -30,8 +30,11 @@ jobs:
           # setuptools-scm reads the version from the tags
           fetch-depth: 0
           persist-credentials: false
-      - name: PyInstaller build
-        run: docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 packaging/linux/build.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel
+        run: packaging/linux/build.sh
       - name: Check the version
         run: |
           version=$(cat build/linux/version)
@@ -68,7 +71,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "fedora:42"]
+        # gui: the distribution has a PySide6 package. Then the smoke test starts mupp-gui.
+        include:
+          - { image: "debian:12", gui: 0 }
+          - { image: "debian:13", gui: 1 }
+          - { image: "ubuntu:22.04", gui: 0 }
+          - { image: "ubuntu:24.04", gui: 0 }
+          - { image: "ubuntu:26.04", gui: 1 }
+          - { image: "fedora:44", gui: 1 }
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -79,6 +89,7 @@ jobs:
         with:
           path: src
           persist-credentials: false
+      # apt and dnf install the recommended PySide6 package where the distribution has it
       - name: Install the package
         run: |
           if command -v apt-get >/dev/null; then
@@ -88,6 +99,8 @@ jobs:
             dnf install -y desktop-file-utils ./packages/*.rpm
           fi
       - run: src/packaging/linux/smoke-test.sh
+        env:
+          EXPECT_GUI: ${{ matrix.gui }}
 
   arch:
     runs-on: ubuntu-latest
@@ -110,3 +123,5 @@ jobs:
           runuser -u builder -- makepkg --noconfirm
           pacman -U --noconfirm ./openmupp-*.pkg.tar.zst
       - run: packaging/linux/smoke-test.sh
+        env:
+          EXPECT_GUI: 1

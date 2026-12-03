@@ -3,7 +3,8 @@
 # version of build/linux/version in VERSION:
 #   VERSION=$(cat build/linux/version) nfpm package -f packaging/linux/nfpm.yaml -p deb -t build/linux/
 name: openmupp
-arch: amd64
+# Python code only: "all" on Debian, "noarch" on Fedora
+arch: all
 platform: linux
 version: ${VERSION}
 # The version of setuptools-scm, for example 0.16.0 on a tag, without changes
@@ -18,15 +19,19 @@ license: GPL-3.0-or-later
 section: electronics
 
 contents:
+  # The package code is not in the site-packages directory of one Python version. The programs in /usr/bin add
+  # /usr/share/openmupp to the module path.
   - src: build/linux/openmupp/
-    dst: /opt/openmupp/
+    dst: /usr/share/openmupp/
     type: tree
-  - src: /opt/openmupp/mupp
+  - src: packaging/linux/mupp
     dst: /usr/bin/mupp
-    type: symlink
-  - src: /opt/openmupp/mupp-gui
+    file_info:
+      mode: 0755
+  - src: packaging/linux/mupp-gui
     dst: /usr/bin/mupp-gui
-    type: symlink
+    file_info:
+      mode: 0755
   # The same files as "mupp setup" installs, so "mupp setup --check" accepts them
   - src: host/src/openmupp/data/70-openmupp-*.rules
     dst: /usr/lib/udev/rules.d/
@@ -45,37 +50,23 @@ scripts:
   postinstall: packaging/linux/udev-reload.sh
   postremove: packaging/linux/udev-reload.sh
 
-# Qt and libusb come from the system. The PyInstaller build has the Python libraries and PySide6.
-# smoke-test.sh checks with ldd that the dependencies give all libraries of the Qt platform plugins xcb and wayland.
+# Python, pyusb, pyserial and PySide6 come from the distribution, so it supplies their security fixes. libusb-package
+# is not necessary: pyusb uses the libusb of the system. Debian 12 and Ubuntu 22.04/24.04 have no PySide6 package, thus
+# PySide6 is only a recommended package. Without it, mupp-gui tells how to get PySide6.
 overrides:
   deb:
     depends:
+      - python3 (>= 3.9)
+      - python3-usb
+      - python3-serial
       - libusb-1.0-0
-      - libglib2.0-0
-      - libegl1
-      - libgl1
-      - libxkbcommon-x11-0
-      - libxcb-cursor0
-      - libxcb-icccm4
-      - libxcb-keysyms1
-      - libxcb-shape0
-      - libwayland-cursor0
-      - libwayland-egl1
-      - libfontconfig1
-      - libdbus-1-3
+    recommends:
+      - python3-pyside6.qtwidgets
   rpm:
     depends:
-      - libusb-1.0.so.0()(64bit)
-      - libglib-2.0.so.0()(64bit)
-      - libgthread-2.0.so.0()(64bit)
-      - libEGL.so.1()(64bit)
-      - libGL.so.1()(64bit)
-      - libxkbcommon-x11.so.0()(64bit)
-      - libxcb-cursor.so.0()(64bit)
-      - libxcb-icccm.so.4()(64bit)
-      - libxcb-keysyms.so.1()(64bit)
-      - libxcb-shape.so.0()(64bit)
-      - libwayland-cursor.so.0()(64bit)
-      - libwayland-egl.so.1()(64bit)
-      - libfontconfig.so.1()(64bit)
-      - libdbus-1.so.3()(64bit)
+      - python3 >= 3.9
+      - python3-pyusb
+      - python3-pyserial
+      - libusb1
+    recommends:
+      - python3-pyside6

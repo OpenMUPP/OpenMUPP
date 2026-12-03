@@ -316,18 +316,38 @@ The directory `packaging/` has the files of the Linux packages:
 
 | File | Purpose |
 |---|---|
-| `packaging/linux/build.sh` | The PyInstaller build of `mupp` and `mupp-gui`. It runs in a container of Ubuntu 22.04 and writes `build/linux/openmupp/` and `build/linux/version`. |
+| `packaging/linux/build.sh` | Builds the wheel of the `openmupp` package and unpacks it. It writes `build/linux/openmupp/` and `build/linux/version`. |
+| `packaging/linux/mupp`, `mupp-gui` | The two programs in `/usr/bin/` of the `.deb` and the `.rpm`. They add `/usr/share/openmupp` to the module path. |
 | `packaging/linux/nfpm.yaml` | The nfpm configuration of the `.deb` and the `.rpm` package. |
 | `packaging/linux/udev-reload.sh` | The script after the installation and after the removal. It reloads the udev rules and applies them to the connected probes. |
 | `packaging/linux/openmupp.desktop`, `openmupp.svg` | The menu entry and the icon of `mupp-gui`. |
 | `packaging/linux/smoke-test.sh` | The test of an installed package, without a probe. |
 | `packaging/arch/PKGBUILD` | The Arch Linux package, from the files of the checkout. |
 
-The `.deb` and the `.rpm` package install the PyInstaller folder in `/opt/openmupp/`, with links in `/usr/bin/`.
-The folder has Python, PySide6 and the other Python packages.
-Qt and libusb need some libraries of the system. These libraries are the dependencies of the packages.
-The programs need the glibc of the build system (Ubuntu 22.04, glibc 2.35) or a later one.
-Thus the packages work on Ubuntu 22.04 and later, Debian 12 and later, and Fedora 36 and later.
+The `.deb` and the `.rpm` package contain only the `openmupp` code. They do not contain Python, Qt or libusb.
+The distribution supplies these packages and their security fixes.
+The packages install the files of the wheel in `/usr/share/openmupp/`.
+This directory is not the `site-packages` directory of one Python version.
+Thus one package works with each Python 3.9 or later, from Ubuntu 22.04 (Python 3.10) to Ubuntu 26.04 (Python 3.14).
+The programs `/usr/bin/mupp` and `/usr/bin/mupp-gui` add the directory to the module path and start `openmupp`.
+They do not write `__pycache__` files, because the package manager does not remove these files.
+
+The packages need these packages of the distribution:
+
+| Dependency | Debian, Ubuntu | Fedora |
+|---|---|---|
+| Python 3.9 or later | `python3` | `python3` |
+| pyusb | `python3-usb` | `python3-pyusb` |
+| pyserial | `python3-serial` | `python3-pyserial` |
+| libusb 1.0 | `libusb-1.0-0` | `libusb1` |
+| PySide6 (recommended only) | `python3-pyside6.qtwidgets` | `python3-pyside6` |
+
+PySide6 is a recommended package, not a dependency.
+Debian 12, Ubuntu 22.04 and Ubuntu 24.04 have no PySide6 package. The packages also install there.
+On these systems, `mupp` works, and `mupp-gui` tells how to get PySide6.
+Debian 13, Ubuntu 26.04 and later, and Fedora have a PySide6 package. apt and dnf install recommended packages by default.
+The packages do not need `libusb-package`, because pyusb uses the libusb of the system.
+
 The Arch package uses the Python packages of Arch Linux: `python-pyusb`, `python-pyserial` and `pyside6`.
 After the installation of the `.deb` or the `.rpm`, the package script applies the udev rules to the connected probes.
 pacman only reloads the udev rules. Thus on Arch Linux, plug in a connected probe again after the installation.
@@ -345,25 +365,29 @@ Then dpkg and rpm sort the development version before the release `0.15.1`, and 
 The workflow `linux-packages.yml` runs on a pull request that changes `packaging/`, `host/` or the workflow.
 It has these jobs:
 
-- `build`: runs `build.sh` in a container of Ubuntu 22.04, then nfpm in the container `goreleaser/nfpm`. It keeps the `.deb` and the `.rpm` as the artifact `linux-packages` for 30 days.
-- `test`: installs the package in a container of Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora 42, then runs `smoke-test.sh`.
+- `build`: runs `build.sh` on the runner, then nfpm in the container `goreleaser/nfpm`. It keeps the `.deb` and the `.rpm` as the artifact `linux-packages` for 30 days.
+- `test`: installs the package in a container of Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 and Fedora 44, then runs `smoke-test.sh`.
 - `arch`: runs `makepkg` in a container of Arch Linux, installs the package and runs `smoke-test.sh`.
 
-`smoke-test.sh` runs `mupp --help` and `mupp setup --check`, and starts `mupp-gui` on the Qt platform `offscreen`.
+`smoke-test.sh` runs `mupp --help` and `mupp setup --check`.
 It fails when a file is missing, or when `mupp setup --check` reports missing udev rules or no libusb.
-For the `.deb` and the `.rpm`, it also runs `ldd` on the Qt platform plugins `xcb` and `wayland`. It fails when a library is missing.
-Thus the dependencies of the packages must give all libraries of these plugins, also after an update of PySide6.
+It also fails when `mupp` writes `__pycache__` into `/usr/share/openmupp/`.
+When PySide6 is installed, the test starts `mupp-gui` on the Qt platform `offscreen`.
+When PySide6 is not installed, the test checks that `mupp-gui` stops with the instructions.
+With `EXPECT_GUI=1`, a missing PySide6 is an error. The CI sets it for the distributions that have a PySide6 package.
 The tests with a probe are hardware tests.
 
 To build the `.deb` and the `.rpm` on your computer, run these commands in the root of the repository:
 
 ```sh
-docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 packaging/linux/build.sh
+packaging/linux/build.sh
 for p in deb rpm; do
   docker run --rm -v "$PWD:/src" -w /src -e VERSION="$(sed 's/\.dev/~dev/' build/linux/version)" goreleaser/nfpm:v2.41.1 \
     package --config packaging/linux/nfpm.yaml --packager $p --target build/linux/
 done
 ```
+
+`build.sh` needs Python 3, pip and Git, and network access for the build dependencies of the wheel.
 
 On Arch Linux, run `makepkg -si` in `packaging/arch/`.
 `makepkg` writes the version into `PKGBUILD`. Do not commit this change.
