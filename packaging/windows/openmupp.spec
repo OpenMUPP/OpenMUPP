@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # PyInstaller spec: one folder "openmupp" with the two programs mupp and mupp-gui. They share the libraries in _internal.
-# build.sh runs it.
+# build.ps1 runs it.
 import os
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs

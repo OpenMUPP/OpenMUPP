@@ -11,8 +11,6 @@ on:
     paths:
       - .github/workflows/windows-installer.yml
       - packaging/windows/**
-      - packaging/linux/openmupp.spec
-      - packaging/linux/mupp*.py
       - host/**
 
 permissions:

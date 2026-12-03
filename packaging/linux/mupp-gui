@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# mupp-gui of the .deb and the .rpm package. The package code is in /usr/share/openmupp, not in the site-packages
+# directory of one Python version. Thus the same package works with each Python 3.9 or later of the distributions.
+import sys
+
+sys.path.insert(0, "/usr/share/openmupp")
+# A run as root must not write __pycache__ into /usr/share/openmupp. The package manager does not remove these files.
+sys.dont_write_bytecode = True
+
+from openmupp.gui import main  # noqa: E402
+
+sys.exit(main())
