@@ -262,8 +262,39 @@ The firmware must follow these rules when it adds these functions:
 | Target power, 5 V | `TARGET_5V_EN` PB5 | The limit is about 300 mA. See the sequence below. |
 | Power faults | `3V3_OUT_FAULT` PA11, `5V_OUT_FAULT` PA12 | Open-drain, active low, no external pull-up. Turn on the internal pull-ups. Turn off the switch when its fault line goes low. Keep USBFS off: PA11 and PA12 are its pins. |
 | High voltage (VPP) | `VPP_EN` PC14, `VPP_ON` PC15, `VPP_12V_ADJ` PA5 (DAC), `VPP_SENSE` PA4, `VPP_SENSE2` PC1, `VPP_PD` PC5 | Set the DAC before `VPP_EN`. Check `VPP_SENSE` before `VPP_ON`. Both `VPP_EN` and `VPP_ON` must be high. VPP is on J4 pin 19. See the sequence below. |
-| Adapter ID, board ID | `ADAPTER_ID` PB1, `BOARD_ID` PC2 (ADC) | Dividers. The ID table is in the README of the board repository. Analog inputs (no internal pull), longest ADC sample time. See [Adapter ID and board ID](#adapter-id-and-board-id). |
+| Adapter ID, board ID | `ADAPTER_ID` PB1, `BOARD_ID` PC2 (ADC) | Dividers. See [Adapters](#adapters) for the ID table. Analog inputs (no internal pull), longest ADC sample time. See [Adapter ID and board ID](#adapter-id-and-board-id). |
 | SWIM input | PA1 (TIM2_CH2) | R55 connects PA1 to SWDIO. Keep PA1 a floating input when SWIM does not run. |
+
+### Adapters
+
+A target adapter plugs onto the target connector J4 and maps J4 to the pinout of each target.
+All adapters are passive. The high-voltage adapters also are passive, because the VPP supply is on the probe board.
+Each adapter has one 1 % ID resistor (R<sub>ID</sub>) from J4 pin 16 to GND.
+The firmware reads the ID as a slot (see [Adapter ID and board ID](#adapter-id-and-board-id)).
+
+The [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1) repository has the slot table (`README.md`) and the adapter schematics ([`adapters/`](https://github.com/OpenMUPP/openmupp-v1/tree/dev/adapters)).
+This table is a copy of the slot table, with the support in the firmware.
+If the two tables are different, the board repository is correct.
+
+| Slot | R<sub>ID</sub> | x | Adapter | Target connectors | Design | Firmware |
+|---|---|---|---|---|---|---|
+| — | 0 Ω (short) | 0.000 | Fault: pin 16 is shorted to GND | — | — | Refuses the target. |
+| 1 | 1.1 kΩ | 0.099 | AVR variant A | Atmel-ICE 10-pin (1.27 mm), AVR JTAG 10-pin (2.54 mm), 2 × 3 ISP | Yes (`adapter-avr-jtag-isp`) | JTAG, ISP, debugWIRE, AVR JTAG |
+| 2 | 2.4 kΩ | 0.194 | AVR variant B (PDI) | Atmel-ICE 10-pin | No. Planned. | None. PDI is planned. |
+| 3 | 4.3 kΩ | 0.301 | AVR variant C (TPI, aWire) | Atmel-ICE 10-pin | No. Planned. | None. TPI and aWire are planned. |
+| 4 | 6.8 kΩ | 0.405 | Arm | ARM JTAG 20-pin, Cortex Debug 10-pin, STDC14 | Yes (`adapter-arm`) | SWD, JTAG, RISC-V wire |
+| 5 | 10 kΩ | 0.500 | Pin header | 1 × 6 SWD / CH32 / SWIM, 1 × 4 ST SWIM, 2 × 5 WCH-LinkE layout | Yes (`adapter-pin-header`) | SWD, JTAG, RISC-V wire. SWIM is planned. |
+| 6 | 15 kΩ | 0.600 | Free | — | — | Unknown adapter |
+| 7 | 24 kΩ | 0.706 | Free | — | — | Unknown adapter |
+| 8 | 39 kΩ | 0.796 | AVR high voltage | DIP-8 and DIP-14 sockets (HVSP), 2 × 3 TPI and UPDI | Yes (`adapter-avr-hv`) | VPP up to 12.5 V. HVSP, TPI and UPDI are planned. |
+| 9 | 91 kΩ | 0.901 | PIC high voltage | PICkit ICSP 1 × 6 | Yes (`adapter-pic-hv`) | VPP up to 13.5 V. PIC programming is planned. |
+| — | open | 1.000 | No adapter | — | — | No VPP, unless the setting "VPP without an adapter" is on. |
+
+The x column is the ideal ratio R<sub>ID</sub> / (R<sub>ID</sub> + 10 kΩ).
+"RISC-V wire" is the one-wire and the two-wire debug interface of the WCH RISC-V MCUs.
+HVSP is high-voltage serial programming.
+A UPDI adapter for the Atmel-ICE 10-pin connector is also planned. It has no slot yet.
+UPDI uses J4 pin 12 (nRESET), not SWDIO, because the 2.2 kΩ pull-up on SWDIO is too strong for the UPDI pin of the target.
 
 ### Adapter ID and board ID
 
@@ -281,7 +312,7 @@ The firmware uses the longest ADC sample time and the mean of 8 conversions.
 | 0.1 n ± 0.05 (n = 1 to 9) | Slot n. Slots 6 and 7 are free: the firmware reads them as an unknown adapter. A value on the edge between two slots is in the higher slot. |
 | Above 0.95 | No adapter: pin 16 is open. |
 
-The slot table is in the README of the [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1) repository.
+[Adapters](#adapters) lists the slots and the ID resistors.
 
 **Board ID.** The firmware reads the board ID (PC2) once at start-up.
 Revision 1 is slot 1 (R3 1 kΩ, x = 0.091).
