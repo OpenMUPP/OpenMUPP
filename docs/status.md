@@ -81,6 +81,11 @@ These tests passed on OpenMUPP v1 with the `openmuppv1-cmsis-dap` image:
   - The host tools OpenOCD and pyOCD at 1 Mbaud in UART mode: no lost lines. probe-rs decoded the capture, with one bad spot near the start.
 - `tools/mupp_probe.py switch bootloader`: the probe enumerates as `OpenMUPP Bootloader` with the same serial number.
 - The firmware update with `dfu-util -D openmupp-app-8k.bin`: the download takes about 4.4 s, the firmware starts, and a read-back with `dfu-util -U` agrees with the image ([openmupp-bootloader issue #8](https://github.com/OpenMUPP/openmupp-bootloader/issues/8)).
+- The one-wire RISC-V engine, through the RISC-V bridge, on the pin-header adapter (2026-12-04, firmware `v0.15.0-273-g789ae4c`).
+  The target was a CH32V003 on the 3.3 V target supply of the probe.
+  OpenOCD with `ch32v003-cmsis-dap.cfg` and the `ch32v` flash driver examined the hart and identified the chip (`CH32V003, chip ID 0x00300500, 16 KiB flash`).
+  It wrote and verified 8 example images, and it did halt, resume, reset and memory reads.
+  At the same time, the UART bridge received the serial output of the target at 115200 baud and sent data to it.
 
 These hardware tests on OpenMUPP v1 are open:
 
@@ -92,7 +97,7 @@ These hardware tests on OpenMUPP v1 are open:
 - The state LED while the firmware refuses the target ([PR #161](https://github.com/OpenMUPP/OpenMUPP/pull/161)).
 - `tools/mupp_probe.py reset` in the Versaloon and WCH-Link personalities ([PR #146](https://github.com/OpenMUPP/OpenMUPP/pull/146)).
 - The wait of `tools/mupp_probe.py switch bootloader` for the DFU bootloader, with the current tool ([issue #160](https://github.com/OpenMUPP/OpenMUPP/issues/160)).
-- The functions that need a target or an adapter: JTAG, the one-wire RISC-V engine, AVR ISP, debugWIRE and AVR JTAG.
+- The functions that need a target or an adapter: JTAG, AVR ISP, debugWIRE and AVR JTAG.
   The same functions passed on the YD-CH32V307VCT6 board (see below).
 
 ### YD-CH32V307VCT6
