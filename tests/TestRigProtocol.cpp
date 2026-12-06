@@ -35,7 +35,7 @@ std::vector<uint8_t> bytesOf(const Frame &frame) {
 std::vector<Frame> decodeAll(Decoder &decoder, const std::vector<uint8_t> &bytes) {
    std::vector<Frame> frames;
    for(uint8_t byte : bytes) {
-      if(auto frame = decoder.push(byte)) {
+      for(auto frame = decoder.push(byte); frame; frame = decoder.next()) {
          frames.push_back(*frame);
       }
    }
@@ -164,4 +164,22 @@ TEST_CASE("rig protocol: a Ping reply goes to the source of the Ping") {
    REQUIRE(toRig);
    CHECK(toRig->destination == Endpoint::Rig);
    CHECK(toRig->source == Endpoint::Dut);
+}
+
+TEST_CASE("rig protocol: next() gives all frames that are complete after a resync") {
+   // A sync byte with a large length holds back two short frames until the
+   // decoder has enough bytes to find that the long frame is bad.
+   const auto a = bytesOf(makeFrame(Endpoint::Dut, Endpoint::Rig, 1, Code::ReadUid, {}));
+   const auto b = bytesOf(makeFrame(Endpoint::Dut, Endpoint::Rig, 2, Code::ReadUid, {}));
+   std::vector<uint8_t> stream{ sync, 0x12, 0, 0, 20 };
+   stream.insert(stream.end(), a.begin(), a.end());
+   stream.insert(stream.end(), b.begin(), b.end());
+   while(stream.size() < headerSize + 20 + crcSize) {
+      stream.push_back(0);
+   }
+   Decoder decoder;
+   const auto frames = decodeAll(decoder, stream);
+   REQUIRE(frames.size() == 2);
+   CHECK(frames[0].sequence == 1);
+   CHECK(frames[1].sequence == 2);
 }

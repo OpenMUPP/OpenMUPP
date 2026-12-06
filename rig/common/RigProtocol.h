@@ -195,19 +195,19 @@ inline std::optional<Frame> makeReply(const Frame &request, Endpoint self, Statu
 
 // Stream decoder for a byte stream (CDC-ACM). It drops bytes until a sync
 // byte. After a bad length, a bad route or a bad CRC, it searches for the
-// next sync byte after the start of the bad frame. Limit: one push
-// returns at most one frame. A second complete frame in the buffer after a
-// resync comes with the next byte.
+// next sync byte after the start of the bad frame. After a resync, the buffer
+// can hold more than one complete frame: call next() after each push until
+// it returns nothing.
 class Decoder {
    public:
-   // Takes one byte. Returns a frame when the byte completes a valid frame.
+   // Takes one byte. Returns the next complete valid frame, if any.
    std::optional<Frame> push(uint8_t byte) {
       buffer_[count_++] = byte;
-      return scan();
+      return next();
    }
 
-   private:
-   std::optional<Frame> scan() {
+   // Returns the next complete valid frame in the buffer, if any
+   std::optional<Frame> next() {
       while(count_ > 0) {
          if(buffer_[0] != sync) {
             drop(1);
@@ -241,6 +241,7 @@ class Decoder {
       return std::nullopt;
    }
 
+   private:
    static bool isEndpoint(uint8_t value) {
       return value <= static_cast<uint8_t>(Endpoint::Dut);
    }
