@@ -100,6 +100,7 @@ add_executable(mupp-tests
         TestEdbgJtag.cpp
         TestRigProtocol.cpp
         TestRigDigital.cpp
+        TestRigDut.cpp
         ../src/protocol/versaloon/CommandAssembler.cpp
         ../src/protocol/versaloon/CommandProcessor.cpp
         ../src/protocol/cmsisdap/DapJtag.cpp
@@ -123,6 +124,8 @@ add_executable(mupp-tests
         ../src/usb/WchLinkFunction.cpp
         ../rig/firmware/RigLink.cpp
         ../rig/firmware/DigitalTest.cpp
+        ../rig/dut/DutCommands.cpp
+        ../rig/dut/DutGate.cpp
         # Logger and printf of libArT, for the log sink test
         ../dependencies/libArT/src/logging/LogManager.cpp
         ../dependencies/libArT/src/streams/Writable.cpp
