@@ -465,6 +465,16 @@
       ]
     },
     {
+      "name": "ydch32v307-rig",
+      "displayName": "YD-CH32V307VCT6, rig firmware of the factory test rig",
+      "inherits": [
+        "board-ydch32v307"
+      ],
+      "cacheVariables": {
+        "MUPP_RIG": "ON"
+      }
+    },
+    {
       "name": "ydch32v307-cmsis-dap-avr-medbg",
       "displayName": "YD-CH32V307VCT6, CMSIS-DAP, AVR commands, USB ID of the Xplained Mini (personal use only)",
       "inherits": [
@@ -634,6 +644,10 @@
     {
       "name": "ydch32v307-wch-link",
       "configurePreset": "ydch32v307-wch-link"
+    },
+    {
+      "name": "ydch32v307-rig",
+      "configurePreset": "ydch32v307-rig"
     },
     {
       "name": "ydch32v307-cmsis-dap-avr-medbg",

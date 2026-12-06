@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The rig firmware of the factory test rig (docs/rig-firmware.md), for the
+# YD-CH32V307VCT6 board. The top-level CMakeLists.txt adds this directory
+# with MUPP_RIG=ON, after the vendor libraries and art-build-config. The
+# image starts at 0x08000000, without a bootloader: write it with wchisp or
+# a WCH-Link probe.
+
+set(_name openmupp-rig)
+set(_target ${_name}.elf)
+
+add_executable(${_target}
+        firmware/main.cpp
+        firmware/DigitalTest.cpp
+        firmware/RigBoard.cpp
+        firmware/RigLink.cpp
+        firmware/RigUsb.cpp
+        # The clocks, the LEDs and the key of the YD board, and no heap
+        ${PROJECT_SOURCE_DIR}/src/initialize_hardware.cpp
+        ${PROJECT_SOURCE_DIR}/src/NoHeap.cpp
+)
+target_include_directories(${_target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_INCLUDE_DIRS})
+# system-stm32 and ch32v00x-system are OBJECT libraries: the image links them directly
+target_link_libraries(${_target} PRIVATE art-build-config art::core ${MUPP_VENDOR_LIBS})
+target_link_options(${_target} PRIVATE -Wl,-Map,${_name}.map)
+set_target_properties(${_target} PROPERTIES LINK_DEPENDS "${MUPP_LDSCRIPT_DIR}/${MUPP_LDSCRIPT};${MUPP_LDSCRIPT_DIR}/sections.ld")
+
+ADD_DUMP_TARGET(${_target})
+PRINT_SIZE_OF_TARGETS(${_target})
+
+set(_file openmupp-rig-${BOARD}-${CMAKE_BUILD_TYPE}-${FIRMWARE_VERSION})
+add_custom_command(TARGET ${_target} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${_target}> ${PROJECT_BINARY_DIR}/${_name}.hex
+        COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${_target}> ${PROJECT_BINARY_DIR}/${_name}.bin
+        COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_BINARY_DIR}/${_name}.hex ${PROJECT_BINARY_DIR}/${_file}.hex
+        COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_BINARY_DIR}/${_name}.bin ${PROJECT_BINARY_DIR}/${_file}.bin
+        COMMENT "Building ${_file}.hex and ${_file}.bin"
+        VERBATIM)
+
+# The size check of CI (ci/compile-preset.sh): the whole flash
+file(WRITE "${PROJECT_BINARY_DIR}/mupp-images.txt" "${_name}.bin ${MUPP_FLASH_SIZE}\n")
+
+MESSAGE(STATUS "Building the rig firmware ${FIRMWARE_VERSION} (${CMAKE_BUILD_TYPE}) for board ${BOARD}")

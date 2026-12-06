@@ -19,6 +19,7 @@ These options select the board, the personality and the debug features:
 | `MUPP_CMSIS_DAP_AVR` | `ON` on the CH32V307 boards, else `OFF` | Add the AVR commands of the Microchip EDBG tools (avrdude, Bloom) to the CMSIS-DAP v1 (HID) interface (see [cmsis-dap.md](cmsis-dap.md#avr-commands)). It needs `MUPP_CMSIS_DAP_HID`. An image without `cmsis-dap` ignores the option. Only the CH32V307 boards accept it: the AVR ISP engine has no code for the other chips. A build directory with `OFF` in its cache keeps `OFF`: use `--fresh` or `-DMUPP_CMSIS_DAP_AVR=ON`. |
 | `MUPP_AVR_USB_ID` | `own` | USB ID of an image with `MUPP_CMSIS_DAP_AVR`. `own` is `1209:0001`. `medbg` is the ID of the Atmel Xplained Mini (`03eb:2145`) with the HID interface at number 0, so that Bloom finds the probe (see [avr.md](avr.md#bloom)). Personal use only. `medbg` needs the `cmsis-dap` personality alone. |
 | `MUPP_CMSIS_DAP_RV_BRIDGE` | `ON` | Add the RISC-V bridge to the CMSIS-DAP personality, also in a multi image. The JTAG port can then be an emulated RISC-V DTM on the WCH debug wire. In the auto mode, the probe finds the target at the first JTAG command after `DAP_Connect`. The vendor command `ID_DAP_Vendor1` sets the mode and can store it (see [cmsis-dap.md](cmsis-dap.md#risc-v-dtm-bridge)). The stored mode needs the settings page, so an image with the bridge has 1 KB less flash on the STM32F103. On the CH32V307, the page is outside the flash of the image. An image without `cmsis-dap` ignores the option. A build directory with `OFF` in its cache keeps `OFF`: use `--fresh` or `-DMUPP_CMSIS_DAP_RV_BRIDGE=ON`. |
+| `MUPP_RIG` | `OFF` | Build the rig firmware of the factory test rig instead of the probe images. Only for `BOARD=ydch32v307` (see [rig-firmware.md](rig-firmware.md)). |
 | `CMAKE_BUILD_TYPE` | `Release` | `Release` or `Debug`. |
 | `MUPP_LTO` | `ON` in a `Release` build, else `OFF` | Link-time optimisation (LTO) of the firmware and of the libraries. The images are about 13 % smaller. The option sets `CMAKE_INTERPROCEDURAL_OPTIMIZATION`. CMake then makes the libraries with `gcc-ar` and `gcc-ranlib`, because `ar` and `ranlib` give no symbol index for LTO objects. |
 | `MUPP_DEBUG_SWD` | `ON` in a `Debug` build, else `OFF` | Keep SWD of the dongle MCU on. The board has no LEDs on the SWD pins (see [boards.md](boards.md#board-definitions)). Not allowed in a `Release` build. |
@@ -130,6 +131,7 @@ The default is `/usr`.
 | `ydch32v307-all` | YD-CH32V307VCT6 development board | `cmsis-dap,wch-link,versaloon` (tag `-dap+vsl+wch-hid-avr`) | Release |
 | `ydch32v307-wch-link` | YD-CH32V307VCT6 development board | `wch-link`: the image with the one-wire engine | Release |
 | `ydch32v307-cmsis-dap-avr-medbg` | YD-CH32V307VCT6 development board | as `ydch32v307-cmsis-dap`, with `MUPP_AVR_USB_ID=medbg` (tag `-cmsis-dap-hid-avr-medbg`) | Release |
+| `ydch32v307-rig` | YD-CH32V307VCT6 development board | none: the rig firmware of the factory test rig (`MUPP_RIG=ON`, see [rig-firmware.md](rig-firmware.md)) | Release |
 | `host-tests` | Host | - | Debug |
 
 The firmware presets all set `CMAKE_EXPORT_COMPILE_COMMANDS`.
