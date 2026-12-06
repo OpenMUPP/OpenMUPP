@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The rig firmware (rig/firmware/): the J4 line table and the limits.
+// The rig firmware (rig/firmware/): the J4 line table, the limits and the
+// link to the host program, on a fake rig, a fake host program and a fake DUT.
 
+#include "FakeRigBench.h"
 #include "firmware/RigLimits.h"
-#include "firmware/RigLines.h"
+#include "firmware/RigLink.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace {
+
+using rig::protocol::Code;
+using rig::protocol::Endpoint;
+using rig::protocol::Frame;
+using rig::protocol::Signal;
+using rig::protocol::Status;
 
 std::size_t lineOf(uint8_t j4Pin) {
    for(std::size_t i = 0; i < rig::lineCount; ++i) {
@@ -46,4 +56,61 @@ TEST_CASE("rig lines: 11 lines, each J4 pin once, the DUT reads each line") {
    CHECK_FALSE(rig::hasDutPin(rig::lines[lineOf(12)]));
    CHECK(rig::isDutDriven(rig::lines[lineOf(12)]));
    CHECK_FALSE(rig::isDutDriven(rig::lines[lineOf(8)]));
+}
+
+TEST_CASE("rig link: answers a discovery Ping from the host program") {
+   FakeRigBench bench;
+   rig::RigLink link{ bench };
+   // The host program does not know the role of the port: any destination
+   bench.sendToRig(Frame{ .destination = Endpoint::Dut, .source = Endpoint::Host, .sequence = 7, .code = 0 });
+   link.service();
+   REQUIRE(bench.repliesToHost.size() == 1);
+   const Frame &reply = bench.repliesToHost[0];
+   CHECK(reply.sequence == 7);
+   CHECK(reply.source == Endpoint::Rig);
+   REQUIRE(reply.length == 3);
+   CHECK(reply.payload[0] == static_cast<uint8_t>(Status::Ok));
+   CHECK(reply.payload[1] == rig::protocol::version);
+   CHECK(reply.payload[2] == static_cast<uint8_t>(Endpoint::Rig));
+}
+
+TEST_CASE("rig link: an unknown request to the rig gets UnknownCode") {
+   FakeRigBench bench;
+   rig::RigLink link{ bench };
+   bench.sendToRig(Frame{ .destination = Endpoint::Rig, .source = Endpoint::Host, .sequence = 1, .code = 0x55 });
+   link.service();
+   REQUIRE(bench.repliesToHost.size() == 1);
+   CHECK(bench.repliesToHost[0].payload[0] == static_cast<uint8_t>(Status::UnknownCode));
+}
+
+TEST_CASE("rig link: a call times out without a reply, and a late reply is dropped") {
+   FakeRigBench bench;
+   bench.dutPresent = false;
+   rig::RigLink link{ bench };
+   const auto first = link.call(Endpoint::Dut, Code::Ping);
+   CHECK(first.status == Status::Failed);
+   CHECK(bench.nowMsValue > rig::RigLink::replyTimeoutMs);
+
+   // The DUT is back. A stale reply to the first request comes before the
+   // reply to the second one.
+   bench.dutPresent = true;
+   bench.sendToRig(Frame{ .destination = Endpoint::Rig,
+                          .source = Endpoint::Dut,
+                          .sequence = 1,
+                          .code = static_cast<uint8_t>(Code::ReadPin) | rig::protocol::replyFlag,
+                          .length = 2,
+                          .payload = { 0, 1 } });
+   const auto second = link.call(Endpoint::Dut, Code::Ping);
+   CHECK(second.ok());
+   REQUIRE(second.length == 2);
+   CHECK(second.data[1] == static_cast<uint8_t>(Endpoint::Dut));
+}
+
+TEST_CASE("rig link: a Ping from the host during a call gets its reply") {
+   FakeRigBench bench;
+   rig::RigLink link{ bench };
+   bench.sendToRig(Frame{ .destination = Endpoint::Rig, .source = Endpoint::Host, .sequence = 9, .code = 0 });
+   CHECK(link.call(Endpoint::Dut, Code::Ping).ok());
+   REQUIRE(bench.repliesToHost.size() == 1);
+   CHECK(bench.repliesToHost[0].sequence == 9);
 }

@@ -121,6 +121,7 @@ add_executable(mupp-tests
         ../src/usb/VersaloonFunction.cpp
         ../src/usb/CmsisDapFunction.cpp
         ../src/usb/WchLinkFunction.cpp
+        ../rig/firmware/RigLink.cpp
         # Logger and printf of libArT, for the log sink test
         ../dependencies/libArT/src/logging/LogManager.cpp
         ../dependencies/libArT/src/streams/Writable.cpp
