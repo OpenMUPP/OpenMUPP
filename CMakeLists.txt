@@ -60,7 +60,7 @@ file(GLOB_RECURSE PROJECT_HEADERS
         "src/*.hpp"
 )
 
-# The rig firmware of the factory test rig (rig/), for the format target only
+# The images of the factory test rig (rig/), for the format target only
 file(GLOB_RECURSE RIG_SOURCES
         "rig/*.h"
         "rig/*.cpp"
@@ -150,12 +150,13 @@ option(MUPP_CMSIS_DAP_AVR "Add the AVR commands (EDBG) to the CMSIS-DAP v1 (HID)
 set(MUPP_AVR_USB_ID "own" CACHE STRING "USB ID of an image with the AVR commands: own or medbg (personal use only)")
 set_property(CACHE MUPP_AVR_USB_ID PROPERTY STRINGS own medbg)
 
-# The rig firmware of the factory test rig (rig/, docs/rig-firmware.md): a
-# separate image for the YD-CH32V307VCT6 board. ON builds only the rig
-# firmware, not the probe images.
-option(MUPP_RIG "Build the rig firmware of the factory test rig instead of the probe images (BOARD=ydch32v307 only)" OFF)
-if (MUPP_RIG AND CMAKE_CROSSCOMPILING AND NOT BOARD STREQUAL "ydch32v307")
-    message(FATAL_ERROR "MUPP_RIG: the rig firmware runs on the YD-CH32V307VCT6 board only (BOARD=ydch32v307), not on ${BOARD}")
+# The images of the factory test rig (rig/): the rig firmware for the
+# YD-CH32V307VCT6 board (docs/rig-firmware.md) and the DUT test image for
+# OpenMUPP v1 (docs/rig-dut-image.md). ON builds only the image of BOARD,
+# not the probe images.
+option(MUPP_RIG "Build the factory test rig image of BOARD instead of the probe images (BOARD=ydch32v307 or openmuppv1 only)" OFF)
+if (MUPP_RIG AND CMAKE_CROSSCOMPILING AND NOT BOARD MATCHES "^(ydch32v307|openmuppv1)$")
+    message(FATAL_ERROR "MUPP_RIG: the factory test rig has images for BOARD=ydch32v307 (rig) and BOARD=openmuppv1 (DUT) only, not for ${BOARD}")
 endif ()
 
 # Set compile/link variables before creating art-build-config so the interface
@@ -384,7 +385,7 @@ if (CMAKE_CROSSCOMPILING)
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/output_files.cmake")
 
-    # The rig firmware of the factory test rig instead of the probe images
+    # The factory test rig image instead of the probe images
     if (MUPP_RIG)
         add_subdirectory(rig)
         return()

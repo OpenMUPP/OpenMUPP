@@ -19,7 +19,7 @@ These options select the board, the personality and the debug features:
 | `MUPP_CMSIS_DAP_AVR` | `ON` on the CH32V307 boards, else `OFF` | Add the AVR commands of the Microchip EDBG tools (avrdude, Bloom) to the CMSIS-DAP v1 (HID) interface (see [cmsis-dap.md](cmsis-dap.md#avr-commands)). It needs `MUPP_CMSIS_DAP_HID`. An image without `cmsis-dap` ignores the option. Only the CH32V307 boards accept it: the AVR ISP engine has no code for the other chips. A build directory with `OFF` in its cache keeps `OFF`: use `--fresh` or `-DMUPP_CMSIS_DAP_AVR=ON`. |
 | `MUPP_AVR_USB_ID` | `own` | USB ID of an image with `MUPP_CMSIS_DAP_AVR`. `own` is `1209:0001`. `medbg` is the ID of the Atmel Xplained Mini (`03eb:2145`) with the HID interface at number 0, so that Bloom finds the probe (see [avr.md](avr.md#bloom)). Personal use only. `medbg` needs the `cmsis-dap` personality alone. |
 | `MUPP_CMSIS_DAP_RV_BRIDGE` | `ON` | Add the RISC-V bridge to the CMSIS-DAP personality, also in a multi image. The JTAG port can then be an emulated RISC-V DTM on the WCH debug wire. In the auto mode, the probe finds the target at the first JTAG command after `DAP_Connect`. The vendor command `ID_DAP_Vendor1` sets the mode and can store it (see [cmsis-dap.md](cmsis-dap.md#risc-v-dtm-bridge)). The stored mode needs the settings page, so an image with the bridge has 1 KB less flash on the STM32F103. On the CH32V307, the page is outside the flash of the image. An image without `cmsis-dap` ignores the option. A build directory with `OFF` in its cache keeps `OFF`: use `--fresh` or `-DMUPP_CMSIS_DAP_RV_BRIDGE=ON`. |
-| `MUPP_RIG` | `OFF` | Build the rig firmware of the factory test rig instead of the probe images. Only for `BOARD=ydch32v307` (see [rig-firmware.md](rig-firmware.md)). |
+| `MUPP_RIG` | `OFF` | Build an image of the factory test rig instead of the probe images. `BOARD=ydch32v307` gives the rig firmware (see [rig-firmware.md](rig-firmware.md)). `BOARD=openmuppv1` gives the DUT test image (see [rig-dut-image.md](rig-dut-image.md)). Other boards refuse the option. |
 | `CMAKE_BUILD_TYPE` | `Release` | `Release` or `Debug`. |
 | `MUPP_LTO` | `ON` in a `Release` build, else `OFF` | Link-time optimisation (LTO) of the firmware and of the libraries. The images are about 13 % smaller. The option sets `CMAKE_INTERPROCEDURAL_OPTIMIZATION`. CMake then makes the libraries with `gcc-ar` and `gcc-ranlib`, because `ar` and `ranlib` give no symbol index for LTO objects. |
 | `MUPP_DEBUG_SWD` | `ON` in a `Debug` build, else `OFF` | Keep SWD of the dongle MCU on. The board has no LEDs on the SWD pins (see [boards.md](boards.md#board-definitions)). Not allowed in a `Release` build. |
@@ -117,6 +117,7 @@ The default is `/usr`.
 | `openmuppv1-cmsis-dap` | OpenMUPP v1 probe board | `cmsis-dap`, with `MUPP_CMSIS_DAP_HID` and `MUPP_CMSIS_DAP_AVR` by default (tag `-cmsis-dap-hid-avr`) | Release |
 | `openmuppv1-dual` | OpenMUPP v1 probe board | `cmsis-dap,wch-link`, with `MUPP_CMSIS_DAP_HID` and `MUPP_CMSIS_DAP_AVR` by default (tag `-dap+wch-hid-avr`) | Release |
 | `openmuppv1-debug` | OpenMUPP v1 probe board | as `openmuppv1-cmsis-dap`, with the debug log on the CDC port and on UART5 | Debug |
+| `openmuppv1-dut` | OpenMUPP v1 probe board | none: the DUT test image of the factory test rig (`MUPP_RIG=ON`, see [rig-dut-image.md](rig-dut-image.md)) | Release |
 | `mini-cmsis-dap`, `stlinkv21-cmsis-dap`, `stlinkv2miniclone-cmsis-dap` | Mini, ST-Link/V2-1, ST-Link/V2 mini clone | `cmsis-dap` | Release |
 | `mini-cmsis-dap-no-rv-bridge` | Mini | `cmsis-dap`, with `MUPP_CMSIS_DAP_RV_BRIDGE=OFF` (tag `-cmsis-dap-no-rv-bridge`) | Release |
 | `mini-dual`, `stlinkv21-dual`, `stlinkv2miniclone-dual` | Mini, ST-Link/V2-1, ST-Link/V2 mini clone | `cmsis-dap,wch-link` (tag `-dap+wch`) | Release |
@@ -146,7 +147,7 @@ The `-cmsis-dap-wch-link` presets do not exist: use the `-dual` presets.
 For a dual image with `versaloon,cmsis-dap`, add `-DMUPP_PERSONALITIES=versaloon,cmsis-dap` to a preset.
 The `host-tests` preset has no toolchain file.
 It has a build preset that builds the `mupp-tests` and `mupp-medbg-tests` targets, and a test preset that runs `ctest` with `--output-on-failure`.
-CI builds `openmuppv1-cmsis-dap`, `openmuppv1-dual`, `openmuppv1-debug`, the `-cmsis-dap`, `-dual` and `-debug` presets, `mini-cmsis-dap-no-rv-bridge` and the `ydch32v307-` presets.
+CI builds `openmuppv1-cmsis-dap`, `openmuppv1-dual`, `openmuppv1-debug`, `openmuppv1-dut`, the `-cmsis-dap`, `-dual` and `-debug` presets, `mini-cmsis-dap-no-rv-bridge` and the `ydch32v307-` presets.
 The other presets are for local builds only.
 CI uses these presets (see [Continuous integration](development.md#continuous-integration)).
 
