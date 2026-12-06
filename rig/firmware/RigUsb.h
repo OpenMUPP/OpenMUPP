@@ -2,9 +2,10 @@
 
 #pragma once
 
-// The USB device of the rig: one CDC-ACM serial port on the USBHS controller
-// (PB6, PB7), at high speed when the host has it. The frames of the test rig
-// protocol go over this port. It is the transport of RigLink. Target only.
+// The USB device of the rig and of the DUT test image: one CDC-ACM serial
+// port on the USBHS controller (PB6, PB7), at high speed when the host has
+// it. The frames of the test rig protocol go over this port. It is the
+// transport of RigLink. Target only.
 
 #include "firmware/RigLink.h"
 
@@ -17,7 +18,8 @@ namespace rig {
 
 class RigUsb final : public Transport {
    public:
-   RigUsb();
+   // role: the product string, rig or DUT test image
+   explicit RigUsb(protocol::Endpoint role);
 
    RigUsb(const RigUsb &) = delete;
    RigUsb &operator=(const RigUsb &) = delete;

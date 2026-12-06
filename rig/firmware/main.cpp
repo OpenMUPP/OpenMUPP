@@ -29,7 +29,7 @@ constexpr board::Led failLed = board::Led::Usb;
 constexpr uint32_t debounceMs = 20;
 
 rig::RigBoard rigBoard;
-rig::RigUsb rigUsb;
+rig::RigUsb rigUsb{ rig::protocol::Endpoint::Rig };
 rig::RigLink link{ rigUsb };
 rig::DigitalTest digitalTest{ rigBoard, link };
 
