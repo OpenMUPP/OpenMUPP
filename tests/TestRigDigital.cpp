@@ -196,10 +196,13 @@ TEST_CASE("rig test: faults fail the test") {
    checkSafeEnd(r.bench);
 }
 
-TEST_CASE("rig test: no DUT reply fails and still sends the result") {
+TEST_CASE("rig test: no DUT reply fails fast and still sends the result") {
    Run r;
    r.bench.dutPresent = false;
    CHECK_FALSE(r.run());
    REQUIRE(r.bench.result.has_value());
    CHECK_FALSE(*r.bench.result);
+   // Only the Ping waits for its timeout: no DUT requests in the safe end
+   CHECK(r.test.failures() == 1);
+   CHECK(r.bench.nowMsValue < 2 * rig::RigLink::replyTimeoutMs);
 }

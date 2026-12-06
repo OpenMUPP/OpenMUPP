@@ -71,6 +71,8 @@ class DigitalTest {
    RigHardware &rig_;
    RigLink &link_;
    int32_t vtrefMv_ = 0;
+   // The DUT replied to the Ping of this run
+   bool dutAnswered_ = false;
    uint32_t failures_ = 0;
 };
 

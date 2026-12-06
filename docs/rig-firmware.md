@@ -67,6 +67,7 @@ The rig firmware keeps the rig shield safe:
   The LDO switch stays an input.
 - After each test, the firmware releases all lines.
   It tells the DUT to make its pins inputs, to turn off its directions and its nRESET drive, and to turn off its target supply.
+  When the DUT did not reply to the first Ping, the firmware sends no DUT commands, because each one only waits for its timeout.
 
 ## Operation
 
@@ -158,5 +159,5 @@ The tests check these items:
 - On a good DUT and on each faulty DUT, no DUT MCU pin drives against its level shifter.
 - Shorts between lines and to GND, open lines, dead DUT drivers, stuck DUT inputs and read-backs, and a low target supply each give FAIL.
 - The rig and the DUT end in the safe state after each run.
-- A DUT that does not reply gives FAIL, and the rig still sends the result.
+- A DUT that does not reply gives FAIL after one timeout, and the rig still sends the result.
 - The link replies to a Ping from the host program, also during a call, and drops a late reply.

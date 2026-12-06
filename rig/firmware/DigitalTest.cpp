@@ -67,6 +67,7 @@ bool DigitalTest::run() {
    failures_ = 0;
    vtrefMv_ = 0;
    link_.log("test: start");
+   dutAnswered_ = false;
    // The DUT drive steps make the DUT pins outputs while their shifters still
    // drive them from the lines. They run only when all lines were correct.
    const bool complete = checkDut() && staticChecks() && supplyOn() && idleHigh() && rigPulls() && failures_ == 0 && dutDrives();
@@ -92,6 +93,7 @@ bool DigitalTest::checkDut() {
       fail();
       return false;
    }
+   dutAnswered_ = true;
    return true;
 }
 
@@ -226,6 +228,10 @@ bool DigitalTest::dutDrives() {
 
 void DigitalTest::makeSafe() {
    rig_.releaseAll();
+   // Without a DUT, each request only waits for its timeout
+   if(!dutAnswered_) {
+      return;
+   }
    // Each request on its own: one failure does not skip the others. The DUT
    // pins become inputs before the directions go low: then no MCU pin drives
    // against its shifter, at any line level.
