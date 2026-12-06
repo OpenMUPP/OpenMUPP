@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The rig firmware (rig/firmware/): the J4 line table, the limits and the
-// link to the host program, on a fake rig, a fake host program and a fake DUT.
+// The rig firmware (rig/firmware/): the link to the host program and the
+// digital-path tests, on a fake rig, a fake host program and a fake DUT.
 
 #include "FakeRigBench.h"
+#include "firmware/DigitalTest.h"
 #include "firmware/RigLimits.h"
 #include "firmware/RigLink.h"
 
@@ -29,6 +30,26 @@ std::size_t lineOf(uint8_t j4Pin) {
    }
    FAIL("no such J4 line");
    return 0;
+}
+
+struct Run {
+   FakeRigBench bench;
+   rig::RigLink link{ bench };
+   rig::DigitalTest test{ bench, link };
+
+   bool run() {
+      return test.run();
+   }
+};
+
+void checkSafeEnd(const FakeRigBench &bench) {
+   CHECK_FALSE(bench.supplyOn);
+   CHECK_FALSE(bench.dirOut);
+   CHECK_FALSE(bench.dirSwdio);
+   CHECK_FALSE(bench.uartTxDir);
+   CHECK_FALSE(bench.srstDrive);
+   CHECK(std::none_of(bench.rigPull.begin(), bench.rigPull.end(), [](bool b) { return b; }));
+   CHECK(std::none_of(bench.pinOutput.begin(), bench.pinOutput.end(), [](bool b) { return b; }));
 }
 
 } // namespace
@@ -113,4 +134,64 @@ TEST_CASE("rig link: a Ping from the host during a call gets its reply") {
    CHECK(link.call(Endpoint::Dut, Code::Ping).ok());
    REQUIRE(bench.repliesToHost.size() == 1);
    CHECK(bench.repliesToHost[0].sequence == 9);
+}
+
+TEST_CASE("rig test: a good DUT passes, with no shifter contention, and ends safe") {
+   Run r;
+   CHECK(r.run());
+   CHECK(r.test.failures() == 0);
+   CHECK_FALSE(r.bench.hasFailLog());
+   REQUIRE(r.bench.result.has_value());
+   CHECK(*r.bench.result);
+   CHECK(r.bench.contentions == 0);
+   checkSafeEnd(r.bench);
+   // Each line has a value in each step
+   const auto count = std::count_if(r.bench.logs.begin(), r.bench.logs.end(),
+                                    [](const std::string &s) { return s.rfind("walk0 J4.6 ", 0) == 0; });
+   CHECK(count == 8); // one per DUT output
+}
+
+TEST_CASE("rig test: faults fail the test") {
+   Run r;
+   SUBCASE("short between TCK and TDI") {
+      r.bench.shorts.emplace_back(lineOf(6), lineOf(10));
+   }
+   SUBCASE("short between UART RX and RTCK (two DUT inputs)") {
+      r.bench.shorts.emplace_back(lineOf(14), lineOf(11));
+   }
+   SUBCASE("open TDO") {
+      r.bench.open.insert(lineOf(8));
+   }
+   SUBCASE("open AUX2") {
+      r.bench.open.insert(lineOf(18));
+   }
+   SUBCASE("dead TRST driver") {
+      r.bench.deadDriver.insert(lineOf(15));
+   }
+   SUBCASE("Q1 does not pull nRESET") {
+      r.bench.deadDriver.insert(lineOf(12));
+   }
+   SUBCASE("TCK read-back stuck high") {
+      r.bench.stuckRead[Signal::TckReadBack] = true;
+   }
+   SUBCASE("UART RX input stuck low") {
+      r.bench.stuckRead[static_cast<Signal>(14)] = false;
+   }
+   SUBCASE("target supply low") {
+      r.bench.supplyMv = 3000;
+   }
+   CHECK_FALSE(r.run());
+   CHECK(r.test.failures() > 0);
+   CHECK(r.bench.hasFailLog());
+   REQUIRE(r.bench.result.has_value());
+   CHECK_FALSE(*r.bench.result);
+   checkSafeEnd(r.bench);
+}
+
+TEST_CASE("rig test: no DUT reply fails and still sends the result") {
+   Run r;
+   r.bench.dutPresent = false;
+   CHECK_FALSE(r.run());
+   REQUIRE(r.bench.result.has_value());
+   CHECK_FALSE(*r.bench.result);
 }
