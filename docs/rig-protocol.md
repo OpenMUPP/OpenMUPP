@@ -35,7 +35,7 @@ All multi-byte values are little-endian.
 | Offset | Size | Field | Value |
 |---|---|---|---|
 | 0 | 1 | Sync | `0xA5` |
-| 1 | 1 | Destination | 0 host, 1 rig, 2 DUT |
+| 1 | 1 | Route | Bits 0 to 3: the destination. Bits 4 to 7: the source. The endpoint values are 0 host, 1 rig, 2 DUT. |
 | 2 | 1 | Sequence | Set by the sender of a request. The reply has the same value. |
 | 3 | 1 | Code | The command code. A reply has bit 7 set (the request code plus `0x80`). |
 | 4 | 1 | Length | Payload length, 0 to 57 |
@@ -47,17 +47,19 @@ A frame is 64 bytes or less, so that it fits one full-speed bulk packet.
 ### Rules
 
 - Each request gets exactly one reply.
-  The reply goes to the sender of the request.
+  The reply goes to the source of the request.
+  The source of the reply is the role of the endpoint that replies.
 - The first payload byte of each reply is the status (see below).
   The data of the reply follows the status.
 - A receiver drops bytes until it finds a sync byte.
-  It drops a frame with a destination above 2, a length above 57, or a bad CRC.
+  It drops a frame with a destination or a source above 2, a length above 57, or a bad CRC.
   Then it searches for the next sync byte after the start of the dropped frame.
 - The host program relays a frame by its destination only.
   It does not decode the payload of a relayed frame:
   - From the rig, destination DUT: the host program sends the frame to the DUT.
   - From the DUT, destination rig: the host program sends the frame to the rig.
   - Destination host: the host program executes the command and replies.
+- The rig and the DUT ignore a frame with a different destination, except Ping (see below).
 - The protocol has no retry.
   A sender that gets no reply within its timeout reports an error.
 
@@ -76,14 +78,17 @@ A frame is 64 bytes or less, so that it fits one full-speed bulk packet.
 
 The protocol version is 1.
 
-### All destinations
+### All endpoints
 
 | Code | Name | Request payload | Reply data |
 |---|---|---|---|
-| `0x00` | Ping | none | Version (u8), role (u8, the destination value of the receiver) |
+| `0x00` | Ping | none | Version (u8), role (u8, the endpoint value of the receiver) |
 
-The host program sends Ping to each serial port.
-The role tells it which port is the rig and which port is the DUT.
+The rig and the DUT reply to a Ping with any destination.
+The host program sends Ping with the source host to each serial port, because it does not know the role of a port yet.
+The reply goes back to the host program, and the role tells it which port is the rig and which port is the DUT.
+The rig can also send Ping with the destination DUT and the source rig through the host program.
+The DUT then replies to the rig.
 
 ### Destination host
 
