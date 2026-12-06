@@ -40,6 +40,8 @@ class FakeRigBench final : public rig::RigHardware, public rig::Transport {
    std::vector<std::pair<std::size_t, std::size_t>> shorts;
    // Line indexes with a broken connection between the rig and the DUT
    std::set<std::size_t> open;
+   // Line indexes that are shorted to GND at J4
+   std::set<std::size_t> grounded;
    // Line indexes whose DUT driver does not drive
    std::set<std::size_t> deadDriver;
    // DUT read signals that always read this level
@@ -209,6 +211,11 @@ class FakeRigBench final : public rig::RigHardware, public rig::Transport {
       bool rigLow = false;
       bool pullUp = false;
       bool strongPullUp = false;
+      for(std::size_t i = 0; i < rig::lineCount; ++i) {
+         if(grounded.contains(i) && (root(rigSide(i)) == r || root(dutSide(i)) == r)) {
+            return 0;
+         }
+      }
       for(std::size_t i = 0; i < rig::lineCount; ++i) {
          const uint8_t pin = rig::lines[i].j4Pin;
          if(root(rigSide(i)) == r) {

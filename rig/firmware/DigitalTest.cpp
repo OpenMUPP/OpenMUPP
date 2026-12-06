@@ -67,7 +67,9 @@ bool DigitalTest::run() {
    failures_ = 0;
    vtrefMv_ = 0;
    link_.log("test: start");
-   const bool complete = checkDut() && staticChecks() && supplyOn() && idleHigh() && rigPulls() && dutDrives();
+   // The DUT drive steps make the DUT pins outputs while their shifters still
+   // drive them from the lines. They run only when all lines were correct.
+   const bool complete = checkDut() && staticChecks() && supplyOn() && idleHigh() && rigPulls() && failures_ == 0 && dutDrives();
    makeSafe();
    if(!complete && failures_ == 0) {
       fail();
@@ -94,15 +96,19 @@ bool DigitalTest::checkDut() {
 }
 
 bool DigitalTest::staticChecks() {
-   // The DUT supply and all DUT outputs off, all rig lines released
+   // The DUT supply and all DUT outputs off, all rig lines released. The
+   // pins become inputs before the directions go low (see makeSafe()).
    rig_.releaseAll();
-   if(!dutSupply(Supply::Off) || !dutSet(Signal::SrstDrive, false) || !dutDirections(false)) {
+   if(!dutSupply(Supply::Off)) {
       return false;
    }
    for(const Line &line : lines) {
       if(hasDutPin(line) && !dutMode(line.dutRead, PinMode::Input)) {
          return false;
       }
+   }
+   if(!dutDirections(false) || !dutSet(Signal::SrstDrive, false)) {
+      return false;
    }
    rig_.settle();
    bool measured = checkValue("off", "vtref", rig_.vtrefMillivolts(), Check::VtrefOff);
@@ -214,33 +220,22 @@ bool DigitalTest::dutDrives() {
       ok = ok && checkLines("walk1", expect);
       ok = dutDriveLow(lines[i], true) && ok;
    }
-   // Back to all high, before makeSafe() turns the directions off
    rig_.releaseAll();
-   for(const Line &line : lines) {
-      if(isDutDriven(line)) {
-         ok = dutDriveLow(line, false) && ok;
-      }
-   }
    return ok;
 }
 
 void DigitalTest::makeSafe() {
    rig_.releaseAll();
    // Each request on its own: one failure does not skip the others. The DUT
-   // pins go high first: the lines are high now, and the shifters drive the
-   // MCU pins with the line level when the directions go low.
-   for(const Line &line : lines) {
-      if(hasDutPin(line)) {
-         static_cast<void>(dutSet(line.dutRead, true));
-      }
-   }
-   static_cast<void>(dutDirections(false));
-   static_cast<void>(dutSet(Signal::SrstDrive, false));
+   // pins become inputs before the directions go low: then no MCU pin drives
+   // against its shifter, at any line level.
    for(const Line &line : lines) {
       if(hasDutPin(line)) {
          static_cast<void>(dutMode(line.dutRead, PinMode::Input));
       }
    }
+   static_cast<void>(dutDirections(false));
+   static_cast<void>(dutSet(Signal::SrstDrive, false));
    static_cast<void>(dutSupply(Supply::Off));
 }
 

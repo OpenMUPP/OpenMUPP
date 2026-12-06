@@ -162,6 +162,12 @@ TEST_CASE("rig test: faults fail the test") {
    SUBCASE("open TDO") {
       r.bench.open.insert(lineOf(8));
    }
+   SUBCASE("open TCK") {
+      r.bench.open.insert(lineOf(6));
+   }
+   SUBCASE("TCK shorted to GND") {
+      r.bench.grounded.insert(lineOf(6));
+   }
    SUBCASE("open AUX2") {
       r.bench.open.insert(lineOf(18));
    }
@@ -185,6 +191,8 @@ TEST_CASE("rig test: faults fail the test") {
    CHECK(r.bench.hasFailLog());
    REQUIRE(r.bench.result.has_value());
    CHECK_FALSE(*r.bench.result);
+   // A faulty board must not get a DUT MCU pin that drives against its shifter
+   CHECK(r.bench.contentions == 0);
    checkSafeEnd(r.bench);
 }
 

@@ -66,7 +66,7 @@ The rig firmware keeps the rig shield safe:
 - At start, the firmware sets the LDO enable and the loads to low outputs.
   The LDO switch stays an input.
 - After each test, the firmware releases all lines.
-  It tells the DUT to turn off its directions, its outputs and its target supply.
+  It tells the DUT to make its pins inputs, to turn off its directions and its nRESET drive, and to turn off its target supply.
 
 ## Operation
 
@@ -86,17 +86,19 @@ A DUT command that does not get the status Ok stops the test with FAIL.
 After each change, the rig waits 5 ms for the RC filters at its ADC pins.
 
 1. **DUT check.** The rig sends Ping to the DUT. The DUT must reply with the protocol version and the role DUT.
-2. **Static check at `VTREF` 0 V.** The DUT turns off its target supply, its direction pins and its nRESET drive. All DUT pins become inputs. The rig releases all lines. `VTREF`, VPP and each J4 line must be low.
+2. **Static check at `VTREF` 0 V.** The DUT turns off its target supply. All DUT pins become inputs. Then the DUT turns off its direction pins and its nRESET drive. The rig releases all lines. `VTREF`, VPP and each J4 line must be low.
 3. **Target supply.** The DUT turns on its 3.3 V target supply. `VTREF` must be in its limits. Else the test stops, because the level limits use `VTREF`.
 4. **Idle.** All lines must be high: a pull-up on the shield or on the DUT holds each line high.
 5. **Rig pull-downs, DUT drivers off.** The rig pulls one line low at a time. The rig ADC must read that line low and all other lines high. The DUT reads all lines and the read-backs of TCK, TDI and `AUX1`. Only the pulled line may read low. This step finds shorts, open lines and faults of the DUT input paths and read-back paths.
-6. **DUT outputs high.** The DUT sets its pins high and makes them outputs. Then it sets `DIR_OUT`, `DIR_SWDIO` and the UART TX direction high. The lines that the DUT drives must be at the driven high level.
+6. **DUT outputs high.** Steps 6 to 8 run only when steps 1 to 5 found no fault. The DUT sets its pins high and makes them outputs. Then it sets `DIR_OUT`, `DIR_SWDIO` and the UART TX direction high. The lines that the DUT drives must be at the driven high level.
 7. **Walking 0.** The DUT drives one line low at a time: an MCU pin, or Q1 for nRESET. That line must be low, and all other lines must stay high.
 8. **Walking 1.** The rig pulls the DUT inputs (TDO, RTCK, UART RX) low, and the DUT drives all its outputs low. Then the DUT drives one output high at a time. That line must be high, and all other lines must stay low.
-9. **End.** The DUT drives all outputs high again. The rig releases all lines. Then the DUT turns its directions off, makes its pins inputs, and turns its target supply off.
+9. **End.** The rig releases all lines. The DUT makes its pins inputs. Then it turns its directions and its nRESET drive off, and turns its target supply off.
 
-The DUT changes its pins before its directions, and its directions before its pins at the end.
-Thus no DUT MCU pin drives against a level shifter that drives the same pin.
+While a direction is low, its level shifter drives the MCU pin from the line.
+The DUT pins become outputs only in step 6, after steps 4 and 5 found all lines correct.
+At the end, the DUT pins become inputs before the directions go low.
+Thus no DUT MCU pin drives against a level shifter, also on a DUT with a short or an open line.
 
 The rig sends a log line to the host program for each measured value and each DUT read.
 At the end, it sends the result (PASS or FAIL) to the host program.
@@ -152,8 +154,9 @@ The host unit tests (`tests/TestRigDigital.cpp`) run the link and the test seque
 The fake has a model of the J4 lines: the pull-ups, the rig pull-downs and the DUT drivers.
 The tests check these items:
 
-- A good DUT passes, and no DUT MCU pin drives against its level shifter.
-- Shorts, open lines, dead DUT drivers, stuck DUT inputs and read-backs, and a low target supply each give FAIL.
+- A good DUT passes.
+- On a good DUT and on each faulty DUT, no DUT MCU pin drives against its level shifter.
+- Shorts between lines and to GND, open lines, dead DUT drivers, stuck DUT inputs and read-backs, and a low target supply each give FAIL.
 - The rig and the DUT end in the safe state after each run.
 - A DUT that does not reply gives FAIL, and the rig still sends the result.
 - The link replies to a Ping from the host program, also during a call, and drops a late reply.
