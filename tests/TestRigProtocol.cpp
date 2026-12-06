@@ -141,11 +141,19 @@ TEST_CASE("rig protocol: a reply keeps the sequence and carries the status first
    CHECK_FALSE(makeReply(request, Endpoint::Dut, Status::Ok, tooLong));
 }
 
-TEST_CASE("rig protocol: a frame with a bad source is dropped") {
-   auto bytes = bytesOf(makeFrame(Endpoint::Dut, Endpoint::Rig, 5, Code::Ping, {}));
-   bytes[1] = 0x32; // source 3 does not exist; the CRC is still correct for 0x12
-   Decoder decoder;
-   CHECK(decodeAll(decoder, bytes).empty());
+TEST_CASE("rig protocol: a frame with a bad route and a correct CRC is dropped") {
+   // route 0x32: source 3; route 0x13: destination 3. Neither endpoint exists.
+   for(uint8_t route : { uint8_t{ 0x32 }, uint8_t{ 0x13 } }) {
+      CAPTURE(route);
+      auto bytes = bytesOf(makeFrame(Endpoint::Dut, Endpoint::Rig, 5, Code::Ping, {}));
+      bytes[1] = route;
+      // The CRC covers the bad route, so only the route check can drop the frame
+      const uint16_t crc = crc16({ bytes.data() + 1, headerSize - 1 });
+      bytes[5] = static_cast<uint8_t>(crc);
+      bytes[6] = static_cast<uint8_t>(crc >> 8);
+      Decoder decoder;
+      CHECK(decodeAll(decoder, bytes).empty());
+   }
 }
 
 TEST_CASE("rig protocol: a Ping reply goes to the source of the Ping") {
