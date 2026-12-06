@@ -98,6 +98,7 @@ add_executable(mupp-tests
         TestEdbg.cpp
         TestEdbgDebugWire.cpp
         TestEdbgJtag.cpp
+        TestRigProtocol.cpp
         ../src/protocol/versaloon/CommandAssembler.cpp
         ../src/protocol/versaloon/CommandProcessor.cpp
         ../src/protocol/cmsisdap/DapJtag.cpp
@@ -136,6 +137,7 @@ target_compile_options(mupp-tests PRIVATE -O0 -g -Wall -Wextra)
 set_source_files_properties(../dependencies/libArT/src/utils/tfp_printf.cpp PROPERTIES COMPILE_OPTIONS -Wno-unused-function)
 target_include_directories(mupp-tests PRIVATE
         ../src
+        ../rig                                # factory test rig (common/RigProtocol.h)
         ${PROJECT_BINARY_DIR}                 # Version.h
         ../dependencies/libArT/src            # USB device stack
         ../dependencies/libArT/tests/usb      # FakeDeviceController.h
