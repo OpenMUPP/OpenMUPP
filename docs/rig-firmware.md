@@ -4,7 +4,7 @@ The factory test rig tests each OpenMUPP v1 board after assembly.
 The rig is a YD-CH32V307VCT6 development board with the rig shield on its headers P2 and P3.
 A straight ribbon cable connects the rig shield to J4 of the board under test (DUT).
 The **rig firmware** runs the test sequence on the rig, measures the J4 lines and decides PASS or FAIL.
-The DUT runs the DUT test image.
+The DUT runs the DUT test image (see [rig-dut-image.md](rig-dut-image.md)).
 The host program on the test PC relays the commands between the rig and the DUT (see [rig-protocol.md](rig-protocol.md)).
 
 The rig firmware is in `rig/`.

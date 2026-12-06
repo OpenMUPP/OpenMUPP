@@ -70,16 +70,18 @@ constexpr auto highSpeedConfigurationDescriptor = makeConfiguration(art::usb::Cd
 constexpr auto deviceQualifierDescriptor = desc::deviceQualifier(deviceFields);
 constexpr auto languageDescriptor = desc::languages(desc::kLanguageEnglishUs);
 constexpr auto manufacturerDescriptor = desc::stringDescriptor(u"OpenMUPP");
-constexpr auto productDescriptor = desc::stringDescriptor(u"OpenMUPP test rig");
+constexpr auto rigProductDescriptor = desc::stringDescriptor(u"OpenMUPP test rig");
+constexpr auto dutProductDescriptor = desc::stringDescriptor(u"OpenMUPP DUT test image");
 
 constexpr std::size_t uidBytes = 12;
 static_assert(hw::Uid::SizeBytes == uidBytes);
 desc::SerialNumber<uidBytes> serialNumber;
 
-const std::array<art::span<const uint8_t>, stringCount> strings{
+// The constructor sets the product string of the role
+std::array<art::span<const uint8_t>, stringCount> strings{
    desc::asSpan(languageDescriptor),
    desc::asSpan(manufacturerDescriptor),
-   desc::asSpan(productDescriptor),
+   desc::asSpan(rigProductDescriptor),
    serialNumber.bytes(),
 };
 
@@ -101,11 +103,14 @@ constexpr art::usb::CdcAcmEndpoints endpoints{
 
 } // namespace
 
-RigUsb::RigUsb()
+RigUsb::RigUsb(protocol::Endpoint role)
    : hardware_(endpointCount, hw::UsbDevice::Speed::High)
    , controller_(hardware_, events_)
    , device_(controller_, descriptors)
    , serial_(controlInterface, endpoints) {
+   if(role == protocol::Endpoint::Dut) {
+      strings[stringProduct] = desc::asSpan(dutProductDescriptor);
+   }
    // Fails only for an interface range that does not fit the device
    static_cast<void>(device_.addFunction(serial_));
 }

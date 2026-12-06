@@ -486,6 +486,16 @@
       }
     },
     {
+      "name": "openmuppv1-dut",
+      "displayName": "OpenMUPP v1, DUT test image of the factory test rig",
+      "inherits": [
+        "board-openmuppv1"
+      ],
+      "cacheVariables": {
+        "MUPP_RIG": "ON"
+      }
+    },
+    {
       "name": "openmuppv1-cmsis-dap",
       "displayName": "OpenMUPP v1, CMSIS-DAP (firmware image)",
       "inherits": [
@@ -652,6 +662,10 @@
     {
       "name": "ydch32v307-cmsis-dap-avr-medbg",
       "configurePreset": "ydch32v307-cmsis-dap-avr-medbg"
+    },
+    {
+      "name": "openmuppv1-dut",
+      "configurePreset": "openmuppv1-dut"
     },
     {
       "name": "openmuppv1-cmsis-dap",

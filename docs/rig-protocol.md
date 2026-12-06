@@ -8,7 +8,7 @@ This document specifies the messages between its three parts:
 - The **DUT test image** runs on the DUT. It does what the rig tells it and reports its own measurements.
 
 The C++ implementation is `rig/common/RigProtocol.h`.
-The rig firmware and the DUT test image include it.
+The rig firmware and the DUT test image ([rig-dut-image.md](rig-dut-image.md)) include it.
 The host unit tests are in `tests/TestRigProtocol.cpp`.
 
 ## Links
@@ -128,6 +128,8 @@ It replies Refused when a rule refuses the command.
 The signal values 1 to 20 are the J4 pin numbers.
 The DUT maps each J4 pin to its MCU pin.
 A J4 pin without an MCU pin (GND, `VTREF`, VPP) gives BadArgument.
+Pin 12 (nRESET) and pin 16 (adapter ID) also give BadArgument.
+For nRESET, use the board signals nRESET drive and nRESET read-back. For the adapter ID, use ReadAdc.
 
 The other signal values are board signals of OpenMUPP v1:
 
