@@ -99,6 +99,7 @@ add_executable(mupp-tests
         TestEdbgDebugWire.cpp
         TestEdbgJtag.cpp
         TestRigProtocol.cpp
+        TestRigDigital.cpp
         ../src/protocol/versaloon/CommandAssembler.cpp
         ../src/protocol/versaloon/CommandProcessor.cpp
         ../src/protocol/cmsisdap/DapJtag.cpp
