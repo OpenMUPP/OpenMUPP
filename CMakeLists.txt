@@ -60,6 +60,12 @@ file(GLOB_RECURSE PROJECT_HEADERS
         "src/*.hpp"
 )
 
+# The rig firmware of the factory test rig (rig/), for the format target only
+file(GLOB_RECURSE RIG_SOURCES
+        "rig/*.h"
+        "rig/*.cpp"
+)
+
 file(GLOB_RECURSE TEST_SOURCES
         "tests/*.h"
         "tests/*.cpp"
@@ -143,6 +149,14 @@ option(MUPP_CMSIS_DAP_AVR "Add the AVR commands (EDBG) to the CMSIS-DAP v1 (HID)
 # only. CI does not publish this image.
 set(MUPP_AVR_USB_ID "own" CACHE STRING "USB ID of an image with the AVR commands: own or medbg (personal use only)")
 set_property(CACHE MUPP_AVR_USB_ID PROPERTY STRINGS own medbg)
+
+# The rig firmware of the factory test rig (rig/, docs/rig-firmware.md): a
+# separate image for the YD-CH32V307VCT6 board. ON builds only the rig
+# firmware, not the probe images.
+option(MUPP_RIG "Build the rig firmware of the factory test rig instead of the probe images (BOARD=ydch32v307 only)" OFF)
+if (MUPP_RIG AND CMAKE_CROSSCOMPILING AND NOT BOARD STREQUAL "ydch32v307")
+    message(FATAL_ERROR "MUPP_RIG: the rig firmware runs on the YD-CH32V307VCT6 board only (BOARD=ydch32v307), not on ${BOARD}")
+endif ()
 
 # Set compile/link variables before creating art-build-config so the interface
 # target captures them correctly.  These settings are cross-compile only; the
@@ -370,6 +384,12 @@ if (CMAKE_CROSSCOMPILING)
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/output_files.cmake")
 
+    # The rig firmware of the factory test rig instead of the probe images
+    if (MUPP_RIG)
+        add_subdirectory(rig)
+        return()
+    endif ()
+
     MESSAGE(STATUS "Building openmupp version " ${FIRMWARE_VERSION} " (" ${CMAKE_BUILD_TYPE} ") for board: " ${BOARD} " (images: " "${MUPP_APP_IMAGES}" ", personalities: " "${MUPP_PERSONALITY_SET}" ", default: " ${MUPP_DEFAULT_PERSONALITY_NAME} ", debug log over CDC: " ${MUPP_DEBUG_CDC} ", over UART: " ${MUPP_DEBUG_UART} ", SWD on: " ${MUPP_DEBUG_SWD} ", RISC-V bridge: " ${MUPP_RV_BRIDGE} ", CMSIS-DAP HID: " ${MUPP_HID} ", AVR: " ${MUPP_AVR} ", strict size: " ${MUPP_STRICT_SIZE} ", LTO: " ${MUPP_LTO} ")")
 
     #----------------------------------------------------------------------------------------------------#
@@ -557,5 +577,6 @@ include(ClangFormat)
 clangformat_setup(
         ${PROJECT_SOURCES}
         ${PROJECT_HEADERS}
+        ${RIG_SOURCES}
         ${TEST_SOURCES}
 )

@@ -247,6 +247,15 @@ build-ydch32v307-avr-medbg:
     VARIANT: -cmsis-dap-avr-medbg
   artifacts: null
 
+# YD-CH32V307VCT6: the rig firmware of the factory test rig (MUPP_RIG=ON,
+# rig/). Build and size check only, no artifacts.
+build-ydch32v307-rig:
+  extends: .build-board-template
+  variables:
+    BOARD: ydch32v307
+    VARIANT: -rig
+  artifacts: null
+
 # OpenMUPP v1 probe board (CH32V307RCT6): the firmware image with the
 # CMSIS-DAP personality. It checks the UART7 remap (PA6, PA7). Build and
 # size check only, no artifacts.

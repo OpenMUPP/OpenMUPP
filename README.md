@@ -235,6 +235,7 @@ The firmware also builds for these boards. They help to develop and test the cod
 The AVR personality, SWO and the CMSIS-DAP v1 (HID) interface are only on the CH32V307 boards.
 The presets `ydch32v307`, `ydch32v307-cmsis-dap`, `ydch32v307-dual`, `ydch32v307-all` and `ydch32v307-wch-link` build the YD-CH32V307VCT6 board with the RISC-V GCC.
 The preset `ydch32v307-cmsis-dap-avr-medbg` builds the medbg image for Bloom (see [docs/avr.md](docs/avr.md#bloom)).
+The preset `ydch32v307-rig` builds the rig firmware of the factory test rig for OpenMUPP v1 (see [docs/rig-firmware.md](docs/rig-firmware.md)).
 
 The STM32F1 boards (`mini`, `stlinkv21`, `stlinkv2miniclone`) need the Arm GNU Toolchain:
 
@@ -342,6 +343,8 @@ Each script is executable. On Windows, start it with `py`.
 - [docs/clock-pacing.md](docs/clock-pacing.md): how the SWD, JTAG and RVSWD engines time their clock, with measurements on the wire.
 - [docs/firmware-update.md](docs/firmware-update.md): the bootloader, the firmware update and the flash layout.
 - [docs/cmake.md](docs/cmake.md): the CMake options and the CMake presets.
+- [docs/rig-firmware.md](docs/rig-firmware.md): the rig firmware of the factory test rig for OpenMUPP v1.
+- [docs/rig-protocol.md](docs/rig-protocol.md): the command protocol between the rig, the host program and the board under test.
 - [docs/test-tools.md](docs/test-tools.md): the hardware test scripts, the benchmarks and the decoders of captures.
 - [docs/development.md](docs/development.md): build outputs, unit tests, the flash speed benchmark, code format, version, CI and branches.
 - [docs/stlinkv2-mini-clone.md](docs/stlinkv2-mini-clone.md): the ST-Link/V2 mini clone.
