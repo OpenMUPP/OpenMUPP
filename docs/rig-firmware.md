@@ -48,6 +48,7 @@ Write it with wchisp through the ROM bootloader of the CH32V307, or with a WCH-L
 | ADC read of VPP (J4 pin 19) | PA7 | Divider 100 kΩ / 27 kΩ |
 | LDO enable, `VTREF` load, VPP load | PE13, PE15, PE7 | Low outputs: off. High: on. |
 | LDO switch (U201 ON) | PE14 | Low output: off. High: on. At reset, PE14 is an input and R201 holds the switch off. |
+| LDO set point | PA4 (DAC channel 1) | Not used in this version. When PA4 has high impedance, the LDO output goes to about 4.2 V. Thus set the DAC before you set PE13 high. |
 | Start key | PB3 (USR key) | Active low |
 | PASS LED | PB4 (green) | |
 | FAIL LED | PA15 (red) | |
