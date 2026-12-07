@@ -57,7 +57,7 @@ constexpr uint32_t settleMs = 5;
 // The LDO and load control pins (docs/rig-firmware.md). The tests that use
 // them come later: here they only stay off.
 constexpr uint8_t ldoEnablePin = 13; // high: LDO on
-constexpr uint8_t ldoSwitchPin = 14; // open-drain low: switch on
+constexpr uint8_t ldoSwitchPin = 14; // high: switch on (U201 ON, R201 pull-down)
 constexpr uint8_t vtrefLoadPin = 15; // high: load on
 constexpr uint8_t vppLoadPin = 7;    // high: load on
 
@@ -67,12 +67,10 @@ void RigBoard::init() {
    // Port E: the drive pins and the control pins. Rcc has no helper for port E.
    RCC->APB2PCENR |= RCC_IOPEEN;
    releaseAll();
-   for(const uint8_t pin : { ldoEnablePin, vtrefLoadPin, vppLoadPin }) {
+   for(const uint8_t pin : { ldoEnablePin, ldoSwitchPin, vtrefLoadPin, vppLoadPin }) {
       portE(pin).write(false);
       portE(pin).configure(GpioPin::Mode::Output);
    }
-   // Released: the gate pull-up holds the switch off
-   portE(ldoSwitchPin).configure(GpioPin::Mode::Input);
 
    for(const AnalogPin &pin : linePins) {
       GpioPin{ pin.port, pin.number }.configure(GpioPin::Mode::Analog);

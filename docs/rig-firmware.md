@@ -46,8 +46,8 @@ Write it with wchisp through the ROM bootloader of the CH32V307, or with a WCH-L
 | ADC read of the same J4 lines | PA0, PA1, PA3, PB0, PB1, PC2, PC3, PC4, PC5, PA2, PA6 | Divider 100 kΩ / 150 kΩ: the pin has 0.6 of the line voltage. |
 | ADC read of `VTREF` (J4 pin 1) | PA5 | Divider 100 kΩ / 150 kΩ |
 | ADC read of VPP (J4 pin 19) | PA7 | Divider 100 kΩ / 27 kΩ |
-| LDO enable, `VTREF` load, VPP load | PE13, PE15, PE7 | Low outputs: off |
-| LDO switch | PE14 | Input: the gate pull-up holds the switch off |
+| LDO enable, `VTREF` load, VPP load | PE13, PE15, PE7 | Low outputs: off. High: on. |
+| LDO switch (U201 ON) | PE14 | Low output: off. High: on. At reset, PE14 is an input and R201 holds the switch off. |
 | Start key | PB3 (USR key) | Active low |
 | PASS LED | PB4 (green) | |
 | FAIL LED | PA15 (red) | |
@@ -63,8 +63,7 @@ The rig firmware keeps the rig shield safe:
 
 - At reset, all drive pins are inputs, so all J4 lines are released.
   The pull-down resistors on the shield hold the LDO and the loads off.
-- At start, the firmware sets the LDO enable and the loads to low outputs.
-  The LDO switch stays an input.
+- At start, the firmware sets the LDO enable, the LDO switch and the loads to low outputs.
 - After each test, the firmware releases all lines.
   It tells the DUT to make its pins inputs, to turn off its directions and its nRESET drive, and to turn off its target supply.
   When the DUT did not reply to the first Ping, the firmware sends no DUT commands, because each one only waits for its timeout.
