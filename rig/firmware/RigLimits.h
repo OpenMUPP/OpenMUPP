@@ -19,7 +19,7 @@ enum class Check : uint8_t {
    // VTREF from the 3.3 V DUT supply (±5 %)
    Vtref,
    // A released line: only a 10 kOhm or 2.2 kOhm pull-up holds it high. The
-   // 300 kOhm rig divider takes about 3 % from a 10 kOhm pull-up.
+   // 250 kOhm rig divider takes about 3.8 % from a 10 kOhm pull-up.
    ReleasedHigh,
    // A line that a DUT output drives high
    DrivenHigh,

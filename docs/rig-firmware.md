@@ -35,7 +35,12 @@ Write it with wchisp through the ROM bootloader of the CH32V307, or with a WCH-L
 
 ## Prepare the YD board
 
-- Remove the SPI flash U4 (SOIC-8). Then PA2, PA5, PA6 and PA7 are free ADC inputs.
+- Remove the SPI flash U4 (W25Qxx). Then PA2, PA5, PA6 and PA7 are free ADC inputs.
+  The YD schematic shows an exposed pad (pin 9) on U4, so the package is possibly WSON-8, not SOIC-8.
+  Examine the package on the board before you select the tool.
+- Bridge the solder jumper `USB-VIN`.
+  Diode D3 of the YD board goes from `VIN` (P3 pin 47) to `V+`.
+  Without the bridge, `VIN` has no voltage when USB supplies the board, and the `VTREF` LDO has no supply.
 - Do not use the microSD slot.
 
 ## Pins
@@ -43,11 +48,12 @@ Write it with wchisp through the ROM bootloader of the CH32V307, or with a WCH-L
 | Function | Pins | Note |
 |---|---|---|
 | Drive of the J4 lines 4, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18 | PE0 to PE6, PE9 to PE12 | Open-drain, 470 Ω to the line. The firmware only pulls a line low or releases it. |
-| ADC read of the same J4 lines | PA0, PA1, PA3, PB0, PB1, PC2, PC3, PC4, PC5, PA2, PA6 | Divider 100 kΩ / 200 kΩ: the pin has 2/3 of the line voltage. |
+| ADC read of the same J4 lines | PA0, PA1, PA3, PB0, PB1, PC2, PC3, PC4, PC5, PA2, PA6 | Divider 100 kΩ / 150 kΩ: the pin has 0.6 of the line voltage. |
 | ADC read of `VTREF` (J4 pin 1) | PA5 | Divider 100 kΩ / 150 kΩ |
 | ADC read of VPP (J4 pin 19) | PA7 | Divider 100 kΩ / 27 kΩ |
-| LDO enable, `VTREF` load, VPP load | PE13, PE15, PE7 | Low outputs: off |
-| LDO switch | PE14 | Input: the gate pull-up holds the switch off |
+| LDO enable, `VTREF` load, VPP load | PE13, PE15, PE7 | Low outputs: off. High: on. |
+| LDO switch (U201 ON) | PE14 | Low output: off. High: on. At reset, PE14 is an input and R201 holds the switch off. |
+| LDO set point | PA4 (DAC channel 1) | Not used in this version. When PA4 has high impedance, the LDO output goes to about 4.2 V. Thus set the DAC before you set PE13 high. |
 | Start key | PB3 (USR key) | Active low |
 | PASS LED | PB4 (green) | |
 | FAIL LED | PA15 (red) | |
@@ -63,8 +69,7 @@ The rig firmware keeps the rig shield safe:
 
 - At reset, all drive pins are inputs, so all J4 lines are released.
   The pull-down resistors on the shield hold the LDO and the loads off.
-- At start, the firmware sets the LDO enable and the loads to low outputs.
-  The LDO switch stays an input.
+- At start, the firmware sets the LDO enable, the LDO switch and the loads to low outputs.
 - After each test, the firmware releases all lines.
   It tells the DUT to make its pins inputs, to turn off its directions and its nRESET drive, and to turn off its target supply.
   When the DUT did not reply to the first Ping, the firmware sends no DUT commands, because each one only waits for its timeout.
@@ -114,7 +119,7 @@ A limit is in mV, or in per mille of the measured `VTREF`.
 | `vtref-off` | 0 mV to 200 mV | `VTREF` with the DUT supply off |
 | `static-low` | 0 mV to 200 mV | A J4 line or VPP with the DUT supply off |
 | `vtref` | 3135 mV to 3465 mV | The 3.3 V target supply, ±5 % |
-| `released-high` | 90 % to 105 % of `VTREF` | A line that only a pull-up holds high. The 300 kΩ rig divider takes about 3 % from a 10 kΩ pull-up. |
+| `released-high` | 90 % to 105 % of `VTREF` | A line that only a pull-up holds high. The 250 kΩ rig divider takes about 3.8 % from a 10 kΩ pull-up. |
 | `driven-high` | 95 % to 105 % of `VTREF` | A line that a DUT output drives high |
 | `dut-low` | 0 mV to 250 mV | A line that a DUT output or Q1 pulls low |
 | `rig-low` | 0 mV to 700 mV | A line that the rig pulls low through 470 Ω. Against the 2.2 kΩ SWDIO pull-up at 3.3 V, the level is about 0.6 V. Against 10 kΩ, it is about 0.15 V. |
