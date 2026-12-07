@@ -62,6 +62,8 @@ TEST_CASE("rig protocol: encode gives the documented layout") {
    const uint16_t crc = crc16({ bytes.data() + 1, 6 });
    CHECK(bytes[7] == (crc & 0xFF));
    CHECK(bytes[8] == (crc >> 8));
+   // The same frame as a literal, for the host program tests
+   CHECK(bytes == std::vector<uint8_t>{ 0xA5, 0x12, 0x07, 0x10, 0x02, 0x0D, 0x01, 0xBA, 0xEB });
 }
 
 TEST_CASE("rig protocol: encode refuses a long payload and a short buffer") {

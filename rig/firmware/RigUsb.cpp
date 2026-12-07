@@ -17,10 +17,12 @@ namespace {
 
 namespace desc = art::usb::descriptor;
 
-// The pid.codes test ID of the OpenMUPP images. The host tools tell the
-// images apart by the product string.
+// The pid.codes test IDs. The rig has its own ID. The DUT test image keeps the
+// ID of the probe images. The host program finds each by its ID and its
+// product string.
 constexpr uint16_t vendorId = 0x1209;
-constexpr uint16_t productId = 0x0001;
+constexpr uint16_t rigProductId = 0x0003;
+constexpr uint16_t dutProductId = 0x0001;
 constexpr uint16_t maxPowerMilliamps = 100;
 
 constexpr uint8_t controlInterface = 0;
@@ -38,17 +40,19 @@ constexpr uint8_t toBcd(uint32_t value) {
 }
 
 // Miscellaneous/common/IAD: Windows binds its CDC driver to the pair
-constexpr desc::DeviceFields deviceFields{
-   .bDeviceClass = desc::classcode::kMiscellaneous,
-   .bDeviceSubClass = desc::classcode::kMiscellaneousSubclassCommon,
-   .bDeviceProtocol = desc::classcode::kMiscellaneousProtocolIad,
-   .idVendor = vendorId,
-   .idProduct = productId,
-   .bcdDevice = static_cast<uint16_t>(toBcd(VERSION_MAJOR) << 8 | toBcd(VERSION_MINOR)),
-   .iManufacturer = stringManufacturer,
-   .iProduct = stringProduct,
-   .iSerialNumber = stringSerialNumber,
-};
+constexpr desc::DeviceFields makeDeviceFields(uint16_t productId) {
+   return {
+      .bDeviceClass = desc::classcode::kMiscellaneous,
+      .bDeviceSubClass = desc::classcode::kMiscellaneousSubclassCommon,
+      .bDeviceProtocol = desc::classcode::kMiscellaneousProtocolIad,
+      .idVendor = vendorId,
+      .idProduct = productId,
+      .bcdDevice = static_cast<uint16_t>(toBcd(VERSION_MAJOR) << 8 | toBcd(VERSION_MINOR)),
+      .iManufacturer = stringManufacturer,
+      .iProduct = stringProduct,
+      .iSerialNumber = stringSerialNumber,
+   };
+}
 
 constexpr auto makeConfiguration(uint16_t bulkPacketSize, uint8_t notificationInterval) {
    return desc::configuration(
@@ -64,10 +68,14 @@ constexpr auto makeConfiguration(uint16_t bulkPacketSize, uint8_t notificationIn
 }
 
 // bInterval: 16 ms at full speed, 2^(8-1) microframes (16 ms) at high speed
-constexpr auto deviceDescriptor = desc::device(deviceFields);
+constexpr auto rigDeviceDescriptor = desc::device(makeDeviceFields(rigProductId));
+constexpr auto dutDeviceDescriptor = desc::device(makeDeviceFields(dutProductId));
+// idProduct is at offset 10 of the device descriptor
+static_assert(rigDeviceDescriptor[10] == 0x03 && rigDeviceDescriptor[11] == 0x00);
+static_assert(dutDeviceDescriptor[10] == 0x01 && dutDeviceDescriptor[11] == 0x00);
 constexpr auto configurationDescriptor = makeConfiguration(art::usb::CdcAcmFunctionBase::kDataPacketSize, 16);
 constexpr auto highSpeedConfigurationDescriptor = makeConfiguration(art::usb::CdcAcmFunctionBase::kHighSpeedDataPacketSize, 8);
-constexpr auto deviceQualifierDescriptor = desc::deviceQualifier(deviceFields);
+constexpr auto deviceQualifierDescriptor = desc::deviceQualifier(makeDeviceFields(rigProductId));
 constexpr auto languageDescriptor = desc::languages(desc::kLanguageEnglishUs);
 constexpr auto manufacturerDescriptor = desc::stringDescriptor(u"OpenMUPP");
 constexpr auto rigProductDescriptor = desc::stringDescriptor(u"OpenMUPP test rig");
@@ -85,14 +93,26 @@ std::array<art::span<const uint8_t>, stringCount> strings{
    serialNumber.bytes(),
 };
 
-const art::usb::Descriptors descriptors{
-   .device = desc::asSpan(deviceDescriptor),
-   .configuration = desc::asSpan(configurationDescriptor),
-   .strings = art::span<const art::span<const uint8_t>>(strings.data(), strings.size()),
-   .bos = {},
-   .highSpeedConfiguration = desc::asSpan(highSpeedConfigurationDescriptor),
-   .deviceQualifier = desc::asSpan(deviceQualifierDescriptor),
-};
+// The roles differ in the device descriptor (the product ID); the constructor sets the product string.
+// Constant initialization: the global RigUsb copies the descriptors before any dynamic initializer runs.
+template <typename Device>
+constexpr art::usb::Descriptors makeDescriptors(const Device &device) {
+   return {
+      .device = desc::asSpan(device),
+      .configuration = desc::asSpan(configurationDescriptor),
+      .strings = art::span<const art::span<const uint8_t>>(strings.data(), strings.size()),
+      .bos = {},
+      .highSpeedConfiguration = desc::asSpan(highSpeedConfigurationDescriptor),
+      .deviceQualifier = desc::asSpan(deviceQualifierDescriptor),
+   };
+}
+
+constinit const art::usb::Descriptors rigDescriptors = makeDescriptors(rigDeviceDescriptor);
+constinit const art::usb::Descriptors dutDescriptors = makeDescriptors(dutDeviceDescriptor);
+
+const art::usb::Descriptors &descriptorsFor(protocol::Endpoint role) {
+   return role == protocol::Endpoint::Dut ? dutDescriptors : rigDescriptors;
+}
 
 constexpr art::usb::CdcAcmEndpoints endpoints{
    .notification = notificationEndpoint,
@@ -106,7 +126,7 @@ constexpr art::usb::CdcAcmEndpoints endpoints{
 RigUsb::RigUsb(protocol::Endpoint role)
    : hardware_(endpointCount, hw::UsbDevice::Speed::High)
    , controller_(hardware_, events_)
-   , device_(controller_, descriptors)
+   , device_(controller_, descriptorsFor(role))
    , serial_(controlInterface, endpoints) {
    if(role == protocol::Endpoint::Dut) {
       strings[stringProduct] = desc::asSpan(dutProductDescriptor);

@@ -174,6 +174,12 @@ must have it (15 kOhm or less). The mode stays after the script ends, until a re
 Only a board with UART_TX_DIR (OpenMUPP v1) has the command. See
 docs/uart-bridge.md, "Single-wire mode".
 
+"rig" is the host program of the factory test rig. It finds the rig and the
+DUT by a Ping on their serial ports, writes the DUT test image with wchisp
+(--image), relays the frames between the rig and the DUT, and shows the log
+lines and the result of the rig. It has no test logic. The exit code is 0 for
+PASS, 1 for FAIL and 2 for an error. See docs/rig-protocol.md.
+
 Usage:
     mupp show
     mupp status
@@ -202,6 +208,7 @@ Usage:
     mupp vpp-setting on
     mupp vpp-setting status
     mupp reset --serial 0123456789AB
+    mupp rig --image openmupp-dut.bin
 
 "update --file <image>" writes an app-8k image (.bin or .hex) to the probe:
 it reads the identity, checks the image header, the CRC and the size limit
@@ -747,6 +754,8 @@ def main(argv=None, usb=None, progress=None):
     vpp_setting = commands.add_parser("vpp-setting", help='store or show the setting "VPP without an adapter" (OpenMUPP v1)')
     vpp_setting.add_argument("operation", choices=tuple(VPP_SETTING_OPS))
     reset = commands.add_parser("reset", help="reset the dongle")
+    rig = commands.add_parser("rig", help="run the factory test rig: write the DUT test image, relay the rig to the DUT and show the result (OpenMUPP v1)")
+    rig.add_argument("--image", help="the DUT test image (.bin or .hex): write it to the DUT with wchisp before the test. Without it, the DUT runs the image already.")
     update = commands.add_parser("update", help="write an app-8k firmware image through the bootloader and check the new firmware")
     update.add_argument("source", nargs="?", choices=["latest"], help="latest: the image of the latest GitHub Release for the board and the personalities of the probe")
     update.add_argument("--file", help="the image, .bin or .hex")
@@ -773,6 +782,10 @@ def main(argv=None, usb=None, progress=None):
         parser.error("give the level in mV with on, and only with on")
     if args.command == "vpp" and args.millivolts is not None and not 0 <= args.millivolts <= 0xFFFF:
         parser.error("the level is 0 to 65535 mV")
+    if args.command == "rig":
+        # The rig uses serial ports, not libusb
+        from .rig import host as rig_host
+        return rig_host.command_rig(args)
     if usb is None:
         usb = import_usb()
     return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": functools.partial(command_update, report=progress)}[args.command](usb, args)
