@@ -35,7 +35,12 @@ Write it with wchisp through the ROM bootloader of the CH32V307, or with a WCH-L
 
 ## Prepare the YD board
 
-- Remove the SPI flash U4 (SOIC-8). Then PA2, PA5, PA6 and PA7 are free ADC inputs.
+- Remove the SPI flash U4 (W25Qxx). Then PA2, PA5, PA6 and PA7 are free ADC inputs.
+  The YD schematic shows an exposed pad (pin 9) on U4, so the package is possibly WSON-8, not SOIC-8.
+  Examine the package on the board before you select the tool.
+- Bridge the solder jumper `USB-VIN`.
+  Diode D3 of the YD board goes from `VIN` (P3 pin 47) to `V+`.
+  Without the bridge, `VIN` has no voltage when USB supplies the board, and the `VTREF` LDO has no supply.
 - Do not use the microSD slot.
 
 ## Pins
