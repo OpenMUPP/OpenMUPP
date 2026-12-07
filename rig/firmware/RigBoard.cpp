@@ -3,6 +3,7 @@
 #include "firmware/RigBoard.h"
 
 #include "firmware/RigLines.h"
+#include "firmware/RigScale.h"
 
 #include <Adc.h>
 #include <array>
@@ -47,20 +48,6 @@ const std::array<AnalogPin, lineCount> linePins{ {
 const AnalogPin vtrefPin{ GPIOA, 5, Adc::PA5 };
 const AnalogPin vppPin{ GPIOA, 7, Adc::PA7 };
 
-// Dividers of the shield: the line voltage at J4 is the pin voltage times
-// numerator / denominator. Lines 100k / 200k, VTREF 100k / 150k, VPP 100k / 27k.
-struct Divider {
-   int32_t numerator;
-   int32_t denominator;
-};
-constexpr Divider lineDivider{ 3, 2 };
-constexpr Divider vtrefDivider{ 5, 3 };
-constexpr Divider vppDivider{ 127, 27 };
-
-// The ADC reference is the 3.3 V supply of the YD board. Not calibrated: the
-// limits allow the tolerance of the supply.
-constexpr int32_t adcReferenceMv = 3300;
-constexpr int32_t adcFullScale = 4095;
 constexpr unsigned conversions = 8;
 
 // The RC filter at each ADC pin: 66 kOhm (100k || 200k) and 10 nF, so 0.66 ms.
@@ -145,8 +132,7 @@ std::optional<int32_t> measure(bool ready, Adc::Channel channel, Divider divider
       }
       sum += raw;
    }
-   const int32_t pinMv = static_cast<int32_t>(sum) * adcReferenceMv / (adcFullScale * static_cast<int32_t>(conversions));
-   return pinMv * divider.numerator / divider.denominator;
+   return toMillivolts(sum, conversions, divider);
 }
 
 } // namespace
