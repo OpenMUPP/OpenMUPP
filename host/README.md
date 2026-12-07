@@ -113,6 +113,7 @@ For a probe in the bootloader, the GUI adds `--board` with the board from an ear
 | `openmupp.image` | Load a `.bin` or `.hex` firmware image for the updater. Check the application image header (magic, length, CRC32), the start address, the size limit and the board name of the board. |
 | `openmupp.update.dfu` | Write an image to the DFU bootloader of OpenMUPP v1 (DFU 1.1). Each status code of the device, for example `errVERIFY` for a refused image, gives a `DfuError`. |
 | `openmupp.update.an3155` | Write an image to `openmupp-bootloader` on the STM32F1 boards (ST AN3155 over the USB serial port `0483:5740`). It erases only the pages under the image, reads each block back, and starts the image with Go. Each NACK gives an `An3155Error`. |
+| `openmupp.rig` | The host program `mupp rig` of the factory test rig (see [docs/rig-host.md](../docs/rig-host.md)). `openmupp.rig.protocol` is the frame codec. `openmupp.rig.host` finds the ports, calls `wchisp` and relays the frames. |
 | `openmupp.gui` | The GUI `mupp-gui`. `openmupp.gui.poll` makes the probe list and `openmupp.gui.actions` the status panel and the actions, both without Qt. `openmupp.gui.window` has the window and the worker thread. The GUI has no protocol logic: it calls the other modules. |
 | `openmupp.releases` | Read the latest GitHub Release, or the release of one tag, and its `manifest.json`. Select the image for the board, the image type and the personalities of the probe. Download it to the cache directory and check its size and SHA-256. |
 

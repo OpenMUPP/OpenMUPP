@@ -345,6 +345,7 @@ Each script is executable. On Windows, start it with `py`.
 - [docs/firmware-update.md](docs/firmware-update.md): the bootloader, the firmware update and the flash layout.
 - [docs/cmake.md](docs/cmake.md): the CMake options and the CMake presets.
 - [docs/rig-firmware.md](docs/rig-firmware.md): the rig firmware of the factory test rig for OpenMUPP v1.
+- [docs/rig-host.md](docs/rig-host.md): the host program `mupp rig` of the factory test rig.
 - [docs/rig-dut-image.md](docs/rig-dut-image.md): the DUT test image, the firmware of the board under test in the factory test rig.
 - [docs/rig-protocol.md](docs/rig-protocol.md): the command protocol between the rig, the host program and the board under test.
 - [docs/test-tools.md](docs/test-tools.md): the hardware test scripts, the benchmarks and the decoders of captures.
