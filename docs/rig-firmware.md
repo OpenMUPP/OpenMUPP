@@ -143,8 +143,8 @@ Not verified on hardware: that the TCK, TDI and `AUX1` read-backs show the line 
 
 ## USB
 
-The rig is a USB device with one CDC-ACM serial port, `1209:0001`, with the product string "OpenMUPP test rig".
-The host tools of the probe tell the OpenMUPP images apart by the product string.
+The rig is a USB device with one CDC-ACM serial port, `1209:0003`, with the product string "OpenMUPP test rig".
+The probe images and the DUT test image use `1209:0001`, so the rig has its own ID.
 The rig uses high speed when the host has it.
 The host program finds the rig with a Ping to each serial port: the rig replies with the role rig.
 The rig replies to Ping also while a test runs.
