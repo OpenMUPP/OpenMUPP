@@ -15,8 +15,8 @@ struct Divider {
    int32_t denominator;
 };
 
-// Lines 100k / 200k, VTREF 100k / 150k, VPP 100k / 27k
-constexpr Divider lineDivider{ 3, 2 };
+// Lines 100k / 150k, VTREF 100k / 150k, VPP 100k / 27k
+constexpr Divider lineDivider{ 5, 3 };
 constexpr Divider vtrefDivider{ 5, 3 };
 constexpr Divider vppDivider{ 127, 27 };
 

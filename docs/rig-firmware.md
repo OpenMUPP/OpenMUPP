@@ -43,7 +43,7 @@ Write it with wchisp through the ROM bootloader of the CH32V307, or with a WCH-L
 | Function | Pins | Note |
 |---|---|---|
 | Drive of the J4 lines 4, 6, 8, 10, 11, 12, 13, 14, 15, 17, 18 | PE0 to PE6, PE9 to PE12 | Open-drain, 470 Ω to the line. The firmware only pulls a line low or releases it. |
-| ADC read of the same J4 lines | PA0, PA1, PA3, PB0, PB1, PC2, PC3, PC4, PC5, PA2, PA6 | Divider 100 kΩ / 200 kΩ: the pin has 2/3 of the line voltage. |
+| ADC read of the same J4 lines | PA0, PA1, PA3, PB0, PB1, PC2, PC3, PC4, PC5, PA2, PA6 | Divider 100 kΩ / 150 kΩ: the pin has 0.6 of the line voltage. |
 | ADC read of `VTREF` (J4 pin 1) | PA5 | Divider 100 kΩ / 150 kΩ |
 | ADC read of VPP (J4 pin 19) | PA7 | Divider 100 kΩ / 27 kΩ |
 | LDO enable, `VTREF` load, VPP load | PE13, PE15, PE7 | Low outputs: off |
@@ -114,7 +114,7 @@ A limit is in mV, or in per mille of the measured `VTREF`.
 | `vtref-off` | 0 mV to 200 mV | `VTREF` with the DUT supply off |
 | `static-low` | 0 mV to 200 mV | A J4 line or VPP with the DUT supply off |
 | `vtref` | 3135 mV to 3465 mV | The 3.3 V target supply, ±5 % |
-| `released-high` | 90 % to 105 % of `VTREF` | A line that only a pull-up holds high. The 300 kΩ rig divider takes about 3 % from a 10 kΩ pull-up. |
+| `released-high` | 90 % to 105 % of `VTREF` | A line that only a pull-up holds high. The 250 kΩ rig divider takes about 3.8 % from a 10 kΩ pull-up. |
 | `driven-high` | 95 % to 105 % of `VTREF` | A line that a DUT output drives high |
 | `dut-low` | 0 mV to 250 mV | A line that a DUT output or Q1 pulls low |
 | `rig-low` | 0 mV to 700 mV | A line that the rig pulls low through 470 Ω. Against the 2.2 kΩ SWDIO pull-up at 3.3 V, the level is about 0.6 V. Against 10 kΩ, it is about 0.15 V. |

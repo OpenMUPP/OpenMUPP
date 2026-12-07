@@ -6,6 +6,7 @@
 #include "firmware/DigitalTest.h"
 #include "firmware/RigLimits.h"
 #include "firmware/RigLink.h"
+#include "firmware/RigScale.h"
 
 #include <doctest/doctest.h>
 
@@ -59,10 +60,18 @@ TEST_CASE("rig limits: each window at 3.3 V") {
    CHECK_FALSE(rig::windowOf(rig::Check::Vtref, 0).contains(3000));
    const auto released = rig::windowOf(rig::Check::ReleasedHigh, 3300);
    CHECK(released.minMv == 2970);
-   CHECK(released.contains(3300 * 97 / 100));
+   // 10 kOhm pull-up against the 250 kOhm rig divider
+   CHECK(released.contains(3300 * 250 / 260));
    CHECK_FALSE(rig::windowOf(rig::Check::DrivenHigh, 3300).contains(3300 * 9 / 10));
    // 470 Ohm against the 2.2 kOhm SWDIO pull-up
    CHECK(rig::windowOf(rig::Check::RigLow, 3300).contains(3300 * 470 / 2670));
+}
+
+TEST_CASE("rig scale: a raw line ADC value gives the J4 voltage (100k / 150k divider)") {
+   // 3.3 V on the line gives 1.98 V at the pin: raw 2457 of 4095 at 3.3 V
+   CHECK(rig::toMillivolts(8 * 2457, 8, rig::lineDivider) == 3300);
+   // 5.5 V on the line gives full scale
+   CHECK(rig::toMillivolts(4095, 1, rig::lineDivider) == 5500);
 }
 
 TEST_CASE("rig lines: 11 lines, each J4 pin once, the DUT reads each line") {

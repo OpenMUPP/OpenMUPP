@@ -50,8 +50,8 @@ const AnalogPin vppPin{ GPIOA, 7, Adc::PA7 };
 
 constexpr unsigned conversions = 8;
 
-// The RC filter at each ADC pin: 66 kOhm (100k || 200k) and 10 nF, so 0.66 ms.
-// 5 ms is more than 7 time constants.
+// The RC filter at each ADC pin: 60 kOhm (100k || 150k) and 10 nF, so 0.6 ms.
+// 5 ms is more than 8 time constants.
 constexpr uint32_t settleMs = 5;
 
 // The LDO and load control pins (docs/rig-firmware.md). The tests that use

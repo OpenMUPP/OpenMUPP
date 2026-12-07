@@ -246,8 +246,8 @@ class FakeRigBench final : public rig::RigHardware, public rig::Transport {
          // 470 Ohm against 2.2 kOhm or 10 kOhm
          return strongPullUp ? v * 470 / 2670 : v * 470 / 10470;
       }
-      // The 300 kOhm rig divider against a 10 kOhm pull-up
-      return pullUp ? v * 97 / 100 : 0;
+      // The 250 kOhm rig divider against a 10 kOhm pull-up
+      return pullUp ? v * 250 / 260 : 0;
    }
 
    [[nodiscard]] bool dutLevel(std::size_t line) const {
