@@ -71,6 +71,11 @@ constexpr IdReading idReadingOf(uint32_t raw) {
    return { isFreeSlot(slot) ? IdKind::Unknown : IdKind::Slot, slot };
 }
 
+// The reading of the adapter ID. The board ID keeps idReadingOf().
+constexpr IdReading adapterReadingOf(uint32_t raw) {
+   return idReadingOf(raw);
+}
+
 // The board ID of the revisions that this firmware knows: revision 1 is
 // slot 1 (R3 1 kOhm, x = 0.091). Revision 2 is slot 2 (R3 2.4 kOhm,
 // x = 0.194): it adds the pull-up on UART TX (openmupp-v1 issue #10).

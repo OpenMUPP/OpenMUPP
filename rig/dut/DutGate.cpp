@@ -12,7 +12,7 @@ std::optional<IdReadings> readIds(DutHardware &hardware) {
    if(!boardRaw || !adapterRaw) {
       return std::nullopt;
    }
-   return IdReadings{ board::idReadingOf(*boardRaw), board::idReadingOf(*adapterRaw) };
+   return IdReadings{ board::idReadingOf(*boardRaw), board::adapterReadingOf(*adapterRaw) };
 }
 
 bool DutTargetGate::check(::protocol::TargetProtocol /*protocol*/) {
