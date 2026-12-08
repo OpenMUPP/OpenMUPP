@@ -51,7 +51,7 @@ These targets are planned. None of them works yet.
 | STM8 | SWIM (single-wire debug and programming interface) | Planned. No design yet. |
 
 The planned protocols need the OpenMUPP v1 hardware: the level shifters, the split nRESET path and the VPP supply.
-An adapter maps the target connector to the pinout of each target.
+An adapter maps the target connector to the pinout of each target. [Adapters](docs/boards.md#adapters) lists the current and the planned adapters.
 All adapters are passive, also the high-voltage adapters. The VPP supply is on the OpenMUPP v1 board.
 Each adapter has an ID resistor. The firmware applies VPP only when the ID shows a high-voltage adapter (see [VPP sequence](docs/boards.md#vpp-sequence)).
 
