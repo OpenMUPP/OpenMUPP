@@ -212,6 +212,9 @@ TEST_CASE("The VPP limit of the adapter: 12.5 V on AVR, 13.5 V on PIC, 14.7 V wi
 TEST_CASE("The DAP_Info vendor string shows the adapter") {
    CHECK(vendor({ IdKind::Slot, 4 }) == "OpenMUPP, adapter 4");
    CHECK(vendor({ IdKind::Unknown, 7 }) == "OpenMUPP, adapter 7 (unknown)");
+   CHECK(vendor({ IdKind::Unknown, 12 }) == "OpenMUPP, adapter 12 (unknown)");
+   CHECK(vendor({ IdKind::Unknown, 15 }) == "OpenMUPP, adapter 15 (unknown)");
+   CHECK(vendor({ IdKind::Slot, 10 }) == "OpenMUPP, adapter 10");
    CHECK(vendor({ IdKind::None, 0 }) == "OpenMUPP, no adapter");
    CHECK(vendor({ IdKind::Fault, 0 }) == "OpenMUPP, adapter fault");
    // Cut to the buffer, with the NUL

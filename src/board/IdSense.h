@@ -275,7 +275,7 @@ constexpr uint16_t vppLimitMillivolts(IdReading adapter) {
 }
 
 // The vendor string of DAP_Info with the adapter: "OpenMUPP, adapter 4",
-// "OpenMUPP, adapter 6 (unknown)", "OpenMUPP, no adapter" or
+// "OpenMUPP, adapter 12 (unknown)", "OpenMUPP, no adapter" or
 // "OpenMUPP, adapter fault". The text is cut to the buffer and ends with a
 // NUL. No printf: the firmware links no newlib stdio.
 template <std::size_t N>
@@ -287,7 +287,14 @@ void formatAdapterVendor(char (&text)[N], const char *vendor, IdReading adapter)
          text[length++] = *part;
       }
    };
-   const char slot[] = { static_cast<char>('0' + adapter.slot), '\0' };
+   // One or two digits: IDs 1 to 15
+   char slot[3] = {};
+   if(adapter.slot >= 10) {
+      slot[0] = static_cast<char>('0' + adapter.slot / 10);
+      slot[1] = static_cast<char>('0' + adapter.slot % 10);
+   } else {
+      slot[0] = static_cast<char>('0' + adapter.slot);
+   }
    append(vendor);
    switch(adapter.kind) {
    case IdKind::Fault:
