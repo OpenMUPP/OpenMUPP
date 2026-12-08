@@ -7,7 +7,8 @@
 // x = R_ID / (R_ID + 10 kOhm), the reading / adcMaxRaw: the ADC reference is
 // the same 3.3 V. The slot tables are in the README of the openmupp-v1
 // repository. The board ID has 9 even windows (idReadingOf()), the adapter
-// ID has 15 slots from a table of ID resistors (adapterReadingOf()).
+// ID has 15 slots from a table of ID resistors (adapterReadingOf()), with
+// the IDs 1 to 15 in the order of x.
 // Hardware-independent: the host unit tests check it. board/BoardIdSense.h
 // reads the pins of board::current.
 
@@ -53,9 +54,8 @@ constexpr uint8_t idKindCode(IdKind kind) {
    return 2;
 }
 
-// A slot of the adapter ID table: the ID and the ID resistor R_ID
+// A slot of the adapter ID table: the ID resistor R_ID
 struct AdapterSlot {
-   uint8_t id;
    uint32_t ohms;
    // An adapter is designed or planned for the slot
    bool used;
@@ -65,37 +65,39 @@ struct AdapterSlot {
 inline constexpr uint32_t idPullUpOhms = 10000;
 
 // The adapter ID table, sorted by R_ID (README of the openmupp-v1
-// repository). IDs 1 to 9 keep the slot of the 9-window decoder of old
-// firmware. ID 15 is reserved for a high-voltage adapter: old firmware reads
-// it as slot 8 or 9 and allows VPP.
+// repository). The ID is the position in the table: 1 to 15.
 inline constexpr AdapterSlot adapterSlots[] = {
-   { 1, 1100, true },    // AVR variant A
-   { 10, 1800, false },  // free
-   { 2, 2700, true },    // AVR variant B, PDI (planned)
-   { 11, 3600, false },  // free
-   { 3, 4700, true },    // AVR variant C, TPI and aWire (planned)
-   { 4, 6800, true },    // Arm
-   { 12, 8200, false },  // free
-   { 5, 10000, true },   // pin header
-   { 13, 12000, false }, // free
-   { 6, 15000, false },  // free
-   { 14, 20000, false }, // free
-   { 7, 27000, false },  // free
-   { 8, 39000, true },   // AVR high voltage
-   { 15, 56000, false }, // reserved for high voltage
-   { 9, 91000, true },   // PIC high voltage
+   { 1100, true },   // 1: AVR variant A
+   { 1800, false },  // 2: free
+   { 2700, true },   // 3: AVR variant B, PDI (planned)
+   { 3600, false },  // 4: free
+   { 4700, true },   // 5: AVR variant C, TPI and aWire (planned)
+   { 6800, true },   // 6: Arm
+   { 8200, false },  // 7: free
+   { 10000, true },  // 8: pin header
+   { 12000, false }, // 9: free
+   { 15000, false }, // 10: free
+   { 20000, false }, // 11: free
+   { 27000, false }, // 12: free
+   { 39000, true },  // 13: AVR high voltage
+   { 56000, false }, // 14: free
+   { 91000, true },  // 15: PIC high voltage
 };
+
+// The IDs of the adapters with a connector or a VPP rule in the firmware
+namespace adapterId {
+inline constexpr uint8_t avr = 1;
+inline constexpr uint8_t arm = 6;
+inline constexpr uint8_t pinHeader = 8;
+inline constexpr uint8_t avrHighVoltage = 13;
+inline constexpr uint8_t picHighVoltage = 15;
+} // namespace adapterId
 
 inline constexpr std::size_t adapterSlotCount = std::size(adapterSlots);
 
 // True for an adapter ID with no adapter: a free ID of the adapter table
 constexpr bool isFreeSlot(uint8_t id) {
-   for(const AdapterSlot &entry : adapterSlots) {
-      if(entry.id == id) {
-         return !entry.used;
-      }
-   }
-   return false;
+   return id >= 1 && id <= adapterSlotCount && !adapterSlots[id - 1].used;
 }
 
 // True for a board ID slot with no board revision
@@ -128,22 +130,11 @@ constexpr bool hasAdapterSpacing() {
    return true;
 }
 
-// Each ID 1 to 15 is in the table one time
-constexpr bool hasAdapterIds() {
-   for(uint8_t id = 1; id <= adapterSlotCount; ++id) {
-      std::size_t count = 0;
-      for(const AdapterSlot &entry : adapterSlots) {
-         count += entry.id == id ? 1 : 0;
-      }
-      if(count != 1) {
-         return false;
-      }
-   }
-   return true;
-}
-
 static_assert(hasAdapterSpacing(), "the adapter table must be sorted, with a spacing of 0.045 or more in x");
-static_assert(hasAdapterIds(), "the adapter table must have each ID 1 to 15 one time");
+static_assert(adapterSlots[adapterId::avr - 1].ohms == 1100 && adapterSlots[adapterId::arm - 1].ohms == 6800 &&
+              adapterSlots[adapterId::pinHeader - 1].ohms == 10000 && adapterSlots[adapterId::avrHighVoltage - 1].ohms == 39000 &&
+              adapterSlots[adapterId::picHighVoltage - 1].ohms == 91000,
+              "the adapter IDs must match the ID resistors of the adapter boards");
 
 // The edges between neighbor slots, calculated at compile time
 inline constexpr auto adapterEdges = [] {
@@ -200,8 +191,7 @@ constexpr IdReading adapterReadingOf(uint32_t raw) {
    while(index < detail::adapterEdges.size() && raw >= detail::adapterEdges[index]) {
       ++index;
    }
-   const AdapterSlot &entry = adapterSlots[index];
-   return { entry.used ? IdKind::Slot : IdKind::Unknown, entry.id };
+   return { adapterSlots[index].used ? IdKind::Slot : IdKind::Unknown, static_cast<uint8_t>(index + 1) };
 }
 
 // The board ID of the revisions that this firmware knows: revision 1 is
@@ -213,9 +203,9 @@ constexpr bool isKnownBoardRevision(IdReading reading) {
 
 using protocol::TargetProtocol;
 
-// True when the adapter has a connector for the protocol: slot 1 (AVR JTAG
-// and ISP) has JTAG and the AVR protocols (ISP, debugWIRE, AVR JTAG). Slot 4
-// (Arm) and slot 5 (pin header) have SWD, JTAG and the RISC-V wire. Each
+// True when the adapter has a connector for the protocol: ID 1 (AVR JTAG
+// and ISP) has JTAG and the AVR protocols (ISP, debugWIRE, AVR JTAG). ID 6
+// (Arm) and ID 8 (pin header) have SWD, JTAG and the RISC-V wire. Each
 // adapter matches TargetProtocol::None.
 constexpr bool adapterMatches(TargetProtocol protocol, IdReading adapter) {
    if(protocol == TargetProtocol::None) {
@@ -229,11 +219,11 @@ constexpr bool adapterMatches(TargetProtocol protocol, IdReading adapter) {
       return true;
    case TargetProtocol::Swd:
    case TargetProtocol::RvSwd:
-      return adapter.slot == 4 || adapter.slot == 5;
+      return adapter.slot == adapterId::arm || adapter.slot == adapterId::pinHeader;
    case TargetProtocol::Jtag:
-      return adapter.slot == 1 || adapter.slot == 4 || adapter.slot == 5;
+      return adapter.slot == adapterId::avr || adapter.slot == adapterId::arm || adapter.slot == adapterId::pinHeader;
    case TargetProtocol::Avr:
-      return adapter.slot == 1;
+      return adapter.slot == adapterId::avr;
    }
    return false;
 }
@@ -261,8 +251,8 @@ constexpr bool isTargetAllowed(bool boardKnown, std::optional<IdReading> adapter
    return boardKnown && adapter && adapter->kind != IdKind::Fault;
 }
 
-// The VPP rule (decision D2): VPP only on slot 8 (AVR high voltage) and
-// slot 9 (PIC high voltage), and with no adapter (pin open) when the setting
+// The VPP rule (decision D2): VPP only on ID 13 (AVR high voltage) and
+// ID 15 (PIC high voltage), and with no adapter (pin open) when the setting
 // "VPP without an adapter" is on. Never on a fault or an unknown slot.
 // This rule does not know the board ID: the VPP driver uses
 // BoardTargetGate::isVppAllowed() (board/BoardIdSense.h), which also needs
@@ -271,25 +261,25 @@ constexpr bool isVppAllowed(IdReading adapter, bool vppWithoutAdapter) {
    if(adapter.kind == IdKind::None) {
       return vppWithoutAdapter;
    }
-   return adapter.kind == IdKind::Slot && (adapter.slot == 8 || adapter.slot == 9);
+   return adapter.kind == IdKind::Slot && (adapter.slot == adapterId::avrHighVoltage || adapter.slot == adapterId::picHighVoltage);
 }
 
 // The highest VPP level in mV on an adapter that isVppAllowed() allows
-// (docs/boards.md, "VPP driver"). Slot 8: 12.5 V, a margin below the 13 V
-// absolute maximum of the AVR RESET pin. Slot 9: 13.5 V, the typical VIHH
+// (docs/boards.md, "VPP driver"). ID 13: 12.5 V, a margin below the 13 V
+// absolute maximum of the AVR RESET pin. ID 15: 13.5 V, the typical VIHH
 // maximum of the PIC parts, until the driver has a limit for each part.
 // No adapter: the hardware maximum, 14.7 V.
 constexpr uint16_t vppLimitMillivolts(IdReading adapter) {
-   if(adapter.kind == IdKind::Slot && adapter.slot == 8) {
+   if(adapter.kind == IdKind::Slot && adapter.slot == adapterId::avrHighVoltage) {
       return 12500;
    }
-   if(adapter.kind == IdKind::Slot && adapter.slot == 9) {
+   if(adapter.kind == IdKind::Slot && adapter.slot == adapterId::picHighVoltage) {
       return 13500;
    }
    return 14700;
 }
 
-// The vendor string of DAP_Info with the adapter: "OpenMUPP, adapter 4",
+// The vendor string of DAP_Info with the adapter: "OpenMUPP, adapter 6",
 // "OpenMUPP, adapter 12 (unknown)", "OpenMUPP, no adapter" or
 // "OpenMUPP, adapter fault". The text is cut to the buffer and ends with a
 // NUL. No printf: the firmware links no newlib stdio.

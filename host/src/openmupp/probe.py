@@ -72,12 +72,12 @@ BOARD_REVISIONS = {1: "OpenMUPP v1, revision 1", 2: "OpenMUPP v1, revision 2 (pu
 # The adapters by adapter ID slot (README of the openmupp-v1 repository)
 ADAPTERS = {
     1: "AVR adapter, variant A (JTAG, ISP, debugWIRE)",
-    2: "AVR adapter, variant B (PDI)",
-    3: "AVR adapter, variant C (TPI, aWire)",
-    4: "Arm adapter",
-    5: "pin-header adapter",
-    8: "AVR high-voltage adapter",
-    9: "PIC high-voltage adapter",
+    3: "AVR adapter, variant B (PDI)",
+    5: "AVR adapter, variant C (TPI, aWire)",
+    6: "Arm adapter",
+    8: "pin-header adapter",
+    13: "AVR high-voltage adapter",
+    15: "PIC high-voltage adapter",
 }
 
 

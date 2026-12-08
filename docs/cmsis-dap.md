@@ -632,7 +632,7 @@ An older image does not know a stored "on" value, so it then starts with its def
 A store stalls the CPU for the flash write (see `src/board/SettingsFlashPage.h`).
 
 When the setting is on, VPP is also allowed with no adapter on J4 (pin 16 open).
-The setting never allows VPP on an adapter fault (pin 16 shorted), an unknown adapter or an adapter that is not adapter ID 8 or 9.
+The setting never allows VPP on an adapter fault (pin 16 shorted), an unknown adapter or an adapter that is not adapter ID 13 or 15.
 See [Adapter ID and board ID](boards.md#adapter-id-and-board-id).
 
 `tools/mupp_probe.py` sends the command from the host:
@@ -699,7 +699,7 @@ The response is `[0x84][status u8][board kind u8][board slot u8][adapter kind u8
 | Field | Value |
 |---|---|
 | `status` | `0x00`, or `0xFF` when the ADC fails on the adapter ID. The adapter fields and `allowed` are then `0`. |
-| `kind` | `0`: no ID resistor (pin open). `1`: a known slot. `2`: a fault (pin shorted to GND). `3`: a free slot (adapter ID 6, 7 or 10 to 15, board ID 6 or 7). For the board ID, `2` is also an ADC failure at start-up. |
+| `kind` | `0`: no ID resistor (pin open). `1`: a known slot. `2`: a fault (pin shorted to GND). `3`: a free slot (adapter ID 2, 4, 7, 9 to 12 or 14, board ID 6 or 7). For the board ID, `2` is also an ADC failure at start-up. |
 | `slot` | For the kinds `1` and `3`: the adapter ID `1` to `15`, the board ID `1` to `9`. Else `0`. |
 | `allowed` | `1` when a connect starts the protocol now. `0` when the firmware refuses the connect. |
 
@@ -718,7 +718,7 @@ python3 tools/mupp_probe.py adapter
 ```text
 Firmware: v0.13.0-554-g6712cbe
 Board:    OpenMUPP v1, revision 1
-Adapter:  slot 4, Arm adapter
+Adapter:  slot 6, Arm adapter
 Connect:  allowed
 Supply:   off
 VTREF:    3300 mV, target supply found (above 1000 mV)

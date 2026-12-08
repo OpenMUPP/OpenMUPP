@@ -44,9 +44,9 @@ std::string nameOf(Pin pin) {
 constexpr uint16_t idRaw(uint32_t rIdOhm) {
    return static_cast<uint16_t>(rIdOhm * 4095 / (rIdOhm + 10000));
 }
-constexpr uint16_t boardV1Raw = idRaw(1000);    // slot 1, x = 0.091
-constexpr uint16_t rigShieldRaw = idRaw(27000); // slot 7, x = 0.730
-constexpr uint16_t hvAvrRaw = idRaw(40000);     // slot 8, x = 0.8
+constexpr uint16_t boardV1Raw = idRaw(1000);    // board ID slot 1, x = 0.091
+constexpr uint16_t rigShieldRaw = idRaw(27000); // adapter ID 12, x = 0.730
+constexpr uint16_t hvAvrRaw = idRaw(40000);     // adapter ID 13, x = 0.8
 
 class FakeDutHardware final : public rig::dut::DutHardware {
    public:
@@ -414,7 +414,7 @@ TEST_CASE("rig DUT: SetVpp keeps the VPP gate") {
       return dut.status(Code::SetVpp, { static_cast<uint8_t>(mv), static_cast<uint8_t>(mv >> 8) });
    };
 
-   SUBCASE("the rig shield (slot 7) does not allow VPP") {
+   SUBCASE("the rig shield (adapter ID 12) does not allow VPP") {
       CHECK(setVpp(12000) == Status::Refused);
       CHECK_FALSE(dut.vpp.isOn());
       CHECK_FALSE(dut.vppBoard.on);
@@ -426,7 +426,7 @@ TEST_CASE("rig DUT: SetVpp keeps the VPP gate") {
       CHECK(setVpp(12000) == Status::Ok);
       CHECK(dut.vpp.level() == 12000);
       CHECK(dut.vppBoard.on);
-      // Slot 8: 12.5 V at most
+      // Adapter ID 13: 12.5 V at most
       CHECK(setVpp(13000) == Status::Refused);
       CHECK(setVpp(0) == Status::Ok);
       CHECK_FALSE(dut.vpp.isOn());

@@ -21,7 +21,7 @@ class FakeIdSource final : public cmsisdap::IdSource {
       return report;
    }
 
-   cmsisdap::IdReport report{ .boardKind = 1, .boardSlot = 1, .adapterKind = 1, .adapterSlot = 5, .allowed = true, .adapterRead = true };
+   cmsisdap::IdReport report{ .boardKind = 1, .boardSlot = 1, .adapterKind = 1, .adapterSlot = 8, .allowed = true, .adapterRead = true };
    int reads{ 0 };
 };
 
@@ -53,11 +53,11 @@ constexpr uint8_t vendor4 = 0x84;
 
 } // namespace
 
-TEST_CASE("ID report: board revision 1 and adapter slot 5, connect allowed") {
+TEST_CASE("ID report: board revision 1 and adapter ID 8, connect allowed") {
    Dap d;
    FakeIdSource source;
    d.dap.setIdSource(source);
-   CHECK(d.run({ vendor4 }) == Bytes{ vendor4, 0x00, 1, 1, 1, 5, 1 });
+   CHECK(d.run({ vendor4 }) == Bytes{ vendor4, 0x00, 1, 1, 1, 8, 1 });
    CHECK(source.reads == 1);
 }
 
@@ -88,5 +88,5 @@ TEST_CASE("ID report: the command works in DAP_ExecuteCommands") {
    Dap d;
    FakeIdSource source;
    d.dap.setIdSource(source);
-   CHECK(d.run({ 0x7F, 1, vendor4 }) == Bytes{ 0x7F, 1, vendor4, 0x00, 1, 1, 1, 5, 1 });
+   CHECK(d.run({ 0x7F, 1, vendor4 }) == Bytes{ 0x7F, 1, vendor4, 0x00, 1, 1, 1, 8, 1 });
 }

@@ -82,47 +82,34 @@ TEST_CASE("The free board ID slots are unknown") {
    CHECK(idReadingOf(board::adcMaxRaw * 8 / 10).kind == IdKind::Slot);
 }
 
-TEST_CASE("The adapter ID table: the designed and planned adapters, IDs 1 to 9 at the old values") {
+TEST_CASE("The adapter ID table: IDs 1 to 15 in the order of x") {
    CHECK(board::adapterSlotCount == 15);
-   for(const uint8_t used : { 1, 2, 3, 4, 5, 8, 9 }) {
+   for(const uint8_t used : { 1, 3, 5, 6, 8, 13, 15 }) {
       CAPTURE(used);
       CHECK_FALSE(board::isFreeSlot(used));
    }
-   for(const uint8_t free : { 6, 7, 10, 11, 12, 13, 14, 15 }) {
+   for(const uint8_t free : { 2, 4, 7, 9, 10, 11, 12, 14 }) {
       CAPTURE(free);
       CHECK(board::isFreeSlot(free));
    }
    CHECK_FALSE(board::isFreeSlot(0));
    CHECK_FALSE(board::isFreeSlot(16));
-   // The designed adapters keep their ID resistors and IDs
+   // The ID resistors of the designed adapters
    CHECK(adapterReadingOf(rawOf(1100)) == IdReading{ IdKind::Slot, 1 });
-   CHECK(adapterReadingOf(rawOf(6800)) == IdReading{ IdKind::Slot, 4 });
-   CHECK(adapterReadingOf(rawOf(10000)) == IdReading{ IdKind::Slot, 5 });
-   CHECK(adapterReadingOf(rawOf(39000)) == IdReading{ IdKind::Slot, 8 });
-   CHECK(adapterReadingOf(rawOf(91000)) == IdReading{ IdKind::Slot, 9 });
-   // Each new value: the old decoder reads IDs 1 to 9 the same
-   for(const auto &entry : board::adapterSlots) {
-      if(entry.id <= board::idSlotCount) {
-         CAPTURE(entry.id);
-         CHECK(idReadingOf(rawOf(entry.ohms)).slot == entry.id);
-      }
-   }
-   // The old decoder allows VPP on slots 8 and 9. Of the new IDs, only the
-   // reserved ID 15 reads there.
-   for(const auto &entry : board::adapterSlots) {
-      if(entry.id > board::idSlotCount) {
-         CAPTURE(entry.id);
-         for(const int32_t error : { -13, 0, 13 }) {
-            CHECK((idReadingOf(rawOf(entry.ohms, error)).slot >= 8) == (entry.id == 15));
-         }
-      }
-   }
+   CHECK(adapterReadingOf(rawOf(6800)) == IdReading{ IdKind::Slot, 6 });
+   CHECK(adapterReadingOf(rawOf(10000)) == IdReading{ IdKind::Slot, 8 });
+   CHECK(adapterReadingOf(rawOf(39000)) == IdReading{ IdKind::Slot, 13 });
+   CHECK(adapterReadingOf(rawOf(91000)) == IdReading{ IdKind::Slot, 15 });
+   // The rig shield of the factory test rig
+   CHECK(adapterReadingOf(rawOf(27000)) == IdReading{ IdKind::Unknown, 12 });
 }
 
 TEST_CASE("Each adapter ID resistor reads as its ID, also with an error of 0.013 in x") {
-   for(const auto &entry : board::adapterSlots) {
-      CAPTURE(entry.id);
-      const IdReading expected{ kindOf(entry), entry.id };
+   for(std::size_t i = 0; i < board::adapterSlotCount; ++i) {
+      const auto &entry = board::adapterSlots[i];
+      const auto id = static_cast<uint8_t>(i + 1);
+      CAPTURE(id);
+      const IdReading expected{ kindOf(entry), id };
       CHECK(adapterReadingOf(rawOf(entry.ohms)) == expected);
       CHECK(adapterReadingOf(rawOf(entry.ohms, -13)) == expected);
       CHECK(adapterReadingOf(rawOf(entry.ohms, 13)) == expected);
@@ -138,12 +125,13 @@ TEST_CASE("The adapter ID edges are the midpoints of the nominal x values") {
       const double x2 = double(high.ohms) / double(high.ohms + board::idPullUpOhms);
       const double mid = (x1 + x2) / 2 * board::adcMaxRaw;
       const uint32_t edge = board::detail::adapterEdges[i];
-      CAPTURE(low.id);
-      CAPTURE(high.id);
+      const auto lowId = static_cast<uint8_t>(i + 1);
+      const auto highId = static_cast<uint8_t>(i + 2);
+      CAPTURE(lowId);
       CHECK(double(edge) >= mid);
       CHECK(double(edge) - 1 < mid);
-      CHECK(adapterReadingOf(edge - 1) == IdReading{ kindOf(low), low.id });
-      CHECK(adapterReadingOf(edge) == IdReading{ kindOf(high), high.id });
+      CHECK(adapterReadingOf(edge - 1) == IdReading{ kindOf(low), lowId });
+      CHECK(adapterReadingOf(edge) == IdReading{ kindOf(high), highId });
    }
 }
 
@@ -161,7 +149,7 @@ TEST_CASE("The adapter ID fault and open zones are the same as for the board ID"
    CHECK(adapterReadingOf(0) == IdReading{ IdKind::Fault, 0 });
    CHECK(adapterReadingOf(firstRawAt(10)) == IdReading{ IdKind::Slot, 1 });
    const uint32_t top = board::adcMaxRaw * 190 / 200;
-   CHECK(adapterReadingOf(top) == IdReading{ IdKind::Slot, 9 });
+   CHECK(adapterReadingOf(top) == IdReading{ IdKind::Slot, 15 });
    CHECK(adapterReadingOf(top + 1) == IdReading{ IdKind::None, 0 });
 }
 
@@ -176,9 +164,9 @@ TEST_CASE("Only board ID slots 1 and 2 are known revisions") {
 
 TEST_CASE("The adapter slots of the protocols") {
    const IdReading avr{ IdKind::Slot, 1 };
-   const IdReading arm{ IdKind::Slot, 4 };
-   const IdReading header{ IdKind::Slot, 5 };
-   const IdReading pic{ IdKind::Slot, 9 };
+   const IdReading arm{ IdKind::Slot, 6 };
+   const IdReading header{ IdKind::Slot, 8 };
+   const IdReading pic{ IdKind::Slot, 15 };
    for(const auto protocol : { TargetProtocol::Swd, TargetProtocol::RvSwd }) {
       CHECK(board::adapterMatches(protocol, arm));
       CHECK(board::adapterMatches(protocol, header));
@@ -192,19 +180,18 @@ TEST_CASE("The adapter slots of the protocols") {
    CHECK_FALSE(board::adapterMatches(TargetProtocol::Avr, arm));
    CHECK_FALSE(board::adapterMatches(TargetProtocol::Avr, header));
    // No match without a known adapter
-   for(const IdReading other : { IdReading{ IdKind::Fault, 0 }, IdReading{ IdKind::None, 0 }, IdReading{ IdKind::Unknown, 6 } }) {
+   for(const IdReading other : { IdReading{ IdKind::Fault, 0 }, IdReading{ IdKind::None, 0 }, IdReading{ IdKind::Unknown, 7 } }) {
       CHECK_FALSE(board::adapterMatches(TargetProtocol::Jtag, other));
       // No protocol: never a mismatch
       CHECK(board::adapterMatches(TargetProtocol::None, other));
    }
 }
 
-TEST_CASE("VPP only on slots 8 and 9, and on no adapter with the setting") {
+TEST_CASE("VPP only on adapter IDs 13 and 15, and on no adapter with the setting") {
    for(const auto &entry : board::adapterSlots) {
       const IdReading reading = adapterReadingOf(rawOf(entry.ohms));
-      CAPTURE(entry.id);
-      // Not on the reserved ID 15 before it has an adapter
-      const bool hv = entry.id == 8 || entry.id == 9;
+      CAPTURE(reading.slot);
+      const bool hv = reading.slot == 13 || reading.slot == 15;
       CHECK(board::isVppAllowed(reading, false) == hv);
       // The setting is for no adapter only
       CHECK(board::isVppAllowed(reading, true) == hv);
@@ -216,30 +203,30 @@ TEST_CASE("VPP only on slots 8 and 9, and on no adapter with the setting") {
 }
 
 TEST_CASE("The VPP limit of the adapter: 12.5 V on AVR, 13.5 V on PIC, 14.7 V without an adapter") {
-   CHECK(board::vppLimitMillivolts({ IdKind::Slot, 8 }) == 12500);
-   CHECK(board::vppLimitMillivolts({ IdKind::Slot, 9 }) == 13500);
+   CHECK(board::vppLimitMillivolts({ IdKind::Slot, 13 }) == 12500);
+   CHECK(board::vppLimitMillivolts({ IdKind::Slot, 15 }) == 13500);
    CHECK(board::vppLimitMillivolts({ IdKind::None, 0 }) == 14700);
 }
 
 TEST_CASE("The DAP_Info vendor string shows the adapter") {
-   CHECK(vendor({ IdKind::Slot, 4 }) == "OpenMUPP, adapter 4");
+   CHECK(vendor({ IdKind::Slot, 6 }) == "OpenMUPP, adapter 6");
    CHECK(vendor({ IdKind::Unknown, 7 }) == "OpenMUPP, adapter 7 (unknown)");
    CHECK(vendor({ IdKind::Unknown, 12 }) == "OpenMUPP, adapter 12 (unknown)");
    CHECK(vendor({ IdKind::Unknown, 15 }) == "OpenMUPP, adapter 15 (unknown)");
-   CHECK(vendor({ IdKind::Slot, 10 }) == "OpenMUPP, adapter 10");
+   CHECK(vendor({ IdKind::Slot, 13 }) == "OpenMUPP, adapter 13");
    CHECK(vendor({ IdKind::None, 0 }) == "OpenMUPP, no adapter");
    CHECK(vendor({ IdKind::Fault, 0 }) == "OpenMUPP, adapter fault");
    // Cut to the buffer, with the NUL
    char shortText[12];
-   board::formatAdapterVendor(shortText, "OpenMUPP", { IdKind::Slot, 4 });
+   board::formatAdapterVendor(shortText, "OpenMUPP", { IdKind::Slot, 6 });
    CHECK(std::string(shortText) == "OpenMUPP, a");
 }
 
 TEST_CASE("The target gate decision: board ID, ADC and adapter fault") {
-   const IdReading arm{ IdKind::Slot, 4 };
+   const IdReading arm{ IdKind::Slot, 6 };
    CHECK(board::isTargetAllowed(true, arm));
    CHECK(board::isTargetAllowed(true, IdReading{ IdKind::None, 0 }));
-   CHECK(board::isTargetAllowed(true, IdReading{ IdKind::Unknown, 6 }));
+   CHECK(board::isTargetAllowed(true, IdReading{ IdKind::Unknown, 7 }));
    CHECK_FALSE(board::isTargetAllowed(true, IdReading{ IdKind::Fault, 0 }));
    // An unknown board revision, and an ADC that fails
    CHECK_FALSE(board::isTargetAllowed(false, arm));
@@ -252,7 +239,7 @@ TEST_CASE("VPP needs the gate decision and the VPP rule") {
       return board::isTargetAllowed(boardKnown, adapter) && board::isVppAllowed(last, setting);
    };
    const IdReading open{ IdKind::None, 0 };
-   const IdReading pic{ IdKind::Slot, 9 };
+   const IdReading pic{ IdKind::Slot, 15 };
    CHECK(vpp(true, open, open, true));
    CHECK(vpp(true, pic, pic, false));
    // Unknown board revision, pin 16 open, setting on

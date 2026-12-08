@@ -1048,17 +1048,17 @@ class VppSettingCommandTest(unittest.TestCase):
 
 class IdReportLinesTest(unittest.TestCase):
     def test_known_board_and_adapter(self):
-        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 1, 5, 1]))
-        self.assertEqual(lines, ["Board:    OpenMUPP v1, revision 1", "Adapter:  slot 5, pin-header adapter", "Connect:  allowed"])
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 1, 8, 1]))
+        self.assertEqual(lines, ["Board:    OpenMUPP v1, revision 1", "Adapter:  slot 8, pin-header adapter", "Connect:  allowed"])
 
     def test_no_adapter(self):
         lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 0, 0, 1]))
         self.assertEqual(lines[1], "Adapter:  no adapter")
 
     def test_free_slot(self):
-        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 3, 6, 1]))
-        self.assertEqual(lines[1], "Adapter:  slot 6, unknown (free slot)")
-        # The 15-slot table: IDs 10 to 15
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 3, 7, 1]))
+        self.assertEqual(lines[1], "Adapter:  slot 7, unknown (free slot)")
+        # A two-digit ID of the 15-slot table
         lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 3, 12, 1]))
         self.assertEqual(lines[1], "Adapter:  slot 12, unknown (free slot)")
 
@@ -1067,11 +1067,11 @@ class IdReportLinesTest(unittest.TestCase):
         self.assertEqual(lines[1:], ["Adapter:  fault: pin shorted to GND", "Connect:  refused: adapter fault"])
 
     def test_board_revision_2_has_the_tx_pull_up(self):
-        lines = probe.id_report_lines(bytes([0x84, 0, 1, 2, 1, 5, 1]))
-        self.assertEqual(lines, ["Board:    OpenMUPP v1, revision 2 (pull-up on UART TX)", "Adapter:  slot 5, pin-header adapter", "Connect:  allowed"])
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 2, 1, 8, 1]))
+        self.assertEqual(lines, ["Board:    OpenMUPP v1, revision 2 (pull-up on UART TX)", "Adapter:  slot 8, pin-header adapter", "Connect:  allowed"])
 
     def test_unknown_board_revision_refuses(self):
-        lines = probe.id_report_lines(bytes([0x84, 0, 1, 3, 1, 4, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 3, 1, 6, 0]))
         self.assertEqual(lines[0], "Board:    unknown revision (slot 3, unknown)")
         self.assertEqual(lines[2], "Connect:  refused: unknown board revision")
 
@@ -1080,7 +1080,7 @@ class IdReportLinesTest(unittest.TestCase):
         self.assertEqual(lines[2], "Connect:  refused: adapter fault")
 
     def test_board_fault_names_the_adc(self):
-        lines = probe.id_report_lines(bytes([0x84, 0, 2, 0, 1, 5, 0]))
+        lines = probe.id_report_lines(bytes([0x84, 0, 2, 0, 1, 8, 0]))
         self.assertEqual(lines[0], "Board:    unknown revision (fault: pin shorted to GND, or the ADC failed)")
 
     def test_failed_adc(self):
@@ -1139,7 +1139,7 @@ class CommandAdapterTest(unittest.TestCase):
         if request == bytes([0x00, 0x09]):
             return bytes([0x00, 8]) + b"v0.13.0\0"
         if request == bytes([0x84]):
-            return bytes([0x84, 0, 1, 1, 1, 4, 1])
+            return bytes([0x84, 0, 1, 1, 1, 6, 1])
         if request == bytes([0x82, 0x02]):
             return bytes([0x82, 0, 0xE4, 0x0C, 0])
         if request == bytes([0x81, 0x04]):
@@ -1161,7 +1161,7 @@ class CommandAdapterTest(unittest.TestCase):
             [
                 "Firmware: v0.13.0",
                 "Board:    OpenMUPP v1, revision 1",
-                "Adapter:  slot 4, Arm adapter",
+                "Adapter:  slot 6, Arm adapter",
                 "Connect:  allowed",
                 "Supply:   off",
                 "VTREF:    3300 mV, target supply found (above 1000 mV)",
@@ -1233,7 +1233,7 @@ DAP_IDENTITY_REPLY = bytes([1, 1, 1, 0x07, 10]) + b"openmuppv1" + bytes([7]) + b
 
 DAP_REPLIES = {
     bytes([0x00, 0x09]): bytes([0x00, 8]) + b"v0.12.0\0",
-    bytes([0x84]): bytes([0x84, 0, 1, 2, 1, 4, 1]),
+    bytes([0x84]): bytes([0x84, 0, 1, 2, 1, 6, 1]),
     bytes([0x82, 0x02]): bytes([0x82, 0, 0xE4, 0x0C, 1]),
     bytes([0x81, 0x04]): bytes([0x81, 0, 2, 2, 1]),
     bytes([0x86, 0x02]): bytes([0x86, 0, 1]),
@@ -1264,7 +1264,7 @@ class CommandStatusTest(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(states, [{
             "personality": "cmsis-dap", "usb_id": "1209:0001", "serial": "SN1", "board": "openmuppv1", "image": "app-8k",
-            "personalities": ["versaloon", "cmsis-dap", "wch-link"], "version": "v0.16.0", "adapter": "slot 4, Arm adapter",
+            "personalities": ["versaloon", "cmsis-dap", "wch-link"], "version": "v0.16.0", "adapter": "slot 6, Arm adapter",
             "supply": "3.3V", "supply_fault": False, "vtref_mv": 3300, "bridge": "auto", "uart": "single", "error": None,
         }])
 
@@ -1337,7 +1337,7 @@ class CommandStatusTest(unittest.TestCase):
     def test_active_names_an_unknown_id(self):
         device = self.cmsis_dap(ctrl_error=stall())
         _, states = self.json_status([device], "--id", "1209:0001", "--active", "cmsis-dap")
-        self.assertEqual((states[0]["personality"], states[0]["adapter"]), ("cmsis-dap", "slot 4, Arm adapter"))
+        self.assertEqual((states[0]["personality"], states[0]["adapter"]), ("cmsis-dap", "slot 6, Arm adapter"))
 
     def test_no_response_is_an_error(self):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", ctrl_reply=DAP_IDENTITY_REPLY)

@@ -124,7 +124,7 @@ The ISP signals use the pins of the JTAG port.
 ### OpenMUPP v1 board
 
 Plug the AVR adapter `adapter-avr-jtag-isp` onto the target connector J4.
-This adapter is variant A of the AVR adapters, with the adapter ID of slot 1.
+This adapter is variant A of the AVR adapters, with the adapter ID 1.
 It has three target connectors: the Atmel-ICE 10-pin connector (1.27 mm), the AVR JTAG 10-pin connector (2.54 mm) and the 6-pin ISP connector (2 × 3).
 Connect only one target connector at a time.
 The schematic of the adapter is in [adapters/](https://github.com/OpenMUPP/openmupp-v1/tree/dev/adapters) of the board repository.
