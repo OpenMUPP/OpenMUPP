@@ -71,7 +71,7 @@ The WCH-Link personality is a WCH-LinkE in RISC-V mode:
 These tests passed on OpenMUPP v1 with the `openmuppv1-cmsis-dap` image:
 
 - USB at high speed.
-- The board ID and the adapter ID: the Arm adapter reads as slot 4, and the pin-header adapter reads as slot 5. `tools/mupp_probe.py adapter` shows them.
+- The board ID and the adapter ID: the Arm adapter reads as adapter ID 6, and the pin-header adapter reads as adapter ID 8. `tools/mupp_probe.py adapter` shows them.
 - The target supply at 3.3 V and at 5 V. On a USB port with `+5V` at about 5.8 V, the firmware refuses 5 V and the supply stays as it was. The blue LED shows the target voltage.
 - The UART bridge against a second OpenMUPP v1: 115200 baud, 1 Mbaud and 6 Mbaud, with 8N1, 8E1 and 7O1, in both directions, with no errors.
 - SWD to an STM32F103 target, also after `tools/mupp_probe.py reset`.

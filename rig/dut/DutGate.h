@@ -8,9 +8,9 @@
 //
 // - The target supply needs a known board ID and an adapter ID that is not
 //   a fault.
-// - VPP also needs an adapter ID that allows VPP (slot 8 or 9). The setting
+// - VPP also needs an adapter ID that allows VPP (ID 13 or 15). The setting
 //   "VPP without an adapter" is off. Thus VPP stays off on the rig shield
-//   (slot 7) until the analog tests define their rule.
+//   (ID 12) until the analog tests define their rule.
 //
 // Each check reads both IDs again. Hardware-independent: the host tests
 // use a fake DutHardware.

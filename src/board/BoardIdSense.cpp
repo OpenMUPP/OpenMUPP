@@ -34,7 +34,7 @@ std::optional<IdReading> BoardTargetGate::readAdapterNow() const {
    if constexpr(current.idSense.has_value()) {
       const auto raw = power_.meanRaw(current.idSense->adapterId);
       if(raw) {
-         return idReadingOf(*raw);
+         return adapterReadingOf(*raw);
       }
    }
    return std::nullopt;
