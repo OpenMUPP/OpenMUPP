@@ -5,12 +5,15 @@
 // The adapter ID and the board ID (board::IdSense): a divider with a 10 kOhm
 // pull-up to 3.3 V and an ID resistor to GND. The ADC reads the ratio
 // x = R_ID / (R_ID + 10 kOhm), the reading / adcMaxRaw: the ADC reference is
-// the same 3.3 V. The slot table and the accept windows are in the README of
-// the openmupp-v1 repository. Hardware-independent: the host unit tests
-// check it. board/BoardIdSense.h reads the pins of board::current.
+// the same 3.3 V. The slot tables are in the README of the openmupp-v1
+// repository. The board ID has 9 even windows (idReadingOf()), the adapter
+// ID has 15 slots from a table of ID resistors (adapterReadingOf()).
+// Hardware-independent: the host unit tests check it. board/BoardIdSense.h
+// reads the pins of board::current.
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 
 #include "board/VrefScale.h"
@@ -19,12 +22,13 @@
 namespace board {
 
 // Fault: x below 0.05 (pin shorted to GND). None: x above 0.95 (pin open,
-// no adapter). Unknown: the window of a free slot (6, 7).
+// no adapter). Unknown: a free slot (isFreeSlot()).
 enum class IdKind : uint8_t { Fault, Slot, Unknown, None };
 
 struct IdReading {
    IdKind kind;
-   // 1 to 9 for Slot and Unknown, else 0
+   // For Slot and Unknown: 1 to 15 for the adapter ID, 1 to 9 for the
+   // board ID. Else 0.
    uint8_t slot;
 
    constexpr bool operator==(const IdReading &) const = default;
@@ -47,9 +51,104 @@ constexpr uint8_t idKindCode(IdKind kind) {
    return 2;
 }
 
-// The slots with no adapter yet
+// A slot of the adapter ID table: the ID and the ID resistor R_ID
+struct AdapterSlot {
+   uint8_t id;
+   uint32_t ohms;
+   // An adapter is designed or planned for the slot
+   bool used;
+};
+
+// The pull-up of the ID pins (R30 for the adapter ID)
+inline constexpr uint32_t idPullUpOhms = 10000;
+
+// The adapter ID table, sorted by R_ID (README of the openmupp-v1
+// repository). IDs 1 to 9 keep the slot of the 9-window decoder of old
+// firmware. ID 15 is reserved for a high-voltage adapter: old firmware reads
+// it as slot 8 or 9 and allows VPP.
+inline constexpr AdapterSlot adapterSlots[] = {
+   { 1, 1100, true },    // AVR variant A
+   { 10, 1800, false },  // free
+   { 2, 2700, true },    // AVR variant B, PDI (planned)
+   { 11, 3600, false },  // free
+   { 3, 4700, true },    // AVR variant C, TPI and aWire (planned)
+   { 4, 6800, true },    // Arm
+   { 12, 8200, false },  // free
+   { 5, 10000, true },   // pin header
+   { 13, 12000, false }, // free
+   { 6, 15000, false },  // free
+   { 14, 20000, false }, // free
+   { 7, 27000, false },  // free
+   { 8, 39000, true },   // AVR high voltage
+   { 15, 56000, false }, // reserved for high voltage
+   { 9, 91000, true },   // PIC high voltage
+};
+
+inline constexpr std::size_t adapterSlotCount = std::size(adapterSlots);
+
+// True for a slot with no adapter: a free ID of the adapter table. The
+// board ID uses the same rule for its slots 1 to 9.
 constexpr bool isFreeSlot(uint8_t slot) {
-   return slot == 6 || slot == 7;
+   for(const AdapterSlot &entry : adapterSlots) {
+      if(entry.id == slot) {
+         return !entry.used;
+      }
+   }
+   return true;
+}
+
+namespace detail {
+
+// The smallest raw value at or above the midpoint of the nominal x of two
+// ID resistors: x = R / (R + pull-up)
+constexpr uint32_t midpointRaw(uint32_t lowOhms, uint32_t highOhms) {
+   const uint64_t lowSum = lowOhms + idPullUpOhms;
+   const uint64_t highSum = highOhms + idPullUpOhms;
+   const uint64_t num = adcMaxRaw * (lowOhms * highSum + highOhms * lowSum);
+   const uint64_t den = 2 * lowSum * highSum;
+   return static_cast<uint32_t>((num + den - 1) / den);
+}
+
+// The table is sorted and the x values of neighbors are 0.045 or more apart:
+// x2 - x1 = P (R2 - R1) / ((R1 + P) (R2 + P))
+constexpr bool hasAdapterSpacing() {
+   for(std::size_t i = 1; i < adapterSlotCount; ++i) {
+      const uint64_t low = adapterSlots[i - 1].ohms;
+      const uint64_t high = adapterSlots[i].ohms;
+      if(high <= low || 1000 * idPullUpOhms * (high - low) < 45 * (low + idPullUpOhms) * (high + idPullUpOhms)) {
+         return false;
+      }
+   }
+   return true;
+}
+
+// Each ID 1 to 15 is in the table one time
+constexpr bool hasAdapterIds() {
+   for(uint8_t id = 1; id <= adapterSlotCount; ++id) {
+      std::size_t count = 0;
+      for(const AdapterSlot &entry : adapterSlots) {
+         count += entry.id == id ? 1 : 0;
+      }
+      if(count != 1) {
+         return false;
+      }
+   }
+   return true;
+}
+
+static_assert(hasAdapterSpacing(), "the adapter table must be sorted, with a spacing of 0.045 or more in x");
+static_assert(hasAdapterIds(), "the adapter table must have each ID 1 to 15 one time");
+
+} // namespace detail
+
+// The fault zone (x below 0.05) and the open zone (x above 0.95) of the
+// board ID and of the adapter ID
+constexpr bool isIdFault(uint32_t raw) {
+   return raw * 200 < adcMaxRaw * 10;
+}
+
+constexpr bool isIdOpen(uint32_t raw) {
+   return raw * 200 > adcMaxRaw * 190;
 }
 
 // The reading of a mean ADC value. The window of slot n is 0.1 n - 0.05 to
@@ -58,10 +157,10 @@ constexpr bool isFreeSlot(uint8_t slot) {
 constexpr IdReading idReadingOf(uint32_t raw) {
    // 200 x, compared with adcMaxRaw times the edge in units of 0.005
    const uint32_t scaled = raw * 200;
-   if(scaled < adcMaxRaw * 10) {
+   if(isIdFault(raw)) {
       return { IdKind::Fault, 0 };
    }
-   if(scaled > adcMaxRaw * 190) {
+   if(isIdOpen(raw)) {
       return { IdKind::None, 0 };
    }
    uint8_t slot = 1;
@@ -71,9 +170,23 @@ constexpr IdReading idReadingOf(uint32_t raw) {
    return { isFreeSlot(slot) ? IdKind::Unknown : IdKind::Slot, slot };
 }
 
-// The reading of the adapter ID. The board ID keeps idReadingOf().
+// The reading of the adapter ID: the slot of adapterSlots with the nearest
+// nominal x. The edge between two slots is the midpoint of their nominal x
+// values. A value on the edge is in the higher slot. The fault and open
+// zones are the same as in idReadingOf().
 constexpr IdReading adapterReadingOf(uint32_t raw) {
-   return idReadingOf(raw);
+   if(isIdFault(raw)) {
+      return { IdKind::Fault, 0 };
+   }
+   if(isIdOpen(raw)) {
+      return { IdKind::None, 0 };
+   }
+   std::size_t index = 0;
+   while(index + 1 < adapterSlotCount && raw >= detail::midpointRaw(adapterSlots[index].ohms, adapterSlots[index + 1].ohms)) {
+      ++index;
+   }
+   const AdapterSlot &entry = adapterSlots[index];
+   return { entry.used ? IdKind::Slot : IdKind::Unknown, entry.id };
 }
 
 // The board ID of the revisions that this firmware knows: revision 1 is
