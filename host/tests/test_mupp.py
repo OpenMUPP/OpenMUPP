@@ -1058,6 +1058,9 @@ class IdReportLinesTest(unittest.TestCase):
     def test_free_slot(self):
         lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 3, 6, 1]))
         self.assertEqual(lines[1], "Adapter:  slot 6, unknown (free slot)")
+        # The 15-slot table: IDs 10 to 15
+        lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 3, 12, 1]))
+        self.assertEqual(lines[1], "Adapter:  slot 12, unknown (free slot)")
 
     def test_adapter_fault_refuses(self):
         lines = probe.id_report_lines(bytes([0x84, 0, 1, 1, 2, 0, 0]))
