@@ -699,8 +699,8 @@ The response is `[0x84][status u8][board kind u8][board slot u8][adapter kind u8
 | Field | Value |
 |---|---|
 | `status` | `0x00`, or `0xFF` when the ADC fails on the adapter ID. The adapter fields and `allowed` are then `0`. |
-| `kind` | `0`: no ID resistor (pin open). `1`: a known slot. `2`: a fault (pin shorted to GND). `3`: a free slot (6 or 7). For the board ID, `2` is also an ADC failure at start-up. |
-| `slot` | `1` to `9` for the kinds `1` and `3`. Else `0`. |
+| `kind` | `0`: no ID resistor (pin open). `1`: a known slot. `2`: a fault (pin shorted to GND). `3`: a free slot (adapter ID 6, 7 or 10 to 15, board ID 6 or 7). For the board ID, `2` is also an ADC failure at start-up. |
+| `slot` | For the kinds `1` and `3`: the adapter ID `1` to `15`, the board ID `1` to `9`. Else `0`. |
 | `allowed` | `1` when a connect starts the protocol now. `0` when the firmware refuses the connect. |
 
 The board ID is the reading at start-up.

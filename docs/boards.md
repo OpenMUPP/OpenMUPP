@@ -270,27 +270,42 @@ The firmware must follow these rules when it adds these functions:
 A target adapter plugs onto the target connector J4 and maps J4 to the pinout of each target.
 All adapters are passive. The high-voltage adapters also are passive, because the VPP supply is on the probe board.
 Each adapter has one 1 % ID resistor (R<sub>ID</sub>) from J4 pin 16 to GND.
-The firmware reads the ID as a slot (see [Adapter ID and board ID](#adapter-id-and-board-id)).
+The firmware reads the resistor as an adapter ID from 1 to 15 (see [Adapter ID and board ID](#adapter-id-and-board-id)).
 
 The [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1) repository has the slot table (`README.md`) and the adapter schematics ([`adapters/`](https://github.com/OpenMUPP/openmupp-v1/tree/dev/adapters)).
 This table is a copy of the slot table, with the support in the firmware.
 If the two tables are different, the board repository is correct.
 
-| Slot | R<sub>ID</sub> | x | Adapter | Target connectors | Design | Firmware |
+| ID | R<sub>ID</sub> | x | Adapter | Target connectors | Design | Firmware |
 |---|---|---|---|---|---|---|
 | — | 0 Ω (short) | 0.000 | Fault: pin 16 is shorted to GND | — | — | Refuses the target. |
 | 1 | 1.1 kΩ | 0.099 | AVR variant A | Atmel-ICE 10-pin (1.27 mm), AVR JTAG 10-pin (2.54 mm), 2 × 3 ISP | Yes (`adapter-avr-jtag-isp`) | JTAG, ISP, debugWIRE, AVR JTAG |
-| 2 | 2.4 kΩ | 0.194 | AVR variant B (PDI) | Atmel-ICE 10-pin | No. Planned. | None. PDI is planned. |
-| 3 | 4.3 kΩ | 0.301 | AVR variant C (TPI, aWire) | Atmel-ICE 10-pin | No. Planned. | None. TPI and aWire are planned. |
+| 10 | 1.8 kΩ | 0.153 | Free | — | — | Unknown adapter |
+| 2 | 2.7 kΩ | 0.213 | AVR variant B (PDI) | Atmel-ICE 10-pin | No. Planned. | None. PDI is planned. |
+| 11 | 3.6 kΩ | 0.265 | Free | — | — | Unknown adapter |
+| 3 | 4.7 kΩ | 0.320 | AVR variant C (TPI, aWire) | Atmel-ICE 10-pin | No. Planned. | None. TPI and aWire are planned. |
 | 4 | 6.8 kΩ | 0.405 | Arm | ARM JTAG 20-pin, Cortex Debug 10-pin, STDC14 | Yes (`adapter-arm`) | SWD, JTAG, RISC-V wire |
+| 12 | 8.2 kΩ | 0.451 | Free | — | — | Unknown adapter |
 | 5 | 10 kΩ | 0.500 | Pin header | 1 × 6 SWD / CH32 / SWIM, 1 × 4 ST SWIM, 2 × 5 WCH-LinkE layout | Yes (`adapter-pin-header`) | SWD, JTAG, RISC-V wire. SWIM is planned. |
+| 13 | 12 kΩ | 0.545 | Free | — | — | Unknown adapter |
 | 6 | 15 kΩ | 0.600 | Free | — | — | Unknown adapter |
-| 7 | 24 kΩ | 0.706 | Free | — | — | Unknown adapter |
+| 14 | 20 kΩ | 0.667 | Free | — | — | Unknown adapter |
+| 7 | 27 kΩ | 0.730 | Free. The shield of the factory test rig uses this ID. | — | — | Unknown adapter |
 | 8 | 39 kΩ | 0.796 | AVR high voltage | DIP-8 and DIP-14 sockets (HVSP), 2 × 3 TPI and UPDI | Yes (`adapter-avr-hv`) | VPP up to 12.5 V. HVSP, TPI and UPDI are planned. |
+| 15 | 56 kΩ | 0.848 | Reserved for a high-voltage adapter | — | — | Unknown adapter. No VPP. |
 | 9 | 91 kΩ | 0.901 | PIC high voltage | PICkit ICSP 1 × 6 | Yes (`adapter-pic-hv`) | VPP up to 13.5 V. PIC programming is planned. |
 | — | open | 1.000 | No adapter | — | — | No VPP, unless the setting "VPP without an adapter" is on. |
 
 The x column is the ideal ratio R<sub>ID</sub> / (R<sub>ID</sub> + 10 kΩ).
+The table is in the order of x, not in the order of the ID.
+IDs 1 to 9 keep the ID resistors of the earlier 9-slot table, except IDs 2, 3 and 7.
+These IDs had 2.4 kΩ, 4.3 kΩ and 24 kΩ. No built adapter uses these values.
+Old firmware (with the 9-slot decoder) reads the new values of IDs 2, 3 and 7 as the same slot.
+Thus old and new firmware show the same ID for IDs 1 to 9.
+IDs 10 to 15 are new. Old firmware reads them as a neighbor slot.
+Old firmware allows VPP on slots 8 and 9, and it reads ID 15 as slot 8 or 9.
+Thus use ID 15 only for a high-voltage adapter that accepts 13.5 V on J4 pin 19.
+No other new value is in the VPP range of old firmware (x from 0.75 to 0.95).
 "RISC-V wire" is the one-wire and the two-wire debug interface of the WCH RISC-V MCUs.
 HVSP is high-voltage serial programming.
 A UPDI adapter for the Atmel-ICE 10-pin connector is also planned. It has no slot yet.
@@ -304,15 +319,27 @@ The ADC reads the ratio x = R<sub>ID</sub> / (R<sub>ID</sub> + 10 kΩ).
 The ADC reference is the same 3.3 V, so the ratio does not change with the supply.
 The pins are analog inputs, with no internal pull resistor.
 The firmware uses the longest ADC sample time and the mean of 8 conversions.
-`src/board/IdSense.h` has the windows, and `src/board/BoardIdSense.h` reads the pins.
+`src/board/IdSense.h` has the decoders, and `src/board/BoardIdSense.h` reads the pins.
+The board ID and the adapter ID use different decoders:
 
-| x | Reading |
-|---|---|
-| Below 0.05 | Fault: pin 16 is shorted to GND, for example an adapter that is rotated by 180°. |
-| 0.1 n ± 0.05 (n = 1 to 9) | Slot n. Slots 6 and 7 are free: the firmware reads them as an unknown adapter. A value on the edge between two slots is in the higher slot. |
-| Above 0.95 | No adapter: pin 16 is open. |
+| x | Board ID (`idReadingOf()`) | Adapter ID (`adapterReadingOf()`) |
+|---|---|---|
+| Below 0.05 | Fault: the pin is shorted to GND. | Fault: pin 16 is shorted to GND, for example an adapter that is rotated by 180°. |
+| 0.05 to 0.95 | Slot n for x in 0.1 n ± 0.05 (n = 1 to 9). | The ID with the nearest nominal x in the 15-slot table (see [Adapters](#adapters)). |
+| Above 0.95 | No board ID resistor. | No adapter: pin 16 is open. |
 
-[Adapters](#adapters) lists the slots and the ID resistors.
+A value on the edge between two slots is in the higher slot.
+The firmware reads a free slot as an unknown adapter.
+The free board ID slots are 6 and 7. The free adapter IDs are 6, 7 and 10 to 15.
+
+The adapter ID table (`adapterSlots`) has the ID resistor of each ID.
+The firmware calculates the nominal x of each ID and the edges at compile time.
+The edge between two IDs is the midpoint of their nominal x values.
+A `static_assert` makes sure that the table is sorted and that the x values of two neighbors are 0.045 or more apart.
+Thus the margin from the nominal x to an edge is 0.0225 or more.
+The worst-case error of the divider and the ADC is about 0.013.
+This value includes the resistor tolerance (1 %), the temperature, the ADC offset and INL, and the input leakage of PB1.
+The board ID keeps the 9 windows, because the 15-slot table has not enough margin for the 2.4 kΩ resistor of board revision 2.
 
 **Board ID.** The firmware reads the board ID (PC2) once at start-up.
 Revision 1 is slot 1 (R3 1 kΩ, x = 0.091).
@@ -352,17 +379,17 @@ In the other cases, the protocol starts, also with a wrong adapter.
 The debug log then has one warning for each connect:
 
 - No adapter.
-- An unknown adapter (slot 6 or 7).
+- An unknown adapter (a free ID: 6, 7 or 10 to 15).
 - An adapter without a connector for the protocol. Slot 1 (AVR) has JTAG, ISP, debugWIRE and AVR JTAG. Slot 4 (Arm) and slot 5 (pin header) have SWD, JTAG and the RISC-V wire (one-wire and two-wire).
 
-The vendor string of `DAP_Info` also shows the adapter of the last reading: `OpenMUPP, adapter 4`, `OpenMUPP, adapter 6 (unknown)`, `OpenMUPP, no adapter` or `OpenMUPP, adapter fault`.
+The vendor string of `DAP_Info` also shows the adapter of the last reading: `OpenMUPP, adapter 4`, `OpenMUPP, adapter 12 (unknown)`, `OpenMUPP, no adapter` or `OpenMUPP, adapter fault`.
 Most host tools do not show this string, so the debug log is the main warning.
 `ID_DAP_Vendor4` and `python3 tools/mupp_probe.py adapter` show the board ID and the adapter ID (see [Board ID and adapter ID](cmsis-dap.md#board-id-and-adapter-id)).
 
 **VPP rule.** VPP is allowed only on slot 8 (AVR high-voltage adapter) and slot 9 (PIC high-voltage adapter).
 The setting "VPP without an adapter" also allows VPP when pin 16 is open.
 The default is off. `ID_DAP_Vendor3` reads and writes the setting (see [VPP without an adapter](cmsis-dap.md#vpp-without-an-adapter)).
-A fault and an unknown slot never allow VPP.
+A fault and an unknown adapter never allow VPP. This includes the reserved ID 15.
 The VPP driver uses `BoardTargetGate::isVppAllowed()` (`src/board/BoardIdSense.h`). It also refuses VPP in each case that refuses the connect: an unknown board revision, an adapter fault or an ADC failure.
 Each switch-on of VPP is a connect without a protocol: the firmware reads the adapter ID again.
 

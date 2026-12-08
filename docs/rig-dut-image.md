@@ -123,7 +123,7 @@ The gates read the board ID and the adapter ID again at each command:
 - The target supply needs a known board ID and an adapter ID that is not a fault.
 - VPP also needs an adapter ID that allows VPP (slot 8 or slot 9), with the adapter limit of the probe firmware.
 
-The rig shield has the adapter ID slot 7.
+The rig shield has the adapter ID 7 (27 kΩ), a free ID.
 Thus the DUT replies Refused to SetVpp on the rig, until the analog tests define their rule.
 
 The status of SetSupply and SetVpp:
