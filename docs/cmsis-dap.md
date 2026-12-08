@@ -632,7 +632,7 @@ An older image does not know a stored "on" value, so it then starts with its def
 A store stalls the CPU for the flash write (see `src/board/SettingsFlashPage.h`).
 
 When the setting is on, VPP is also allowed with no adapter on J4 (pin 16 open).
-The setting never allows VPP on an adapter fault (pin 16 shorted), an unknown adapter or an adapter that is not slot 8 or 9.
+The setting never allows VPP on an adapter fault (pin 16 shorted), an unknown adapter or an adapter that is not adapter ID 8 or 9.
 See [Adapter ID and board ID](boards.md#adapter-id-and-board-id).
 
 `tools/mupp_probe.py` sends the command from the host:

@@ -47,9 +47,9 @@ TEST_CASE("The board ID windows: fault, slots 1 to 9, no adapter") {
    for(uint8_t slot = 1; slot < board::idSlotCount; ++slot) {
       // The upper edge of the slot: 0.1 slot + 0.05
       const uint32_t edge = firstRawAt(10u + 20u * slot);
-      const IdKind below = board::isFreeSlot(slot) ? IdKind::Unknown : IdKind::Slot;
+      const IdKind below = board::isFreeBoardSlot(slot) ? IdKind::Unknown : IdKind::Slot;
       const auto next = static_cast<uint8_t>(slot + 1);
-      const IdKind above = board::isFreeSlot(next) ? IdKind::Unknown : IdKind::Slot;
+      const IdKind above = board::isFreeBoardSlot(next) ? IdKind::Unknown : IdKind::Slot;
       CAPTURE(slot);
       CHECK(idReadingOf(edge - 1) == IdReading{ below, slot });
       CHECK(idReadingOf(edge) == IdReading{ above, next });
@@ -92,6 +92,8 @@ TEST_CASE("The adapter ID table: the designed and planned adapters, IDs 1 to 9 a
       CAPTURE(free);
       CHECK(board::isFreeSlot(free));
    }
+   CHECK_FALSE(board::isFreeSlot(0));
+   CHECK_FALSE(board::isFreeSlot(16));
    // The designed adapters keep their ID resistors and IDs
    CHECK(adapterReadingOf(rawOf(1100)) == IdReading{ IdKind::Slot, 1 });
    CHECK(adapterReadingOf(rawOf(6800)) == IdReading{ IdKind::Slot, 4 });
@@ -103,6 +105,16 @@ TEST_CASE("The adapter ID table: the designed and planned adapters, IDs 1 to 9 a
       if(entry.id <= board::idSlotCount) {
          CAPTURE(entry.id);
          CHECK(idReadingOf(rawOf(entry.ohms)).slot == entry.id);
+      }
+   }
+   // The old decoder allows VPP on slots 8 and 9. Of the new IDs, only the
+   // reserved ID 15 reads there.
+   for(const auto &entry : board::adapterSlots) {
+      if(entry.id > board::idSlotCount) {
+         CAPTURE(entry.id);
+         for(const int32_t error : { -13, 0, 13 }) {
+            CHECK((idReadingOf(rawOf(entry.ohms, error)).slot >= 8) == (entry.id == 15));
+         }
       }
    }
 }
@@ -125,7 +137,7 @@ TEST_CASE("The adapter ID edges are the midpoints of the nominal x values") {
       const double x1 = double(low.ohms) / double(low.ohms + board::idPullUpOhms);
       const double x2 = double(high.ohms) / double(high.ohms + board::idPullUpOhms);
       const double mid = (x1 + x2) / 2 * board::adcMaxRaw;
-      const uint32_t edge = board::detail::midpointRaw(low.ohms, high.ohms);
+      const uint32_t edge = board::detail::adapterEdges[i];
       CAPTURE(low.id);
       CAPTURE(high.id);
       CHECK(double(edge) >= mid);

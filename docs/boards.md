@@ -302,7 +302,7 @@ IDs 1 to 9 keep the ID resistors of the earlier 9-slot table, except IDs 2, 3 an
 These IDs had 2.4 kΩ, 4.3 kΩ and 24 kΩ. No built adapter uses these values.
 Old firmware (with the 9-slot decoder) reads the new values of IDs 2, 3 and 7 as the same slot.
 Thus old and new firmware show the same ID for IDs 1 to 9.
-IDs 10 to 15 are new. Old firmware reads them as a neighbor slot.
+IDs 10 to 15 are new. Old firmware reads them as a neighbor slot, and it also allows the protocols of that slot.
 Old firmware allows VPP on slots 8 and 9, and it reads ID 15 as slot 8 or 9.
 Thus use ID 15 only for a high-voltage adapter that accepts 13.5 V on J4 pin 19.
 No other new value is in the VPP range of old firmware (x from 0.75 to 0.95).
@@ -380,13 +380,13 @@ The debug log then has one warning for each connect:
 
 - No adapter.
 - An unknown adapter (a free ID: 6, 7 or 10 to 15).
-- An adapter without a connector for the protocol. Slot 1 (AVR) has JTAG, ISP, debugWIRE and AVR JTAG. Slot 4 (Arm) and slot 5 (pin header) have SWD, JTAG and the RISC-V wire (one-wire and two-wire).
+- An adapter without a connector for the protocol. Adapter ID 1 (AVR) has JTAG, ISP, debugWIRE and AVR JTAG. Adapter ID 4 (Arm) and adapter ID 5 (pin header) have SWD, JTAG and the RISC-V wire (one-wire and two-wire).
 
 The vendor string of `DAP_Info` also shows the adapter of the last reading: `OpenMUPP, adapter 4`, `OpenMUPP, adapter 12 (unknown)`, `OpenMUPP, no adapter` or `OpenMUPP, adapter fault`.
 Most host tools do not show this string, so the debug log is the main warning.
 `ID_DAP_Vendor4` and `python3 tools/mupp_probe.py adapter` show the board ID and the adapter ID (see [Board ID and adapter ID](cmsis-dap.md#board-id-and-adapter-id)).
 
-**VPP rule.** VPP is allowed only on slot 8 (AVR high-voltage adapter) and slot 9 (PIC high-voltage adapter).
+**VPP rule.** VPP is allowed only on adapter ID 8 (AVR high-voltage adapter) and adapter ID 9 (PIC high-voltage adapter).
 The setting "VPP without an adapter" also allows VPP when pin 16 is open.
 The default is off. `ID_DAP_Vendor3` reads and writes the setting (see [VPP without an adapter](cmsis-dap.md#vpp-without-an-adapter)).
 A fault and an unknown adapter never allow VPP. This includes the reserved ID 15.
@@ -455,8 +455,8 @@ It refuses a level above the limit of the target family and above the limit of t
 
 | Adapter | Limit |
 |---|---|
-| Slot 8 (AVR high-voltage adapter) | 12.5 V. This is a margin below 13 V, the absolute maximum of the AVR `RESET` pin. |
-| Slot 9 (PIC high-voltage adapter) | 13.5 V. This is the typical maximum of VIHH, the programming voltage on the `MCLR` pin of the PIC parts. It stays until the firmware has a limit for each part. |
+| Adapter ID 8 (AVR high-voltage adapter) | 12.5 V. This is a margin below 13 V, the absolute maximum of the AVR `RESET` pin. |
+| Adapter ID 9 (PIC high-voltage adapter) | 13.5 V. This is the typical maximum of VIHH, the programming voltage on the `MCLR` pin of the PIC parts. It stays until the firmware has a limit for each part. |
 | No adapter, with the setting "VPP without an adapter" on | 14.7 V, the hardware maximum. |
 
 The host control uses no family limit, only the limit of the adapter.

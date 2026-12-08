@@ -11,6 +11,7 @@
 // Hardware-independent: the host unit tests check it. board/BoardIdSense.h
 // reads the pins of board::current.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -22,7 +23,8 @@
 namespace board {
 
 // Fault: x below 0.05 (pin shorted to GND). None: x above 0.95 (pin open,
-// no adapter). Unknown: a free slot (isFreeSlot()).
+// no adapter). Unknown: a free slot (isFreeSlot() for the adapter ID,
+// isFreeBoardSlot() for the board ID).
 enum class IdKind : uint8_t { Fault, Slot, Unknown, None };
 
 struct IdReading {
@@ -86,15 +88,19 @@ inline constexpr AdapterSlot adapterSlots[] = {
 
 inline constexpr std::size_t adapterSlotCount = std::size(adapterSlots);
 
-// True for a slot with no adapter: a free ID of the adapter table. The
-// board ID uses the same rule for its slots 1 to 9.
-constexpr bool isFreeSlot(uint8_t slot) {
+// True for an adapter ID with no adapter: a free ID of the adapter table
+constexpr bool isFreeSlot(uint8_t id) {
    for(const AdapterSlot &entry : adapterSlots) {
-      if(entry.id == slot) {
+      if(entry.id == id) {
          return !entry.used;
       }
    }
-   return true;
+   return false;
+}
+
+// True for a board ID slot with no board revision
+constexpr bool isFreeBoardSlot(uint8_t slot) {
+   return slot == 6 || slot == 7;
 }
 
 namespace detail {
@@ -139,6 +145,15 @@ constexpr bool hasAdapterIds() {
 static_assert(hasAdapterSpacing(), "the adapter table must be sorted, with a spacing of 0.045 or more in x");
 static_assert(hasAdapterIds(), "the adapter table must have each ID 1 to 15 one time");
 
+// The edges between neighbor slots, calculated at compile time
+inline constexpr auto adapterEdges = [] {
+   std::array<uint32_t, adapterSlotCount - 1> edges{};
+   for(std::size_t i = 0; i < edges.size(); ++i) {
+      edges[i] = midpointRaw(adapterSlots[i].ohms, adapterSlots[i + 1].ohms);
+   }
+   return edges;
+}();
+
 } // namespace detail
 
 // The fault zone (x below 0.05) and the open zone (x above 0.95) of the
@@ -167,7 +182,7 @@ constexpr IdReading idReadingOf(uint32_t raw) {
    while(slot < idSlotCount && scaled >= adcMaxRaw * (10u + 20u * slot)) {
       ++slot;
    }
-   return { isFreeSlot(slot) ? IdKind::Unknown : IdKind::Slot, slot };
+   return { isFreeBoardSlot(slot) ? IdKind::Unknown : IdKind::Slot, slot };
 }
 
 // The reading of the adapter ID: the slot of adapterSlots with the nearest
@@ -182,7 +197,7 @@ constexpr IdReading adapterReadingOf(uint32_t raw) {
       return { IdKind::None, 0 };
    }
    std::size_t index = 0;
-   while(index + 1 < adapterSlotCount && raw >= detail::midpointRaw(adapterSlots[index].ohms, adapterSlots[index + 1].ohms)) {
+   while(index < detail::adapterEdges.size() && raw >= detail::adapterEdges[index]) {
       ++index;
    }
    const AdapterSlot &entry = adapterSlots[index];
