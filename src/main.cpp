@@ -269,7 +269,7 @@ class DapPlatform final : public cmsisdap::Platform {
 #endif
    }
    void delayUs(uint32_t microseconds) override {
-      // The pin wait of DAP_SWJ_Pins is up to 3 s
+      // DAP_Delay (up to 65 535 us) and the SRST pulse. The pin wait of DAP_SWJ_Pins polls nowUs().
       delayuS(microseconds);
    }
    // The LEDs show the target power, the activity and the USB state, as
