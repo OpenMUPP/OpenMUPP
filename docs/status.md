@@ -95,12 +95,13 @@ These tests passed on OpenMUPP v1 with the `openmuppv1-cmsis-dap` image:
   A JTAG test at 1.8 V adds only the timing margin of the round trip from U3 to U4 (up to 34 ns) at 9 MHz TCK.
 - The VPP driver ([issue #154](https://github.com/OpenMUPP/OpenMUPP/issues/154)):
   - The levels 5.5 V, 12 V and 14 V agree with a meter.
-  - The gate: VPP stays off with no adapter, with the adapter IDs 6, 13 and 15, and on an adapter fault.
+  - The gate: VPP stays off with no adapter, with the Arm adapter (adapter ID 6), and on an adapter fault.
+  - The adapter limits: adapter ID 13 accepts 12.5 V and refuses 12.6 V. Adapter ID 15 accepts 13.5 V and refuses 13.6 V.
   - The loads 11 kΩ and 220 Ω, and the current limit (about 15.5 mA).
   - VPP goes off at a USB bus reset and at a probe reset.
 - AVR ISP and AVR JTAG programming with avrdude 8.3 on an ATmega2560 (Arduino Mega 2560, 16 MHz) at 5 V, on 2026-12-11:
-  - ISP at `-B 125kHz` and `-B 2MHz`: signature, fuses and lock bits, a read of the flash (256 KiB) and the EEPROM (4 KiB), and an erase, write and verify of random data. The old flash and EEPROM were written back.
-  - JTAG at `-B 125kHz`, `-B 1MHz` and `-B 4MHz`: the same operations. All reads agree with the ISP reads.
+  - ISP: signature, fuses and lock bits at `-B 125kHz`. A read of the flash (256 KiB) and the EEPROM (4 KiB) at `-B 125kHz` and `-B 2MHz`. An erase, write and verify of random data at `-B 2MHz`. The old flash and EEPROM were written back.
+  - JTAG: connect, signature, fuses and lock bits at `-B 125kHz`. A read of the flash and the EEPROM at `-B 125kHz`, `-B 1MHz` and `-B 4MHz`. An erase, write and verify of random data at `-B 4MHz`. All reads agree with the ISP reads.
   - The target had its own supply. The JTAG test passed again with the target on the 5 V target supply of the probe. The supply stayed on through all avrdude sessions, with no fault.
   - The host must send `ID_DAP_Vendor2` with the level 5000 mV to select 5 V. `tools/mupp_probe.py power on` switches only 3.3 V.
 - The state LED while the firmware refuses the target ([PR #161](https://github.com/OpenMUPP/OpenMUPP/pull/161)): with pin 16 of the adapter connector shorted to GND, the red LED is on.
@@ -137,7 +138,7 @@ The scope has a bandwidth of 50 MHz. Edges near 10 ns are at the limit of this s
   - The cause of the slow rise is the Miller plateau of Q2. A scope on the gate of Q2 confirmed this cause. The gate-drain charge of Q2 flows through 50 kΩ (R36 ∥ R37). A firmware change cannot make the rise faster.
   - The hold time is 199 µs to 200 µs, as the firmware requests. This needs the `delayuS()` fix of ch32v00x-system ([PR #238](https://github.com/OpenMUPP/OpenMUPP/pull/238)). Before the fix, the hold time was 99 µs.
 - The VPP ripple on pin 19, with no load: 19 mV to 24 mV peak to peak. The boost converter was stable at all levels.
-- A short on pin 19 through 100 Ω to 470 Ω at 12 V: the current limit held about 17 mA, and the firmware turned VPP off after 2.0 ms to 9.3 ms (mean 5.5 ms). After each short, VPP stayed off.
+- A short on pin 19 through 100 Ω to 470 Ω at 12 V: the current limit held the current at about 15.5 mA, and the firmware turned VPP off after 2.0 ms to 9.3 ms (mean 5.5 ms). After each short, VPP stayed off.
   The check trips only above about 15 mA. For example, 1 kΩ at 12 V gives 12 mA, and VPP stays on.
 
 #### Back-feed into an open VTREF
@@ -145,7 +146,7 @@ The scope has a bandwidth of 50 MHz. Edges near 10 ns are at the limit of this s
 On 2026-12-11, a target with its own 5 V supply stayed connected after the removal of the `VTREF` wire.
 The target lifted `VTREF` to 1665 mV through the signal lines.
 The cause is a path from the target line through the pull-up on TMS (SWDIO) or TDO to `VTREF`. This path is confirmed.
-With the target supply of the probe off, the only load on `VTREF` is the sense divider (200 kΩ). Thus a current of some µA is sufficient to lift `VTREF`.
+With the target supply of the probe off, the only known load on `VTREF` is the sense divider (200 kΩ). Thus a current of some µA is sufficient to lift `VTREF`.
 The result:
 
 - The probe reads a target voltage of 1 V to 1.7 V that is not there, and the blue LED is on.
@@ -154,6 +155,8 @@ The result:
 
 One option for the next board revision is a bleeder resistor of 10 kΩ from `VTREF` to GND. This is not decided.
 A bleeder stops only a small leak. A target that drives a line high through a pull-up still lifts an open `VTREF` to about half of the target voltage.
+
+#### Open tests
 
 These hardware tests on OpenMUPP v1 are open:
 
