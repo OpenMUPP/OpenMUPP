@@ -5,6 +5,7 @@ OpenMUPP v1 is an open hardware USB debug probe with a CH32V307 MCU.
 It has level shifters for targets from 1.2 V to 5 V and a target power supply of 3.3 V or 5 V.
 It also has a high-voltage (VPP) supply to program old MCUs, for example AVR and PIC.
 The schematics are in the repository [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1).
+More information about the project is on the [OpenMUPP project page on Hackaday.io](https://hackaday.io/project/207231-openmupp-open-source-multi-protocol-debugger).
 
 The probe can debug and program target chips of more than one architecture.
 Today it supports Arm Cortex-M (SWD and JTAG), WCH RISC-V (CH32V) and AVR (ISP, debugWIRE and JTAG).
