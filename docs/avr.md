@@ -3,7 +3,7 @@
 This document describes AVR programming and debug with the OpenMUPP v1 probe board (see [OpenMUPP v1 probe board](boards.md#openmupp-v1-probe-board)).
 The CMSIS-DAP personality can program AVR chips through the ISP (SPI) interface, debugWIRE (dW) and JTAG.
 The YD-CH32V307VCT6 development board has the same MCU family and the same probe pins, and runs the same AVR functions (see [YD-CH32V307VCT6 board](#yd-ch32v307vct6-board)).
-The project did the hardware tests of the AVR functions on the YD-CH32V307VCT6 board. The tests on OpenMUPP v1 are open (see [status.md](status.md#openmupp-v1-1)).
+The project did the hardware tests of the AVR functions on the YD-CH32V307VCT6 board. On OpenMUPP v1, ISP programming and JTAG programming passed on an ATmega2560 at 5 V. The debugWIRE and JTAG debug tests on OpenMUPP v1 are open (see [status.md](status.md#openmupp-v1-1)).
 ISP programming passed a hardware test with avrdude 8.3 (see [Hardware test](#hardware-test)).
 Tools that use the Microchip EDBG protocol, for example avrdude, find the probe over USB.
 avrdude can also program a chip over debugWIRE, and Bloom with avr-gdb can debug it.
@@ -319,7 +319,7 @@ Each new host connection starts at 200 kHz again.
 
 - Below 1125 kHz, the probe uses the bit-bang engine at the requested rate.
 - From 1125 kHz, the probe uses the JTAG fast path (SPI and DMA, see [JTAG fast path](usb-device.md#jtag-fast-path)). The fast path needs the link from PB13 to PC10. Without the link, JTAG fails at 1125 kHz and more.
-  On OpenMUPP v1, R10 (0 Ω) on the board is the link. Its hardware test is open ([issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)). On the YD-CH32V307VCT6 board, use a wire as the link.
+  On OpenMUPP v1, R10 (0 Ω) on the board is the link. JTAG programming at `-B 4MHz` passed with this link ([issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)). On the YD-CH32V307VCT6 board, use a wire as the link.
 - TCK is never faster than the request.
 - JTAG debug on an ATmega2560 at 16 MHz passed up to TCK 4.5 MHz, and failed at 9 MHz (see [Debug clock](#debug-clock)).
 
@@ -457,8 +457,8 @@ Thus always give `-B`.
 
 ## Hardware test
 
-All AVR hardware tests used the YD-CH32V307VCT6 board. It has the same MCU family and the same probe pins as OpenMUPP v1, but no level shifters.
-The AVR tests on OpenMUPP v1 are open.
+The AVR hardware tests in this section used the YD-CH32V307VCT6 board. It has the same MCU family and the same probe pins as OpenMUPP v1, but no level shifters.
+For the ISP and JTAG programming tests on OpenMUPP v1, see [status.md](status.md#openmupp-v1-1).
 
 The test used a YD-CH32V307VCT6 board and a Seeeduino Lite (ATmega32U4) with a 3.3 V supply.
 
