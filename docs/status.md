@@ -132,10 +132,10 @@ The scope has a bandwidth of 50 MHz. Edges near 10 ns are at the limit of this s
 - SWD edges at 1.5 V: 8 ns to 9 ns. At 1.5 V, the STM32L476 stays in reset (its minimum VDD is 1.71 V), thus only the edges of the probe were measured.
 - nRESET with no target: the release takes 774 ns (10 % to 90 %), and the assert takes about 11 ns.
 - The VPP switch-on on pin 19 of the adapter connector, with no load, at 8 V, 12 V and 14 V:
-  - Pin 19 stays at 0 V while `VPP_ON` and `VPP_PD` overlap. Then it goes from 0 V to VPP with no step at the run level.
+  - Pin 19 stays at 0 V during the hold time, when `VPP_ON` and `VPP_PD` are both on. Then it goes from 0 V to VPP with no step at the run level.
   - The rise (10 % to 90 %) takes 12 µs to 17 µs, and pin 19 is in ±1 % of the level after about 41 µs.
   - The cause of the slow rise is the Miller plateau of Q2. A scope on the gate of Q2 confirmed this cause. The gate-drain charge of Q2 flows through 50 kΩ (R36 ∥ R37). A firmware change cannot make the rise faster.
-  - The overlap of `VPP_ON` and `VPP_PD` is 199 µs to 200 µs, as the firmware requests. This needs the `delayuS()` fix of ch32v00x-system ([PR #238](https://github.com/OpenMUPP/OpenMUPP/pull/238)). Before the fix, the overlap was 99 µs.
+  - The hold time is 199 µs to 200 µs, as the firmware requests. This needs the `delayuS()` fix of ch32v00x-system ([PR #238](https://github.com/OpenMUPP/OpenMUPP/pull/238)). Before the fix, the hold time was 99 µs.
 - The VPP ripple on pin 19, with no load: 19 mV to 24 mV peak to peak. The boost converter was stable at all levels.
 - A short on pin 19 through 100 Ω to 470 Ω at 12 V: the current limit held about 17 mA, and the firmware turned VPP off after 2.0 ms to 9.3 ms (mean 5.5 ms). After each short, VPP stayed off.
   The check trips only above about 15 mA. For example, 1 kΩ at 12 V gives 12 mA, and VPP stays on.
