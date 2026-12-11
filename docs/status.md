@@ -75,17 +75,85 @@ These tests passed on OpenMUPP v1 with the `openmuppv1-cmsis-dap` image:
 - The target supply at 3.3 V and at 5 V. On a USB port with `+5V` at about 5.8 V, the firmware refuses 5 V and the supply stays as it was. The blue LED shows the target voltage.
 - The UART bridge against a second OpenMUPP v1: 115200 baud, 1 Mbaud and 6 Mbaud, with 8N1, 8E1 and 7O1, in both directions, with no errors.
 - SWD to an STM32F103 target, also after `tools/mupp_probe.py reset`.
+- SWD to an STM32L476 target at 1.8 V through the level shifters (SWDIO, SWCLK).
+- JTAG through the level shifters (TCK, TMS, TDI, TDO) on the Arm adapter, on 2026-12-01:
+  - The target was an STM32F103 (high density) at 3.3 V.
+  - OpenOCD at 1000, 4500 and 9000 kHz: scan chain, halt, step, a hardware breakpoint, resume, a 16 KiB RAM write and verify, and a 64 KiB flash read. It also wrote, verified and read back a random 32 KiB image.
+  - `tools/hwtest/pyocd_jtag_test.py` at 1, 4.5 and 9 MHz: all checks passed, also the error replies of `DAP_JTAG_IDCODE` and `DAP_JTAG_Configure`.
+- The TCK link of the JTAG fast path on the board (R10, PB13 to PC10, [issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)): the pyOCD `DAP_Transfer` checks passed at 9 MHz. The AVR JTAG test at `-B 4MHz` also used the fast path (see below).
+- JTAG and TRST on a Raspberry Pi 2 Model B (BCM2836, 4 Cortex-A7 cores) at 3.3 V, on the Arm adapter, on 2026-12-03:
+  - OpenOCD with `target/bcm2836.cfg` at 500, 1000, 4000 and 9000 kHz: it examined the four cores, and it did halt, step and resume of cpu0 and 200 APB-AP reads at each speed.
+  - A TRST pulse from `DAP_SWJ_Pins` reset the TAP from BYPASS to IDCODE. The read-back of nTRST showed low and high.
+- The nRESET path: `DAP_SWJ_Pins` pulls nRESET low through Q1, and the read-back shows low and, after the release, high. OpenOCD `reset halt` with `reset_config srst_only` halted the core.
+  The line rises slowly. A read directly after the release still showed low with the STM32F103 board. Thus the host must use the wait field of `DAP_SWJ_Pins`.
 - SWO on a Nucleo-F401RE target at 3.3 V ([issue #5](https://github.com/OpenMUPP/OpenMUPP/issues/5)):
   - UART mode from 10 kbaud to 9 Mbaud, with `DAP_SWO_Data` and the SWO trace endpoint: no lost lines.
   - Manchester mode at 250 and 500 kbit/s with `DAP_SWO_Data` and the trace endpoint, and with OpenOCD at 50, 250 and 500 kbit/s: no lost lines.
   - The host tools OpenOCD and pyOCD at 1 Mbaud in UART mode: no lost lines. probe-rs decoded the capture, with one bad spot near the start.
+- SWO at 1.8 V through the level shifter (TDO net, U4), in UART mode at 9 Mbaud ([issue #167](https://github.com/OpenMUPP/OpenMUPP/issues/167)).
+  With the SWD test at 1.8 V (U3, U5), the three debug level shifters (U3, U4, U5) passed at 1.8 V.
+  A JTAG test at 1.8 V adds only the timing margin of the round trip from U3 to U4 (up to 34 ns) at 9 MHz TCK.
+- The VPP driver ([issue #154](https://github.com/OpenMUPP/OpenMUPP/issues/154)):
+  - The levels 5.5 V, 12 V and 14 V agree with a meter.
+  - The gate: VPP stays off with no adapter, with the adapter IDs 6, 13 and 15, and on an adapter fault.
+  - The loads 11 kΩ and 220 Ω, and the current limit (about 15.5 mA).
+  - VPP goes off at a USB bus reset and at a probe reset.
+- AVR ISP and AVR JTAG programming with avrdude 8.3 on an ATmega2560 (Arduino Mega 2560, 16 MHz) at 5 V, on 2026-12-11:
+  - ISP at `-B 125kHz` and `-B 2MHz`: signature, fuses and lock bits, a read of the flash (256 KiB) and the EEPROM (4 KiB), and an erase, write and verify of random data. The old flash and EEPROM were written back.
+  - JTAG at `-B 125kHz`, `-B 1MHz` and `-B 4MHz`: the same operations. All reads agree with the ISP reads.
+  - The target had its own supply. The JTAG test passed again with the target on the 5 V target supply of the probe. The supply stayed on through all avrdude sessions, with no fault.
+  - The host must send `ID_DAP_Vendor2` with the level 5000 mV to select 5 V. `tools/mupp_probe.py power on` switches only 3.3 V.
+- The state LED while the firmware refuses the target ([PR #161](https://github.com/OpenMUPP/OpenMUPP/pull/161)): with pin 16 of the adapter connector shorted to GND, the red LED is on.
 - `tools/mupp_probe.py switch bootloader`: the probe enumerates as `OpenMUPP Bootloader` with the same serial number.
+  The tool waits for the DFU bootloader and found it on two probes before `dfu-util` wrote the firmware ([issue #160](https://github.com/OpenMUPP/OpenMUPP/issues/160)).
 - The firmware update with `dfu-util -D openmupp-app-8k.bin`: the download takes about 4.4 s, the firmware starts, and a read-back with `dfu-util -U` agrees with the image ([openmupp-bootloader issue #8](https://github.com/OpenMUPP/openmupp-bootloader/issues/8)).
+- The write protection of `openmupp-bootloader` and its removal with `wchisp config unprotect` ([openmupp-bootloader#17](https://github.com/OpenMUPP/openmupp-bootloader/pull/17)).
+- The BOOT0 key: it starts the ROM ISP bootloader of WCH, and `wchisp` wrote a board with it.
 - The one-wire RISC-V engine, through the RISC-V bridge, on the pin-header adapter (2026-12-04, firmware `v0.15.0-273-g789ae4c`).
   The target was a CH32V003 on the 3.3 V target supply of the probe.
   OpenOCD with `ch32v003-cmsis-dap.cfg` and the `ch32v` flash driver examined the hart and identified the chip (`CH32V003, chip ID 0x00300500, 16 KiB flash`).
   It wrote and verified 8 example images, and it did halt, resume, reset and memory reads.
   At the same time, the UART bridge received the serial output of the target at 115200 baud and sent data to it.
+- The two-wire RISC-V engine, through the RISC-V bridge, with the same probe, firmware, adapter and supply (2026-12-04).
+  The target was a CH32V208.
+  OpenOCD with `ch32v20x-cmsis-dap.cfg` and the `ch32v` flash driver identified the chip (`CH32V20x, chip ID 0x2080053c, 160 KiB flash`).
+  It wrote and verified 12 example images, and it did halt, resume, `reset halt`, `reset run` and memory reads.
+  At the same time, the UART bridge received the serial output of the target at 115200 baud, also during a run of 190 s.
+
+#### Scope measurements
+
+A scope measured these signals on OpenMUPP v1 from 2026-12-08 to 2026-12-10, in the CMSIS-DAP personality.
+The scope has a bandwidth of 50 MHz. Edges near 10 ns are at the limit of this scope.
+
+- SWD to the STM32L476 at 1.8 V, on the target side of the level shifters:
+  - The edges of SWCLK and SWDIO are 7 ns to 9 ns (10 % to 90 %).
+  - The overshoot of SWDIO is to about 2.55 V and −0.61 V. The probe ground leads of the scope add a part of this ringing.
+  - A request of 1, 4, 10 and 24 MHz gave an SWCLK of 0.99, 3.89, 8.47 and 9.62 MHz. There were no SWD errors at all four speeds.
+- SWD edges at 1.5 V: 8 ns to 9 ns. At 1.5 V, the STM32L476 stays in reset (its minimum VDD is 1.71 V), thus only the edges of the probe were measured.
+- nRESET with no target: the release takes 774 ns (10 % to 90 %), and the assert takes about 11 ns.
+- The VPP switch-on on pin 19 of the adapter connector, with no load, at 8 V, 12 V and 14 V:
+  - Pin 19 stays at 0 V while `VPP_ON` and `VPP_PD` overlap. Then it goes from 0 V to VPP with no step at the run level.
+  - The rise (10 % to 90 %) takes 12 µs to 17 µs, and pin 19 is in ±1 % of the level after about 41 µs.
+  - The cause of the slow rise is the Miller plateau of Q2. A scope on the gate of Q2 confirmed this cause. The gate-drain charge of Q2 flows through 50 kΩ (R36 ∥ R37). A firmware change cannot make the rise faster.
+  - The overlap of `VPP_ON` and `VPP_PD` is 199 µs to 200 µs, as the firmware requests. This needs the `delayuS()` fix of ch32v00x-system ([PR #238](https://github.com/OpenMUPP/OpenMUPP/pull/238)). Before the fix, the overlap was 99 µs.
+- The VPP ripple on pin 19, with no load: 19 mV to 24 mV peak to peak. The boost converter was stable at all levels.
+- A short on pin 19 through 100 Ω to 470 Ω at 12 V: the current limit held about 17 mA, and the firmware turned VPP off after 2.0 ms to 9.3 ms (mean 5.5 ms). After each short, VPP stayed off.
+  The check trips only above about 15 mA. For example, 1 kΩ at 12 V gives 12 mA, and VPP stays on.
+
+#### Back-feed into an open VTREF
+
+On 2026-12-11, a target with its own 5 V supply stayed connected after the removal of the `VTREF` wire.
+The target lifted `VTREF` to 1665 mV through the signal lines.
+The cause is a path from the target line through the pull-up on TMS (SWDIO) or TDO to `VTREF`. This path is confirmed.
+With the target supply of the probe off, the only load on `VTREF` is the sense divider (200 kΩ). Thus a current of some µA is sufficient to lift `VTREF`.
+The result:
+
+- The probe reads a target voltage of 1 V to 1.7 V that is not there, and the blue LED is on.
+- The target side of the level shifters runs at this voltage, and the isolation below 100 mV does not start.
+- The probe does not switch on the target supply, because it sees a target supply.
+
+One option for the next board revision is a bleeder resistor of 10 kΩ from `VTREF` to GND. This is not decided.
+A bleeder stops only a small leak. A target that drives a line high through a pull-up still lifts an open `VTREF` to about half of the target voltage.
 
 These hardware tests on OpenMUPP v1 are open:
 
