@@ -157,16 +157,30 @@ A bleeder stops only a small leak. A target that drives a line high through a pu
 
 These hardware tests on OpenMUPP v1 are open:
 
-- The VPP driver ([issue #154](https://github.com/OpenMUPP/OpenMUPP/issues/154)).
+- The remaining items of the VPP driver ([issue #154](https://github.com/OpenMUPP/OpenMUPP/issues/154)):
+  - The edges on pin 19 at the switch-off and at a level change.
+  - The ripple with a load of some mA on pin 19.
+  - The overvoltage trip, 100 mV above the limit. This test needs fault injection.
+  - VPP off at a USB suspend. The firmware uses the same path as a bus reset.
+  - A decision for the next board revision: keep the slow rise of VPP, or use lower values for R36 and R37. This needs a check against the limits of the target families, for example the HVSP entry window of the AVR.
+- The target signals at 1.2 V, the low end of the design range (1.2 V to 5 V).
+- The rise time of nRESET after the release, with a target. The reset capacitor of the target board against the 10 kΩ pull-up probably makes it slower than with no target.
+- The isolation of the target when `VTREF` is below 100 mV. The back-feed test did not reach it (see [Back-feed into an open VTREF](#back-feed-into-an-open-vtref)).
+- The output read-back taps of TCK, TDI and `AUX1` (PC6, PC7, PC8).
+- The `AUX1` and `AUX2` outputs. No protocol uses them yet.
+- RTCK. Only the Versaloon personality uses it. A Raspberry Pi 2 is wired for this test.
 - The single-wire mode of the UART ([issue #151](https://github.com/OpenMUPP/OpenMUPP/issues/151)).
-- The TCK link of the JTAG fast path ([issue #16](https://github.com/OpenMUPP/OpenMUPP/issues/16)).
-- SWO at low target voltages through the level shifter ([issue #167](https://github.com/OpenMUPP/OpenMUPP/issues/167)).
-- The switch-off of the target supply on a power fault ([PR #138](https://github.com/OpenMUPP/OpenMUPP/pull/138)).
-- The state LED while the firmware refuses the target ([PR #161](https://github.com/OpenMUPP/OpenMUPP/pull/161)).
+- The switch-off of the target supply on an overcurrent fault of the TPS2553 ([PR #138](https://github.com/OpenMUPP/OpenMUPP/pull/138)).
+- debugWIRE, and AVR JTAG debug with Bloom and AVaRICE. These functions passed on the YD-CH32V307VCT6 board (see below).
+- The adapter ID of the AVR adapter (adapter ID 1). The AVR adapter of the ATmega2560 test has no ID resistor, thus the probe showed no adapter.
 - `tools/mupp_probe.py reset` in the Versaloon and WCH-Link personalities ([PR #146](https://github.com/OpenMUPP/OpenMUPP/pull/146)).
-- The wait of `tools/mupp_probe.py switch bootloader` for the DFU bootloader, with the current tool ([issue #160](https://github.com/OpenMUPP/OpenMUPP/issues/160)).
-- The functions that need a target or an adapter: JTAG, AVR ISP, debugWIRE and AVR JTAG.
-  The same functions passed on the YD-CH32V307VCT6 board (see below).
+- The debug log on UART5 (J2) with a Debug build.
+- The board ID of revision 2, and the 10 kΩ pull-up on `T_UART_TX`.
+
+The board has these parts, but no firmware uses them yet:
+
+- The SWIM input on PA1 (STM8).
+- VPP for the high-voltage protocols of AVR and PIC.
 
 ### YD-CH32V307VCT6
 
