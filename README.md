@@ -49,7 +49,7 @@ These targets are planned. None of them works yet.
 |---|---|---|
 | AVR | High-voltage programming, PDI, TPI, UPDI and aWire. High-voltage programming will use the VPP supply of the board. | Planned. ISP, debugWIRE and JTAG work today (see [docs/avr.md](docs/avr.md)). |
 | PIC | Programming. High-voltage programming will use the VPP supply of the board. | Planned. No design yet. |
-| STM8 | SWIM (single-wire debug and programming interface) | Planned. No design yet. |
+| STM8 | SWIM (single-wire debug and programming interface) | Planned. [docs/swim.md](docs/swim.md) describes the protocol (draft). |
 
 The planned protocols need the OpenMUPP v1 hardware: the level shifters, the split nRESET path and the VPP supply.
 An adapter maps the target connector to the pinout of each target. [Adapters](docs/boards.md#adapters) lists the current and the planned adapters.
@@ -339,6 +339,7 @@ Each script is executable. On Windows, start it with `py`.
 - [docs/cmsis-dap.md](docs/cmsis-dap.md): the CMSIS-DAP personality and its command processor for SWD and JTAG.
 - [docs/wch-link.md](docs/wch-link.md): the WCH-Link personality: build, USB ID, target pins, udev rule, size, implementation and hardware test.
 - [docs/wch-link-protocol.md](docs/wch-link-protocol.md): the USB protocol and the wire frames of the WCH-LinkE, from captures ([docs/wch-link-captures/](docs/wch-link-captures/README.md)).
+- [docs/swim.md](docs/swim.md): the ST-Link/V2 USB protocol in SWIM mode and the STM8 SWIM wire protocol (draft, from UM0470 and the host sources).
 - [docs/usb-device.md](docs/usb-device.md): USB descriptors and interfaces, and how to check the enumeration.
 - [docs/uart-bridge.md](docs/uart-bridge.md): the USB-to-UART bridge, and the serial port test script.
 - [docs/debug-log.md](docs/debug-log.md): the debug log over the serial port in a `Debug` build.
