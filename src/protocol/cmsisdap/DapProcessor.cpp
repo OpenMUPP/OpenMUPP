@@ -194,7 +194,8 @@ constexpr char protocolVersion[] = "2.1.0";
 
 } // namespace
 
-Processor::Processor(DapSwd &swd,
+Processor::Processor(PacketBufferView buffers,
+                     DapSwd &swd,
                      protocol::GpioPins &gpio,
                      Platform &platform,
                      const DeviceInfo &info,
@@ -213,7 +214,8 @@ Processor::Processor(DapSwd &swd,
    , uart_(uart)
    , bootloader_(bootloader)
    , bridge_(bridge)
-   , power_(power) {
+   , power_(power)
+   , buffers_(buffers) {
    if(jtag_.available()) {
       info_.capabilities = static_cast<uint16_t>(info_.capabilities | capability::jtag);
    }
@@ -252,7 +254,7 @@ art::span<const uint8_t> Processor::response() const {
    if(responses_ == 0) {
       return {};
    }
-   return { responseBuffer_[responseFirst_].data(), responseLength_[responseFirst_] };
+   return { buffers_.responses + responseFirst_ * buffers_.bufferSize, responseLength_[responseFirst_] };
 }
 
 void Processor::popResponse() {
@@ -310,13 +312,13 @@ void Processor::submit(art::span<const uint8_t> request) {
    // One byte more than packetSize_ is kept, so execute() sees a request
    // that is too long.
    const std::size_t length = std::min(request.size(), packetSize_ + 1);
-   std::copy_n(request.begin(), length, requestBuffer_[index].begin());
+   std::copy_n(request.begin(), length, buffers_.requests + index * (buffers_.bufferSize + 1));
    requestLength_[index] = static_cast<uint16_t>(length);
    ++requests_;
 }
 
 void Processor::setPacketSize(std::size_t size) {
-   packetSize_ = std::clamp(size, fullSpeedPacketSize, maxPacketSize);
+   packetSize_ = std::clamp(size, fullSpeedPacketSize, buffers_.bufferSize);
 }
 
 bool Processor::runNext() {
@@ -341,7 +343,7 @@ bool Processor::runNext() {
 
 art::span<uint8_t> Processor::request(std::size_t index) {
    const std::size_t slot = (requestFirst_ + index) % packetCount;
-   return { requestBuffer_[slot].data(), requestLength_[slot] };
+   return { buffers_.requests + slot * (buffers_.bufferSize + 1), requestLength_[slot] };
 }
 
 bool Processor::isQueued(std::size_t index) {
@@ -367,7 +369,7 @@ bool Processor::mustWait() {
 // Runs a packet and appends its response.
 void Processor::execute(art::span<const uint8_t> request) {
    const std::size_t slot = (responseFirst_ + responses_) % packetCount;
-   PacketWriter out({ responseBuffer_[slot].data(), packetSize_ });
+   PacketWriter out({ buffers_.responses + slot * buffers_.bufferSize, packetSize_ });
    if(request.size() > packetSize_) {
       out.u8(command::invalid);
    } else {

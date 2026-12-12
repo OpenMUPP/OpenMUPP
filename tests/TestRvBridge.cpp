@@ -306,7 +306,7 @@ struct Dap {
    Gpio gpio;
    mupptest::FakeDapPlatform platform;
    cmsisdap::DeviceInfo info;
-   cmsisdap::Processor dap;
+   cmsisdap::BulkProcessor dap;
 };
 
 } // namespace

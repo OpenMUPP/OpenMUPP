@@ -120,8 +120,8 @@ class HidBench {
    FakeDapGpio gpio;
    FakeDapPlatform platform;
    protocol::TargetPinOwner owner;
-   cmsisdap::Processor bulkProcessor;
-   cmsisdap::Processor hidProcessor;
+   cmsisdap::BulkProcessor bulkProcessor;
+   cmsisdap::HidProcessor hidProcessor;
    usb::CmsisDapFunction bulk;
    usb::CmsisDapHidFunction hid;
 
@@ -267,4 +267,19 @@ TEST_CASE("HID: DAP_TransferAbort stops a running DAP_TransferBlock") {
    CHECK(bench.swd.transfers == 2);
    // The abort has no response.
    CHECK_FALSE(bench.controller().takeIn(hidIn).has_value());
+}
+
+TEST_CASE("HID: the processor has buffers for one report, and rejects a longer request") {
+   HidBench bench;
+   auto &processor = bench.hidProcessor;
+   processor.setPacketSize(cmsisdap::Processor::maxPacketSize);
+   CHECK(processor.packetSize() == usb::dap::hidReportSize);
+
+   Bytes request(usb::dap::hidReportSize + 1, 0);
+   request[1] = 0xFE;
+   processor.submit(request);
+   processor.run();
+   REQUIRE(processor.hasResponse());
+   CHECK(Bytes(processor.response().begin(), processor.response().end()) == Bytes{ 0xFF });
+   processor.popResponse();
 }

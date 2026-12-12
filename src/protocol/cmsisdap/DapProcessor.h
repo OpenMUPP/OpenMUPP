@@ -240,6 +240,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <utils/compat/span.h>
 
 #include "protocol/GpioPins.h"
@@ -477,14 +478,26 @@ class VendorCommands {
 class PacketReader;
 class PacketWriter;
 
-class Processor final : private TransferAbort {
+// The packet buffers of a Processor: packetCount request slots of
+// bufferSize + 1 bytes and packetCount response slots of bufferSize bytes.
+// BufferedProcessor owns them.
+struct PacketBufferView {
+   uint8_t *requests;
+   uint8_t *responses;
+   std::size_t bufferSize;
+};
+
+// Construct a BufferedProcessor (BulkProcessor, HidProcessor): it has the
+// packet buffers.
+class Processor : private TransferAbort {
    public:
-   // The packet size of a full-speed USB bulk endpoint, the size after
-   // construction.
+   // The packet size of a full-speed USB bulk endpoint and of a HID report,
+   // the size after construction.
    static constexpr std::size_t fullSpeedPacketSize = 64;
-   // The largest packet size: the buffers have this size. 512 (a
-   // high-speed bulk endpoint) on the CH32V307 and in the host tests; 64
-   // on the STM32 boards, which have full-speed USB only and less RAM.
+   // The largest packet size: the buffers of BulkProcessor have this size.
+   // 512 (a high-speed bulk endpoint) on the CH32V307 and in the host
+   // tests; 64 on the STM32 boards, which have full-speed USB only and less
+   // RAM.
 #if defined(__arm__) && !defined(UNIT_TESTING)
    static constexpr std::size_t maxPacketSize = fullSpeedPacketSize;
 #else
@@ -506,7 +519,8 @@ class Processor final : private TransferAbort {
    // bootloader. bridge: nullptr for an image without the RISC-V bridge;
    // else the bridge is also the jtag port. power: nullptr for no
    // ID_DAP_Vendor2.
-   Processor(DapSwd &swd,
+   Processor(PacketBufferView buffers,
+             DapSwd &swd,
              protocol::GpioPins &gpio,
              Platform &platform,
              const DeviceInfo &info,
@@ -521,8 +535,8 @@ class Processor final : private TransferAbort {
       return requests_ + responses_ < packetCount;
    }
 
-   // The packet size of the transport: fullSpeedPacketSize up to
-   // maxPacketSize, else it is clamped. Set it while no packet is in flight
+   // The packet size of the transport: fullSpeedPacketSize up to the size
+   // of the buffers, else it is clamped. Set it while no packet is in flight
    // (after hostGone()): the stored packets keep their length.
    void setPacketSize(std::size_t size);
    [[nodiscard]] std::size_t packetSize() const {
@@ -631,10 +645,6 @@ class Processor final : private TransferAbort {
    private:
    enum class Port : uint8_t { None, Swd, Jtag };
 
-   using Packet = std::array<uint8_t, maxPacketSize>;
-   // One byte more than a packet: a longer request gives ID_DAP_Invalid.
-   using Request = std::array<uint8_t, maxPacketSize + 1>;
-
    [[nodiscard]] bool processCommand(PacketReader &in, PacketWriter &out, bool nested);
    void execute(art::span<const uint8_t> request);
    [[nodiscard]] art::span<uint8_t> request(std::size_t index);
@@ -735,18 +745,49 @@ class Processor final : private TransferAbort {
 
    // The request packets in order: the packet that runs, the
    // DAP_QueueCommands packets that wait, and the packets that submit()
-   // stored. And the response packets.
-   std::array<Request, packetCount> requestBuffer_{};
+   // stored. And the response packets. A request slot has one byte more
+   // than a packet: a longer request gives ID_DAP_Invalid.
+   PacketBufferView buffers_;
    std::array<uint16_t, packetCount> requestLength_{};
    std::size_t requestFirst_{ 0 };
    std::size_t requests_{ 0 };
    bool running_{ false };
    // The requests at the front that DAP_TransferAbort stops
    std::size_t abortRequests_{ 0 };
-   std::array<Packet, packetCount> responseBuffer_{};
    std::array<uint16_t, packetCount> responseLength_{};
    std::size_t responseFirst_{ 0 };
    std::size_t responses_{ 0 };
 };
+
+// The packet buffers of BufferedProcessor, a base class so that they exist
+// before the Processor gets them
+template <std::size_t BufferSize>
+struct PacketBuffers {
+   static_assert(BufferSize >= Processor::fullSpeedPacketSize, "A buffer holds a full-speed packet");
+
+   PacketBufferView view() {
+      return { requests.data(), responses.data(), BufferSize };
+   }
+
+   std::array<uint8_t, Processor::packetCount *(BufferSize + 1)> requests{};
+   std::array<uint8_t, Processor::packetCount * BufferSize> responses{};
+};
+
+// A Processor with the buffers for packets of up to BufferSize bytes. The
+// arguments are those of Processor, without the buffers.
+template <std::size_t BufferSize>
+class BufferedProcessor final : private PacketBuffers<BufferSize>, public Processor {
+   public:
+   template <typename... Args>
+   explicit BufferedProcessor(Args &&...args)
+      : Processor(PacketBuffers<BufferSize>::view(), std::forward<Args>(args)...) {
+   }
+};
+
+// The processor of the bulk interface (CMSIS-DAP v2): up to maxPacketSize.
+using BulkProcessor = BufferedProcessor<Processor::maxPacketSize>;
+// The processor of the HID interface (CMSIS-DAP v1): a HID report is
+// fullSpeedPacketSize bytes, on a high-speed bus too.
+using HidProcessor = BufferedProcessor<Processor::fullSpeedPacketSize>;
 
 } // namespace cmsisdap
