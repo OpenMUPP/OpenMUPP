@@ -44,12 +44,16 @@
 // - Command window (TI ICEPick parts, for example the CC1310; TRM SWCU117I,
 //   section 5.2). The TAP starts online in 2-pin mode: TMSC is the TMS of
 //   a 1149.1 TAP, one bit for each TCKC cycle, and TDO is not available.
-//   Two zero-bit DR scans and a 1-bit DR scan open the command window.
-//   STC1 (CP0 = 1 Shift-DR clock, CP1 = 1) sets SEDGE: the target samples
-//   TMSC at the rising edge of TCKC. STFMT (CP0 = 3, CP1 = 9) then selects
-//   OScan1. The TI XDS110 sends the same commands (cjtag plan, test B). The
-//   paths are the ones of the OpenOCD procedure ti_cjtag_to_4pin_jtag
-//   (tcl/target/ti/cjtag.cfg), which sends STC2 instead of STFMT.
+//   First many TCKC cycles with TMSC high wake the target (wakeClocks).
+//   Two zero-bit DR scans and a 1-bit DR scan open the command window and
+//   decouple the device TAP. STC1 (CP0 = 1 Shift-DR clock, CP1 = 1) sets
+//   SEDGE: the target samples TMSC at the rising edge of TCKC. STFMT (CP0 =
+//   3, CP1 = 9) then selects OScan1. In OScan1 packets, MSS (4, 4) and CCE
+//   (7, 0) select the TAP, and ECL (0, 1) closes the command window and
+//   couples the device TAP again. Each of these three commands ends with
+//   Run-Test/Idle and 7 TCKC cycles with TMSC low. The start-up ends in
+//   Run-Test/Idle with IDCODE in the IR. This is the sequence of the TI
+//   XDS110 (cjtag plan, test B and the OpenMUPP hardware tests).
 // - Escape and online activation (Nuclei cores, for example the
 //   GD32VW553). The TAP starts offline. A reset escape (8 TMSC edges while
 //   TCKC is high), 3 TCKC cycles, a selection escape (6 edges), then the
@@ -59,20 +63,17 @@
 // init() first sends a reset escape: a TAP.7 that is still in OScan1 from
 // an earlier session goes back to its power-on state, and does not drive
 // TDO into the 2-pin clocks of the command window. Then it tries the
-// command window and reads IDCODE in OScan1. Without a valid IDCODE, it
-// tries the escape method and reads IDCODE again. The reset escape of the
-// escape method possibly undoes the command window, so the command window
-// is not followed by the escape method when it works. startup() tells the
-// method that worked. The IDCODE read starts and ends in Test-Logic-Reset.
+// command window and reads IDCODE in OScan1, from Run-Test/Idle. Without a
+// valid IDCODE, it tries the escape method and reads IDCODE again, through
+// Test-Logic-Reset. The reset escape of the escape method possibly undoes
+// the command window, so the command window is not followed by the escape
+// method when it works. startup() tells the method that worked.
 //
 // The escapes toggle TMSC only while TCKC is high, so a 4-wire TAP ignores
 // them. The other clocks of the start-up move the state of a 4-wire TAP.
 //
-// Assumptions that the hardware tests must confirm (cjtag plan, Q5 and Q6):
-// the STFMT format change takes effect 2 TCKC cycles after Update-DR of CP1
-// (seen in an XDS110 capture with a CC1310); Test-Logic-Reset keeps the
-// scan format; in the 2-pin mode of the command window, TDI reads
-// high, so the IR scan loads BYPASS.
+// Not known: the meaning of the 7 low TCKC cycles after each command, and
+// the shortest wake-up. The engine copies the XDS110 there.
 
 #include <algorithm>
 #include <array>
@@ -97,18 +98,38 @@ inline constexpr unsigned escapePadClocks = 3;
 inline constexpr unsigned activationBits = 12;
 inline constexpr uint32_t activationPacket = 0xCu | 0x8u << 4 | 0x0u << 8;
 
-// The command window (TRM SWCU117I, section 5.2), as Shift-DR clock counts:
-// STC1 with operand 1 (SEDGE = 1, sample TMSC at the rising TCKC edge),
-// then STFMT and its OScan1 operand
+// TCKC cycles with TMSC high before the command window. The CC1310 does not
+// answer after 10; 25 000 work at 500 kHz and 1.5 MHz. The TI XDS110 sends
+// about 231 000.
+inline constexpr unsigned wakeClocks = 25'000;
+// Run-Test/Idle clocks before the command window (runtest 20 in
+// ti/cjtag.cfg)
+inline constexpr unsigned idleClocks = 20;
+// The commands (TRM SWCU117I, section 5.2), as Shift-DR clock counts of
+// CP0 and CP1. STC1 with operand 1: SEDGE = 1, sample TMSC at the rising
+// TCKC edge. STFMT with OScan1. MSS (Make Scan Selection), CCE (Conditional
+// Command Enable) and ECL (STMC Exit Command Level) with the operands of
+// the XDS110.
 inline constexpr unsigned stc1Opcode = 1;
 inline constexpr unsigned stc1RisingEdge = 1;
 inline constexpr unsigned stfmtOpcode = 3;
 inline constexpr unsigned oscan1Format = 9;
-// The ICEPick IR length: the IR scan of BYPASS (0x3f in ti/cjtag.cfg)
-inline constexpr unsigned bypassIrClocks = 6;
-// Run-Test/Idle clocks before the command window (runtest 20 in
-// ti/cjtag.cfg)
-inline constexpr unsigned idleClocks = 20;
+inline constexpr unsigned mssOpcode = 4;
+inline constexpr unsigned mssOperand = 4;
+inline constexpr unsigned cceOpcode = 7;
+inline constexpr unsigned cceOperand = 0;
+inline constexpr unsigned eclOpcode = 0;
+inline constexpr unsigned eclOperand = 1;
+// After Update-DR of STFMT CP1, 5 TCKC cycles in the 2-pin mode, TMS 1 0 0
+// 0 0 (LSB first): Select-DR, Capture-DR and 3 cycles to Shift-DR, as the
+// XDS110. Then the OScan1 packets start. The last 2 cycles count for CP0 of
+// MSS.
+inline constexpr unsigned formatChangeClocks = 5;
+inline constexpr uint32_t formatChangeTms = 0b00001;
+inline constexpr unsigned mssFirstShiftClocks = 2;
+// TCKC cycles with TMSC low after each command in OScan1, from
+// Run-Test/Idle, as the XDS110
+inline constexpr unsigned commandGapClocks = 7;
 
 // The IDCODE read: 5 bits of TMS high (Test-Logic-Reset), Run-Test/Idle,
 // Select-DR, Capture-DR, Shift-DR, 32 bits of Shift-DR (the last one to
@@ -125,6 +146,20 @@ inline constexpr std::array<uint8_t, 6> idcodeReadTms = [] {
    for(unsigned bit = idcodeFirstBit + 31; bit < idcodeReadBits; ++bit) {
       set(bit);
    }
+   return tms;
+}();
+
+// The IDCODE read from Run-Test/Idle (command window method, no
+// Test-Logic-Reset): Select-DR, Capture-DR, Shift-DR, 32 bits of Shift-DR
+// (the last one to Exit1-DR), Update-DR, Run-Test/Idle.
+inline constexpr unsigned idleIdcodeReadBits = 37;
+inline constexpr unsigned idleIdcodeFirstBit = 3;
+inline constexpr std::array<uint8_t, 6> idleIdcodeReadTms = [] {
+   std::array<uint8_t, 6> tms{};
+   const auto set = [&tms](unsigned bit) { tms[bit / 8] = static_cast<uint8_t>(tms[bit / 8] | 1u << (bit % 8)); };
+   set(0);
+   set(idleIdcodeFirstBit + 31);
+   set(idleIdcodeFirstBit + 32);
    return tms;
 }();
 
@@ -150,17 +185,19 @@ class OScan1Port final : public protocol::JtagPort {
 
    void init() override {
       // TCKC high and TMSC driven high: no TMSC edge while TCKC is high.
+      startup_ = oscan1::Startup::None;
       pins_.init();
       begin();
       fall();
       escape(oscan1::resetEscapeEdges);
       commandWindow();
-      if(readsIdcode()) {
+      if(readsIdcode(oscan1::idleIdcodeReadBits, oscan1::idleIdcodeReadTms, oscan1::idleIdcodeFirstBit)) {
          startup_ = oscan1::Startup::CommandWindow;
          return;
       }
       escapeActivation();
-      startup_ = readsIdcode() ? oscan1::Startup::Escape : oscan1::Startup::None;
+      startup_ = readsIdcode(oscan1::idcodeReadBits, oscan1::idcodeReadTms, oscan1::idcodeFirstBit) ? oscan1::Startup::Escape :
+                                                                                                      oscan1::Startup::None;
    }
 
    void fini() override {
@@ -278,28 +315,71 @@ class OScan1Port final : public protocol::JtagPort {
       clocks(0b11, 2);
    }
 
-   // TMSC is driven. Ends in Capture-DR, where the format changes to OScan1.
+   // TMSC is driven. Ends in Run-Test/Idle, in OScan1, with the device TAP
+   // coupled and TMSC released.
    void commandWindow() {
-      // Test-Logic-Reset, then Run-Test/Idle
-      repeat(true, 8);
+      // Wake-up, ends in Test-Logic-Reset. A long wait: the background is
+      // serviced with TCKC low and TMSC high.
+      for(unsigned i = 0; i < oscan1::wakeClocks; ++i) {
+         if(background_.poll(pins_)) {
+            pacer_.start(pins_);
+         }
+         clock(true);
+      }
       repeat(false, oscan1::idleClocks);
-      // IR scan of BYPASS: Select-DR, Select-IR, Capture-IR, Shift-IR, the
-      // shift clocks (the last one to Exit1-IR), Update-IR, Run-Test/Idle
-      clocks(0b0011, 4);
-      repeat(false, oscan1::bypassIrClocks - 1);
-      clocks(0b011, 3);
       // Two zero-bit scans, then a 1-bit scan locks control level 2. Then
-      // STC1 and CP0 of STFMT.
+      // STC1 and STFMT. Test-Logic-Reset loads IDCODE, an inert
+      // instruction for the commands.
       for(const unsigned shiftClocks : { 0u, 0u, 1u, oscan1::stc1Opcode, oscan1::stc1RisingEdge, oscan1::stfmtOpcode }) {
          drScan(shiftClocks);
          clock(false);
       }
       drScan(oscan1::oscan1Format);
-      // The CC1310 changes to OScan1 2 TCKC cycles after Update-DR of CP1.
-      // The TI XDS110 sends Select-DR and Capture-DR there (cjtag plan,
-      // test B). The OScan1 packets then start in Capture-DR.
-      clock(true);
-      clock(false);
+      clocks(oscan1::formatChangeTms, oscan1::formatChangeClocks);
+      // OScan1. The rest of CP0 of MSS: Shift-DR, Exit1-DR, Pause-DR,
+      // Exit2-DR, Update-DR
+      for(unsigned i = oscan1::mssFirstShiftClocks + 1; i < oscan1::mssOpcode; ++i) {
+         packet(true, false);
+      }
+      for(const bool tms : { true, false, true, true }) {
+         packet(true, tms);
+      }
+      packetDrScan(oscan1::mssOperand);
+      commandGap();
+      packetDrScan(oscan1::cceOpcode);
+      packetDrScan(oscan1::cceOperand);
+      commandGap();
+      packetDrScan(oscan1::eclOpcode);
+      packetDrScan(oscan1::eclOperand);
+      commandGap();
+      pins_.swdioRelease();
+   }
+
+   // OScan1: a DR scan with `shiftClocks` clocks in Shift-DR, from
+   // Update-DR or Run-Test/Idle through Pause-DR to Update-DR.
+   void packetDrScan(unsigned shiftClocks) {
+      // Select-DR, Capture-DR, Exit1-DR, Pause-DR, Exit2-DR
+      for(const bool tms : { true, false, true, false, true }) {
+         packet(true, tms);
+      }
+      if(shiftClocks != 0) {
+         // Shift-DR, the shift clocks, the last one to Exit1-DR
+         for(unsigned i = 0; i < shiftClocks; ++i) {
+            packet(true, false);
+         }
+         packet(true, true);
+      }
+      // Update-DR
+      packet(true, true);
+   }
+
+   // OScan1, after the Update-DR of a command: Run-Test/Idle, then TMSC low
+   // without packets. TMSC is released after a packet, and clock() does not
+   // drive it.
+   void commandGap() {
+      packet(true, false);
+      driveAfterGap(false);
+      repeat(false, oscan1::commandGapClocks);
    }
 
    // TMSC is released (after OScan1 packets).
@@ -311,16 +391,16 @@ class OScan1Port final : public protocol::JtagPort {
       clocks(oscan1::activationPacket, oscan1::activationBits);
    }
 
-   // Reads IDCODE in OScan1. In Test-Logic-Reset with TDI 0, each slot of
-   // the reset is 1 (the TDO slot with the pull-up), so a target that is
-   // still in 2-pin mode also goes to Test-Logic-Reset.
-   bool readsIdcode() {
+   // Reads IDCODE in OScan1. Through Test-Logic-Reset (escape method): with
+   // TDI 0, each slot of the reset is 1 (the TDO slot with the pull-up), so
+   // a target that is still in 2-pin mode also goes to Test-Logic-Reset.
+   bool readsIdcode(unsigned bitCount, const std::array<uint8_t, 6> &tms, unsigned firstBit) {
       constexpr std::array<uint8_t, 6> tdi{};
       std::array<uint8_t, 6> tdo{};
-      shiftPackets(oscan1::idcodeReadBits, tdi.data(), oscan1::idcodeReadTms.data(), tdo.data());
+      shiftPackets(bitCount, tdi.data(), tms.data(), tdo.data());
       uint32_t idcode = 0;
       for(unsigned i = 0; i < 32; ++i) {
-         const unsigned bit = oscan1::idcodeFirstBit + i;
+         const unsigned bit = firstBit + i;
          idcode |= static_cast<uint32_t>((tdo[bit / 8] >> (bit % 8)) & 1u) << i;
       }
       return oscan1::validIdcode(idcode);

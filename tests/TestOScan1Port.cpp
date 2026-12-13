@@ -21,19 +21,17 @@ using Format = Pins::Format;
 
 constexpr uint32_t idcode = 0x0B9B'E02Fu;
 
-// A TI ICEPick part: online in 2-pin mode, with the command window
+// A TI ICEPick part: dormant after power-on, then online in 2-pin mode,
+// with the command window
 Pins tiTarget() {
-   Pins pins(Format::Standard);
+   Pins pins(Format::Dormant);
+   pins.resetFormat = Format::Standard;
    pins.acceptsCommands = true;
    return pins;
 }
 
-// A Nuclei core: offline, with online activation
-Pins nucleiTarget() {
-   Pins pins(Format::Offline);
-   pins.acceptsActivation = true;
-   return pins;
-}
+// The commands of the command window method
+const std::vector<std::pair<unsigned, unsigned>> tiCommands{ { 1, 1 }, { 3, 9 }, { 4, 4 }, { 7, 0 }, { 0, 1 } };
 
 bool bitOf(const std::vector<uint8_t> &bytes, std::size_t index) {
    return ((bytes[index / 8] >> (index % 8)) & 1u) != 0;
@@ -81,6 +79,36 @@ uint32_t drScan32(OScan1Port<Pins> &port, uint32_t data) {
    return static_cast<uint32_t>(drScan(port, data, 32));
 }
 
+// Run-Test/Idle, then Shift-DR: `length` bits of data in, the last one to
+// Exit1-DR, then Update-DR and Run-Test/Idle. No Test-Logic-Reset.
+uint32_t idleDrScan32(OScan1Port<Pins> &port, uint32_t data) {
+   constexpr unsigned first = 3;
+   constexpr unsigned bitCount = first + 32 + 2;
+   std::vector<uint8_t> tdi(protocol::jtagRaw::byteCount(bitCount), 0);
+   std::vector<uint8_t> tms(tdi.size(), 0);
+   setBit(tms, 0);
+   setBit(tms, first + 31);
+   setBit(tms, first + 32);
+   for(unsigned i = 0; i < 32; ++i) {
+      if(((data >> i) & 1u) != 0) {
+         setBit(tdi, first + i);
+      }
+   }
+   const auto tdo = shift(port, bitCount, tdi, tms);
+   uint32_t out = 0;
+   for(unsigned i = 0; i < 32; ++i) {
+      out |= static_cast<uint32_t>(bitOf(tdo, first + i)) << i;
+   }
+   return out;
+}
+
+// A Nuclei core: offline, with online activation
+Pins nucleiTarget() {
+   Pins pins(Format::Offline);
+   pins.acceptsActivation = true;
+   return pins;
+}
+
 } // namespace
 
 TEST_CASE("OScan1: the IDCODE check") {
@@ -116,13 +144,25 @@ TEST_CASE("OScan1: a TI target starts with the command window") {
    port.init();
    CHECK(port.startup() == Startup::CommandWindow);
    CHECK(pins.format() == Format::OScan1);
-   // STFMT OSCAN1, and only the first reset escape
-   CHECK(pins.commands == std::vector<std::pair<unsigned, unsigned>>{ { 1, 1 }, { 3, 9 } });
+   // STC1, STFMT OSCAN1, MSS, CCE, ECL, and only the first reset escape
+   CHECK(pins.commands == tiCommands);
    CHECK(pins.escapes == std::vector<unsigned>{ 8 });
    CHECK(pins.highChanges == 8);
    CHECK(pins.activations.empty());
+   CHECK(pins.highGapClocks == 0);
    CHECK(pins.contentions == 0);
-   CHECK(drScan32(port, 0) == idcode);
+   CHECK(idleDrScan32(port, 0) == idcode);
+}
+
+TEST_CASE("OScan1: a TI target that is not woken up does not start") {
+   Pins pins = tiTarget();
+   pins.resetFormat = Format::Dormant;
+   pins.wakeClocks = jtag::oscan1::wakeClocks + 1;
+   OScan1Port<Pins> port(pins);
+   REQUIRE(port.setSpeed(1000));
+   port.init();
+   CHECK(port.startup() == Startup::None);
+   CHECK(pins.commands.empty());
 }
 
 TEST_CASE("OScan1: a Nuclei target starts with the escapes and the online activation") {
@@ -187,7 +227,7 @@ TEST_CASE("OScan1: a target that is still in OScan1 starts again without content
       port.init();
       CHECK(port.startup() == Startup::CommandWindow);
       CHECK(pins.contentions == 0);
-      CHECK(drScan32(port, 0) == idcode);
+      CHECK(idleDrScan32(port, 0) == idcode);
    }
 }
 

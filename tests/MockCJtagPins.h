@@ -12,20 +12,34 @@
 // reset escape (back to the reset format), 6 or 7 a selection escape (the
 // next 12 bits are the activation packet).
 //
-// The target has three formats:
+// The target has four formats:
 //
 // - Offline: it ignores the bits.
+// - Dormant: a TI TAP.7 after power-on, or after Test-Logic-Reset in
+//   OScan1 (as the CC1310 in the OpenMUPP hardware tests, cjtag plan). It
+//   ignores the bits until wakeClocks rising edges in sequence see TMSC
+//   high. Then it goes to the standard format, in Test-Logic-Reset.
 // - Standard: the 2-pin mode of a TI TAP.7. Each bit is the TMS of the
-//   1149.1 TAP, TDI is high. With commands, the target opens the command
-//   window (two zero-bit scans, then a scan of at least 1 clock) and
-//   decodes the pairs of DR scans. It records all pairs (for example STC1,
-//   CP0 1, CP1 1). STFMT with OSCAN1 (CP0 3, CP1 9) changes the format to
-//   OScan1 two clocks after the Update-DR of CP1, as the CC1310 does with
-//   the TI XDS110.
+//   1149.1 TAP, TDI is high.
 // - OScan1: 3 slots for each bit: nTDI, TMS, TDO. The target drives TDO
 //   from the first time step after the falling edge of slot 2, and
 //   releases TMSC at the first time step after the falling edge of slot 3:
 //   the output delay. The TAP clocks at the rising edge of slot 3.
+//
+// With commands (a TI target), the target opens the command window (two
+// zero-bit scans, then a scan of at least 1 clock) and decodes the pairs of
+// DR scans, in the standard format and in OScan1. It records all pairs (for
+// example STC1, CP0 1, CP1 1). The second zero-bit scan decouples the
+// device TAP: a DR scan then reads all ones. STFMT with OSCAN1 (CP0 3,
+// CP1 9) changes the format to OScan1 6 clocks after the Update-DR of CP1:
+// the XDS110 sends 5 clocks in the standard format there. In OScan1, the
+// Run-Test/Idle packet after a command is followed by 7 clocks that are
+// not packets (TMSC must be low). MSS (4, 4) and CCE (7, 0) select the
+// TAP; ECL (0, 1) then closes the command window and couples the device
+// TAP. Test-Logic-Reset and Capture-IR close the command window too. After
+// STFMT, Test-Logic-Reset in OScan1 makes the target dormant. This is the
+// behavior of the CC1310 with the XDS110 and in the OpenMUPP hardware
+// tests.
 //
 // The 1149.1 TAP has a 4-bit IR. Test-Logic-Reset selects IDCODE.
 //
@@ -42,7 +56,7 @@ namespace mupptest {
 
 class MockCJtagPins {
    public:
-   enum class Format : uint8_t { Offline, Standard, OScan1 };
+   enum class Format : uint8_t { Offline, Dormant, Standard, OScan1 };
 
    struct RisingEdge {
       uint32_t time;
@@ -150,6 +164,8 @@ class MockCJtagPins {
    Format resetFormat;
    bool acceptsActivation{ false };
    bool acceptsCommands{ false };
+   // Dormant: the rising edges with TMSC high that wake the target
+   unsigned wakeClocks{ 20'000 };
    uint32_t idcode{ 0x0B9B'E02Fu };
 
    // The edge counts of the escapes
@@ -163,6 +179,8 @@ class MockCJtagPins {
    std::vector<uint32_t> driveTimes;
    // All TMSC changes while TCKC is high
    unsigned highChanges{ 0 };
+   // Gap clocks after a command in OScan1 with TMSC high
+   int highGapClocks{ 0 };
    int contentions{ 0 };
    int inits{ 0 };
    int finis{ 0 };
@@ -264,13 +282,31 @@ class MockCJtagPins {
          }
          return;
       }
+      if(gapClocks_ != 0) {
+         --gapClocks_;
+         if(level) {
+            ++highGapClocks;
+         }
+         return;
+      }
       switch(format_) {
       case Format::Offline:
+         break;
+      case Format::Dormant:
+         highRun_ = level ? highRun_ + 1 : 0;
+         if(highRun_ >= wakeClocks) {
+            highRun_ = 0;
+            setFormat(Format::Standard);
+            tap_ = Tap::Reset;
+            ir_ = idcodeInstruction;
+            closeWindow();
+         }
          break;
       case Format::Standard:
          clockTap(true, level);
          if(formatChangeClocks_ != 0 && --formatChangeClocks_ == 0) {
             setFormat(Format::OScan1);
+            viaStfmt_ = true;
          }
          break;
       case Format::OScan1:
@@ -294,9 +330,11 @@ class MockCJtagPins {
          return;
       }
       if(format_ != Format::OScan1) {
+         // Dormant after Test-Logic-Reset in slot 3: release TDO.
+         pendingRelease_ = targetDrives_;
          return;
       }
-      if(slot_ == 2) {
+      if(slot_ == 2 && gapClocks_ == 0) {
          pendingDrive_ = true;
          pendingLevel_ = tdo_;
       } else if(slot_ == 0 && targetDrives_) {
@@ -316,6 +354,9 @@ class MockCJtagPins {
          locked_ = false;
          parts_.clear();
          formatChangeClocks_ = 0;
+         gapClocks_ = 0;
+         decoupled_ = false;
+         viaStfmt_ = false;
       } else if(edges >= 6 && acceptsActivation) {
          activation_ = 0;
          activationBits_ = 0;
@@ -324,7 +365,7 @@ class MockCJtagPins {
 
    [[nodiscard]] bool tapTdo() const {
       if(tap_ == Tap::ShiftDr) {
-         return (dr_ & 1u) != 0;
+         return decoupled_ || (dr_ & 1u) != 0;
       }
       if(tap_ == Tap::ShiftIr) {
          return (irShift_ & 1u) != 0;
@@ -341,9 +382,19 @@ class MockCJtagPins {
       }
       tap_ = next(tap_, tms);
       switch(tap_) {
+      case Tap::Idle:
+         if(gapPending_) {
+            gapPending_ = false;
+            gapClocks_ = commandGapClocks;
+         }
+         break;
       case Tap::Reset:
          ir_ = idcodeInstruction;
          closeWindow();
+         if(viaStfmt_ && format_ == Format::OScan1) {
+            setFormat(Format::Dormant);
+            viaStfmt_ = false;
+         }
          break;
       case Tap::CaptureDr:
          dr_ = ir_ == idcodeInstruction ? idcode : 0;
@@ -369,15 +420,20 @@ class MockCJtagPins {
       zbs_ = 0;
       locked_ = false;
       parts_.clear();
+      decoupled_ = false;
+      selected_ = false;
+      enabled_ = false;
    }
 
    void command(unsigned clocks) {
-      if(!acceptsCommands || format_ != Format::Standard) {
+      if(!acceptsCommands) {
          return;
       }
       if(!locked_) {
          if(clocks == 0) {
-            ++zbs_;
+            if(++zbs_ == 2) {
+               decoupled_ = true;
+            }
          } else if(zbs_ >= 2) {
             locked_ = true;
          } else {
@@ -387,10 +443,24 @@ class MockCJtagPins {
       }
       parts_.push_back(clocks);
       if(parts_.size() == 2) {
-         commands.emplace_back(parts_[0], parts_[1]);
-         // The Update-DR clock and 2 more clocks (cjtag plan, test B)
-         formatChangeClocks_ = parts_[0] == 3 && parts_[1] == 9 ? 3 : 0;
+         const std::pair<unsigned, unsigned> pair{ parts_[0], parts_[1] };
+         commands.push_back(pair);
          parts_.clear();
+         if(format_ == Format::OScan1) {
+            gapPending_ = true;
+         }
+         if(pair == std::pair<unsigned, unsigned>{ 3, 9 }) {
+            // The Update-DR clock and 5 more clocks
+            formatChangeClocks_ = 6;
+         } else if(pair == std::pair<unsigned, unsigned>{ 4, 4 }) {
+            selected_ = true;
+         } else if(pair == std::pair<unsigned, unsigned>{ 7, 0 }) {
+            enabled_ = true;
+         } else if(pair == std::pair<unsigned, unsigned>{ 0, 1 }) {
+            const bool couple = selected_ && enabled_;
+            closeWindow();
+            decoupled_ = !couple;
+         }
       }
    }
 
@@ -421,6 +491,15 @@ class MockCJtagPins {
    bool locked_{ false };
    std::vector<unsigned> parts_;
    uint8_t formatChangeClocks_{ 0 };
+   static constexpr unsigned commandGapClocks = 7;
+   bool gapPending_{ false };
+   unsigned gapClocks_{ 0 };
+   unsigned highRun_{ 0 };
+   bool decoupled_{ false };
+   bool selected_{ false };
+   bool enabled_{ false };
+   // OScan1 from STFMT: Test-Logic-Reset makes the target dormant.
+   bool viaStfmt_{ false };
 };
 
 } // namespace mupptest
