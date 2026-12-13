@@ -289,8 +289,7 @@ class OScan1Port final : public protocol::JtagPort {
       clocks(0b011, 3);
       // Two zero-bit scans, then a 1-bit scan locks control level 2. Then
       // STC1 and CP0 of STFMT.
-      for(const unsigned shiftClocks :
-          { 0u, 0u, 1u, oscan1::stc1Opcode, oscan1::stc1RisingEdge, oscan1::stfmtOpcode }) {
+      for(const unsigned shiftClocks : { 0u, 0u, 1u, oscan1::stc1Opcode, oscan1::stc1RisingEdge, oscan1::stfmtOpcode }) {
          drScan(shiftClocks);
          clock(false);
       }
