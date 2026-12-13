@@ -117,7 +117,7 @@ TEST_CASE("OScan1: a TI target starts with the command window") {
    CHECK(port.startup() == Startup::CommandWindow);
    CHECK(pins.format() == Format::OScan1);
    // STFMT OSCAN1, and only the first reset escape
-   CHECK(pins.commands == std::vector<std::pair<unsigned, unsigned>>{ { 3, 9 } });
+   CHECK(pins.commands == std::vector<std::pair<unsigned, unsigned>>{ { 1, 1 }, { 3, 9 } });
    CHECK(pins.escapes == std::vector<unsigned>{ 8 });
    CHECK(pins.highChanges == 8);
    CHECK(pins.activations.empty());

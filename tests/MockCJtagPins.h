@@ -18,8 +18,9 @@
 // - Standard: the 2-pin mode of a TI TAP.7. Each bit is the TMS of the
 //   1149.1 TAP, TDI is high. With commands, the target opens the command
 //   window (two zero-bit scans, then a scan of at least 1 clock) and
-//   decodes the pairs of DR scans. STFMT with OSCAN1 (CP0 3, CP1 9)
-//   changes the format to OScan1 at the Update-DR of CP1.
+//   decodes the pairs of DR scans. It records all pairs (for example STC1,
+//   CP0 1, CP1 1). STFMT with OSCAN1 (CP0 3, CP1 9) changes the format to
+//   OScan1 at the Update-DR of CP1.
 // - OScan1: 3 slots for each bit: nTDI, TMS, TDO. The target drives TDO
 //   from the first time step after the falling edge of slot 2, and
 //   releases TMSC at the first time step after the falling edge of slot 3:

@@ -45,7 +45,9 @@
 //   section 5.2). The TAP starts online in 2-pin mode: TMSC is the TMS of
 //   a 1149.1 TAP, one bit for each TCKC cycle, and TDO is not available.
 //   Two zero-bit DR scans and a 1-bit DR scan open the command window.
-//   STFMT (CP0 = 3 Shift-DR clocks, CP1 = 9 clocks) selects OScan1. The
+//   STC1 (CP0 = 1 Shift-DR clock, CP1 = 1) sets SEDGE: the target samples
+//   TMSC at the rising edge of TCKC. STFMT (CP0 = 3, CP1 = 9) then selects
+//   OScan1. The TI XDS110 sends the same commands (cjtag plan, test B). The
 //   paths are the ones of the OpenOCD procedure ti_cjtag_to_4pin_jtag
 //   (tcl/target/ti/cjtag.cfg), which sends STC2 instead of STFMT.
 // - Escape and online activation (Nuclei cores, for example the
@@ -94,8 +96,11 @@ inline constexpr unsigned escapePadClocks = 3;
 inline constexpr unsigned activationBits = 12;
 inline constexpr uint32_t activationPacket = 0xCu | 0x8u << 4 | 0x0u << 8;
 
-// The command window (TRM SWCU117I, section 5.2): STFMT and its OScan1
-// operand, as Shift-DR clock counts
+// The command window (TRM SWCU117I, section 5.2), as Shift-DR clock counts:
+// STC1 with operand 1 (SEDGE = 1, sample TMSC at the rising TCKC edge),
+// then STFMT and its OScan1 operand
+inline constexpr unsigned stc1Opcode = 1;
+inline constexpr unsigned stc1RisingEdge = 1;
 inline constexpr unsigned stfmtOpcode = 3;
 inline constexpr unsigned oscan1Format = 9;
 // The ICEPick IR length: the IR scan of BYPASS (0x3f in ti/cjtag.cfg)
@@ -282,8 +287,10 @@ class OScan1Port final : public protocol::JtagPort {
       clocks(0b0011, 4);
       repeat(false, oscan1::bypassIrClocks - 1);
       clocks(0b011, 3);
-      // Two zero-bit scans, then a 1-bit scan locks control level 2.
-      for(const unsigned shiftClocks : { 0u, 0u, 1u, oscan1::stfmtOpcode }) {
+      // Two zero-bit scans, then a 1-bit scan locks control level 2. Then
+      // STC1 and CP0 of STFMT.
+      for(const unsigned shiftClocks :
+          { 0u, 0u, 1u, oscan1::stc1Opcode, oscan1::stc1RisingEdge, oscan1::stfmtOpcode }) {
          drScan(shiftClocks);
          clock(false);
       }
