@@ -366,6 +366,123 @@ TEST_CASE("OScan1: a long shift services the background between bytes, with TCKC
    CHECK(pins.contentions == 0);
 }
 
+TEST_CASE("OScan1: the TAP state table follows IEEE 1149.1") {
+   using jtag::oscan1::nextTap;
+   using T = jtag::oscan1::Tap;
+   // Each state: the next state for TMS low, then for TMS high
+   const std::vector<std::pair<T, std::pair<T, T>>> diagram{
+      { T::Reset, { T::Idle, T::Reset } },
+      { T::Idle, { T::Idle, T::SelectDr } },
+      { T::SelectDr, { T::CaptureDr, T::SelectIr } },
+      { T::CaptureDr, { T::ShiftDr, T::Exit1Dr } },
+      { T::ShiftDr, { T::ShiftDr, T::Exit1Dr } },
+      { T::Exit1Dr, { T::PauseDr, T::UpdateDr } },
+      { T::PauseDr, { T::PauseDr, T::Exit2Dr } },
+      { T::Exit2Dr, { T::ShiftDr, T::UpdateDr } },
+      { T::UpdateDr, { T::Idle, T::SelectDr } },
+      { T::SelectIr, { T::CaptureIr, T::Reset } },
+      { T::CaptureIr, { T::ShiftIr, T::Exit1Ir } },
+      { T::ShiftIr, { T::ShiftIr, T::Exit1Ir } },
+      { T::Exit1Ir, { T::PauseIr, T::UpdateIr } },
+      { T::PauseIr, { T::PauseIr, T::Exit2Ir } },
+      { T::Exit2Ir, { T::ShiftIr, T::UpdateIr } },
+      { T::UpdateIr, { T::Idle, T::SelectDr } },
+   };
+   REQUIRE(diagram.size() == 16);
+   for(const auto &[state, next] : diagram) {
+      CAPTURE(static_cast<unsigned>(state));
+      CHECK(nextTap(state, false) == next.first);
+      CHECK(nextTap(state, true) == next.second);
+   }
+}
+
+TEST_CASE("OScan1: IR and DR scans through the pause states do not start a TI target again") {
+   Pins pins = tiTarget();
+   OScan1Port<Pins> port(pins);
+   REQUIRE(port.setSpeed(1000));
+   port.init();
+   REQUIRE(port.startup() == Startup::CommandWindow);
+   std::vector<bool> tdiBits;
+   std::vector<bool> tmsBits;
+   std::vector<std::size_t> dataBits;
+   const auto add = [&](bool tdi, bool tms) {
+      tdiBits.push_back(tdi);
+      tmsBits.push_back(tms);
+   };
+   // IR scan of IDCODE (mock IR: 4 bits, 0b0001) through Pause-IR, then
+   // Update-IR straight to Select-DR
+   for(const bool tms : { true, true, false, false }) {
+      add(false, tms);
+   }
+   for(unsigned i = 0; i < 4; ++i) {
+      add(i == 0, i == 3);
+   }
+   for(const bool tms : { false, true, true, true }) {
+      add(false, tms);
+   }
+   // DR scan of 32 bits, with Pause-DR and Exit2-DR in the middle
+   add(false, false);
+   add(false, false);
+   for(unsigned half = 0; half < 2; ++half) {
+      for(unsigned i = 0; i < 16; ++i) {
+         dataBits.push_back(tdiBits.size());
+         add(false, i == 15);
+      }
+      if(half == 0) {
+         for(const bool tms : { false, true, false }) {
+            add(false, tms);
+         }
+      }
+   }
+   add(false, true);
+   add(false, false);
+   // A zero-length IR scan: Capture-IR straight to Exit1-IR, Update-IR
+   for(const bool tms : { true, true, false, true, true, false }) {
+      add(false, tms);
+   }
+   const auto bitCount = static_cast<uint32_t>(tdiBits.size());
+   std::vector<uint8_t> tdi(protocol::jtagRaw::byteCount(bitCount), 0);
+   std::vector<uint8_t> tms(tdi.size(), 0);
+   for(std::size_t i = 0; i < tdiBits.size(); ++i) {
+      if(tdiBits[i]) {
+         setBit(tdi, i);
+      }
+      if(tmsBits[i]) {
+         setBit(tms, i);
+      }
+   }
+   const auto tdo = shift(port, bitCount, tdi, tms);
+   uint32_t read = 0;
+   for(std::size_t i = 0; i < dataBits.size(); ++i) {
+      read |= static_cast<uint32_t>(bitOf(tdo, dataBits[i])) << i;
+   }
+   CHECK(read == idcode);
+   // No start-up sequence again, no contention
+   CHECK(pins.commands == tiCommands);
+   CHECK(pins.contentions == 0);
+   CHECK(idleDrScan32(port, 0) == idcode);
+}
+
+TEST_CASE("OScan1: the wake-up of a TI target services the background, with TCKC low") {
+   Pins pins = tiTarget();
+   mupptest::MockBackground background(
+   [&pins] { return mupptest::MockBackground::Call{ pins.time, pins.tckcLevel(), pins.risingEdges.size() }; });
+   OScan1Port<Pins> port(pins, &background);
+   REQUIRE(port.setSpeed(1000));
+   // 25 000 cycles at 1 MHz: 25 ms
+   port.init();
+   REQUIRE(port.startup() == Startup::CommandWindow);
+   CHECK(background.calls.size() >= 20);
+   // The start-up again, at Test-Logic-Reset
+   background.calls.clear();
+   CHECK(drScan32(port, 0) == idcode);
+   CHECK(background.calls.size() >= 20);
+   for(const auto &call : background.calls) {
+      CHECK_FALSE(call.clock);
+   }
+   CHECK(pins.contentions == 0);
+}
+
 TEST_CASE("OScan1: the wake-up runs at 500 kHz when the speed is slower") {
    Pins pins = tiTarget();
    OScan1Port<Pins> port(pins);
