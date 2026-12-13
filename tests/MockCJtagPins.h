@@ -20,7 +20,8 @@
 //   window (two zero-bit scans, then a scan of at least 1 clock) and
 //   decodes the pairs of DR scans. It records all pairs (for example STC1,
 //   CP0 1, CP1 1). STFMT with OSCAN1 (CP0 3, CP1 9) changes the format to
-//   OScan1 at the Update-DR of CP1.
+//   OScan1 two clocks after the Update-DR of CP1, as the CC1310 does with
+//   the TI XDS110.
 // - OScan1: 3 slots for each bit: nTDI, TMS, TDO. The target drives TDO
 //   from the first time step after the falling edge of slot 2, and
 //   releases TMSC at the first time step after the falling edge of slot 3:
@@ -268,8 +269,7 @@ class MockCJtagPins {
          break;
       case Format::Standard:
          clockTap(true, level);
-         if(formatChange_) {
-            formatChange_ = false;
+         if(formatChangeClocks_ != 0 && --formatChangeClocks_ == 0) {
             setFormat(Format::OScan1);
          }
          break;
@@ -315,6 +315,7 @@ class MockCJtagPins {
          zbs_ = 0;
          locked_ = false;
          parts_.clear();
+         formatChangeClocks_ = 0;
       } else if(edges >= 6 && acceptsActivation) {
          activation_ = 0;
          activationBits_ = 0;
@@ -387,7 +388,8 @@ class MockCJtagPins {
       parts_.push_back(clocks);
       if(parts_.size() == 2) {
          commands.emplace_back(parts_[0], parts_[1]);
-         formatChange_ = parts_[0] == 3 && parts_[1] == 9;
+         // The Update-DR clock and 2 more clocks (cjtag plan, test B)
+         formatChangeClocks_ = parts_[0] == 3 && parts_[1] == 9 ? 3 : 0;
          parts_.clear();
       }
    }
@@ -418,7 +420,7 @@ class MockCJtagPins {
    unsigned zbs_{ 0 };
    bool locked_{ false };
    std::vector<unsigned> parts_;
-   bool formatChange_{ false };
+   uint8_t formatChangeClocks_{ 0 };
 };
 
 } // namespace mupptest

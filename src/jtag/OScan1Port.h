@@ -69,8 +69,9 @@
 // them. The other clocks of the start-up move the state of a 4-wire TAP.
 //
 // Assumptions that the hardware tests must confirm (cjtag plan, Q5 and Q6):
-// the STFMT format change takes effect at Update-DR of CP1; Test-Logic-Reset
-// keeps the scan format; in the 2-pin mode of the command window, TDI reads
+// the STFMT format change takes effect 2 TCKC cycles after Update-DR of CP1
+// (seen in an XDS110 capture with a CC1310); Test-Logic-Reset keeps the
+// scan format; in the 2-pin mode of the command window, TDI reads
 // high, so the IR scan loads BYPASS.
 
 #include <algorithm>
@@ -277,7 +278,7 @@ class OScan1Port final : public protocol::JtagPort {
       clocks(0b11, 2);
    }
 
-   // TMSC is driven. Ends in Update-DR of CP1: the format changes there.
+   // TMSC is driven. Ends in Capture-DR, where the format changes to OScan1.
    void commandWindow() {
       // Test-Logic-Reset, then Run-Test/Idle
       repeat(true, 8);
@@ -294,6 +295,11 @@ class OScan1Port final : public protocol::JtagPort {
          clock(false);
       }
       drScan(oscan1::oscan1Format);
+      // The CC1310 changes to OScan1 2 TCKC cycles after Update-DR of CP1.
+      // The TI XDS110 sends Select-DR and Capture-DR there (cjtag plan,
+      // test B). The OScan1 packets then start in Capture-DR.
+      clock(true);
+      clock(false);
    }
 
    // TMSC is released (after OScan1 packets).
