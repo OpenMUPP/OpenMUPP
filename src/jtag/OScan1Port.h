@@ -69,6 +69,15 @@
 // the command window, so the command window is not followed by the escape
 // method when it works. startup() tells the method that worked.
 //
+// Test-Logic-Reset with the command window method: in OScan1, the CC1310
+// stops to answer when its TAP goes through Test-Logic-Reset. The wake-up
+// clocks and the start-up sequence bring it back. So shift() follows the
+// TAP state of the host bits. At the bit that goes into Test-Logic-Reset,
+// it sends the start-up sequence again: the TAP is then in Run-Test/Idle
+// with IDCODE in the IR, as after Test-Logic-Reset and one clock with TMS
+// low. The host bits that stay in Test-Logic-Reset, and the bit to
+// Run-Test/Idle, are not sent (TDO reads 1).
+//
 // The escapes toggle TMSC only while TCKC is high, so a 4-wire TAP ignores
 // them. The other clocks of the start-up move the state of a 4-wire TAP.
 //
@@ -163,6 +172,48 @@ inline constexpr std::array<uint8_t, 6> idleIdcodeReadTms = [] {
    return tms;
 }();
 
+// The 1149.1 TAP states, and the next state for TMS low and TMS high
+enum class Tap : uint8_t {
+   Reset,
+   Idle,
+   SelectDr,
+   CaptureDr,
+   ShiftDr,
+   Exit1Dr,
+   PauseDr,
+   Exit2Dr,
+   UpdateDr,
+   SelectIr,
+   CaptureIr,
+   ShiftIr,
+   Exit1Ir,
+   PauseIr,
+   Exit2Ir,
+   UpdateIr,
+};
+
+constexpr Tap nextTap(Tap state, bool tms) {
+   constexpr Tap next[16][2] = {
+      /* Reset */ { Tap::Idle, Tap::Reset },
+      /* Idle */ { Tap::Idle, Tap::SelectDr },
+      /* SelectDr */ { Tap::CaptureDr, Tap::SelectIr },
+      /* CaptureDr */ { Tap::ShiftDr, Tap::Exit1Dr },
+      /* ShiftDr */ { Tap::ShiftDr, Tap::Exit1Dr },
+      /* Exit1Dr */ { Tap::PauseDr, Tap::UpdateDr },
+      /* PauseDr */ { Tap::PauseDr, Tap::Exit2Dr },
+      /* Exit2Dr */ { Tap::ShiftDr, Tap::UpdateDr },
+      /* UpdateDr */ { Tap::Idle, Tap::SelectDr },
+      /* SelectIr */ { Tap::CaptureIr, Tap::Reset },
+      /* CaptureIr */ { Tap::ShiftIr, Tap::Exit1Ir },
+      /* ShiftIr */ { Tap::ShiftIr, Tap::Exit1Ir },
+      /* Exit1Ir */ { Tap::PauseIr, Tap::UpdateIr },
+      /* PauseIr */ { Tap::PauseIr, Tap::Exit2Ir },
+      /* Exit2Ir */ { Tap::ShiftIr, Tap::UpdateIr },
+      /* UpdateIr */ { Tap::Idle, Tap::SelectDr },
+   };
+   return next[static_cast<unsigned>(state)][tms ? 1 : 0];
+}
+
 // A TAP with IDCODE: bit 0 is 1, and a TMSC that nobody drives reads all
 // ones.
 constexpr bool validIdcode(uint32_t value) {
@@ -193,6 +244,7 @@ class OScan1Port final : public protocol::JtagPort {
       commandWindow();
       if(readsIdcode(oscan1::idleIdcodeReadBits, oscan1::idleIdcodeReadTms, oscan1::idleIdcodeFirstBit)) {
          startup_ = oscan1::Startup::CommandWindow;
+         tap_ = oscan1::Tap::Idle;
          return;
       }
       escapeActivation();
@@ -394,6 +446,7 @@ class OScan1Port final : public protocol::JtagPort {
    // Reads IDCODE in OScan1. Through Test-Logic-Reset (escape method): with
    // TDI 0, each slot of the reset is 1 (the TDO slot with the pull-up), so
    // a target that is still in 2-pin mode also goes to Test-Logic-Reset.
+   // init() calls it while startup_ is None: shiftPackets() sends all bits.
    bool readsIdcode(unsigned bitCount, const std::array<uint8_t, 6> &tms, unsigned firstBit) {
       constexpr std::array<uint8_t, 6> tdi{};
       std::array<uint8_t, 6> tdo{};
@@ -417,12 +470,32 @@ class OScan1Port final : public protocol::JtagPort {
          uint32_t tmsByte = *tms++;
          uint32_t tdoByte = 0;
          for(uint32_t bit = 0; bit < bits; ++bit) {
-            tdoByte |= static_cast<uint32_t>(packet((tdiByte & 1u) != 0, (tmsByte & 1u) != 0)) << bit;
+            tdoByte |= static_cast<uint32_t>(hostBit((tdiByte & 1u) != 0, (tmsByte & 1u) != 0)) << bit;
             tdiByte >>= 1;
             tmsByte >>= 1;
          }
          *tdo++ = static_cast<uint8_t>(tdoByte);
       }
+   }
+
+   // One host bit. Command window method: follows the TAP state, and starts
+   // the target again at Test-Logic-Reset (see the file comment).
+   bool hostBit(bool tdi, bool tms) {
+      if(startup_ != oscan1::Startup::CommandWindow) {
+         return packet(tdi, tms);
+      }
+      if(tap_ == oscan1::Tap::Reset) {
+         // The target is in Run-Test/Idle already.
+         tap_ = oscan1::nextTap(tap_, tms);
+         return true;
+      }
+      const bool tdo = packet(tdi, tms);
+      tap_ = oscan1::nextTap(tap_, tms);
+      if(tap_ == oscan1::Tap::Reset) {
+         driveAfterGap(true);
+         commandWindow();
+      }
+      return tdo;
    }
 
    bool packet(bool tdi, bool tms) {
@@ -454,6 +527,8 @@ class OScan1Port final : public protocol::JtagPort {
    // Core cycles of a half TCKC period. Until setSpeed(): the fastest rate.
    uint32_t half_{ 0 };
    oscan1::Startup startup_{ oscan1::Startup::None };
+   // The TAP state of the host bits (command window method)
+   oscan1::Tap tap_{ oscan1::Tap::Idle };
 };
 
 } // namespace jtag

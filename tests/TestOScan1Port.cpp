@@ -165,6 +165,37 @@ TEST_CASE("OScan1: a TI target that is not woken up does not start") {
    CHECK(pins.commands.empty());
 }
 
+TEST_CASE("OScan1: Test-Logic-Reset starts a TI target again") {
+   Pins pins = tiTarget();
+   OScan1Port<Pins> port(pins);
+   REQUIRE(port.setSpeed(1000));
+   port.init();
+   REQUIRE(port.startup() == Startup::CommandWindow);
+   SUBCASE("the host stays in Test-Logic-Reset, then Run-Test/Idle") {
+      // 8 bits of TMS high, then 1 bit of TMS low
+      const auto tdo = shift(port, 9, std::vector<uint8_t>(2, 0), std::vector<uint8_t>{ 0xFF, 0x00 });
+      // TDO is high outside the shift states, and for the bits that are not
+      // sent.
+      CHECK(tdo == std::vector<uint8_t>{ 0xFF, 0x01 });
+   }
+   SUBCASE("the IDCODE read through Test-Logic-Reset") {
+      CHECK(drScan32(port, 0) == idcode);
+   }
+   const auto twice = [] {
+      auto commands = tiCommands;
+      commands.insert(commands.end(), tiCommands.begin(), tiCommands.end());
+      return commands;
+   }();
+   CHECK(pins.commands == twice);
+   CHECK(pins.format() == Format::OScan1);
+   CHECK(pins.highGapClocks == 0);
+   CHECK(pins.contentions == 0);
+   CHECK(idleDrScan32(port, 0) == idcode);
+   // A second reset starts it again too.
+   CHECK(drScan32(port, 0) == idcode);
+   CHECK(pins.commands.size() == 3 * tiCommands.size());
+}
+
 TEST_CASE("OScan1: a Nuclei target starts with the escapes and the online activation") {
    Pins pins = nucleiTarget();
    OScan1Port<Pins> port(pins);
