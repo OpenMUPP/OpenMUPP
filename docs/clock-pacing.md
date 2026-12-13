@@ -6,6 +6,7 @@ The engines are:
 
 - SWD: `src/swd/SwdBitBang.h`
 - JTAG bit-bang: `src/jtag/JtagBitBang.h` (the JTAG fast path uses SPI and DMA, see [JTAG fast path](usb-device.md#jtag-fast-path))
+- cJTAG (IEEE 1149.7 OScan1) on TCKC and TMSC: `src/jtag/OScan1Port.h`. Each JTAG bit has three TCKC cycles.
 - RVSWD, the two-wire interface of the WCH-Link personality: `src/rvswd/RvSwdEngine.h`
 - AVR ISP below the slowest SPI rate (562.5 kHz on the CH32V307): `src/avr/IspEngine.h`. From 562.5 kHz, the engine uses SPI2.
 
