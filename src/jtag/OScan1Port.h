@@ -70,8 +70,9 @@
 // method when it works. startup() tells the method that worked.
 //
 // Test-Logic-Reset with the command window method: in OScan1, the CC1310
-// stops to answer when its TAP goes through Test-Logic-Reset. The wake-up
-// clocks and the start-up sequence bring it back. So shift() follows the
+// stops to answer when its TAP goes through Test-Logic-Reset. Test-Logic-
+// Reset turns off the JTAG power domain (TRM SWCU117I, section 5.6). The
+// wake-up clocks and the start-up sequence bring it back. So shift() follows the
 // TAP state of the host bits. At the bit that goes into Test-Logic-Reset,
 // it sends the start-up sequence again: the TAP is then in Run-Test/Idle
 // with IDCODE in the IR, as after Test-Logic-Reset and one clock with TMS
@@ -107,10 +108,14 @@ inline constexpr unsigned escapePadClocks = 3;
 inline constexpr unsigned activationBits = 12;
 inline constexpr uint32_t activationPacket = 0xCu | 0x8u << 4 | 0x0u << 8;
 
-// TCKC cycles with TMSC high before the command window. The CC1310 does not
-// answer after 10; 25 000 work at 500 kHz and 1.5 MHz. The TI XDS110 sends
-// about 231 000.
+// TCKC cycles with TMSC high before the command window. TCKC activity powers
+// up the JTAG power domain, which needs at least 200 us (TRM SWCU117I,
+// section 5.4). The CC1310 does not answer after 10 cycles; 25 000 work at
+// 500 kHz and 1.5 MHz. The TI XDS110 sends about 231 000. The wake-up runs
+// at wakeMinKHz or faster: at the requested rate, 25 000 cycles at a few
+// kHz take longer than the USB timeout of the host (about 6 s in OpenOCD).
 inline constexpr unsigned wakeClocks = 25'000;
+inline constexpr uint32_t wakeMinKHz = 500;
 // Run-Test/Idle clocks before the command window (runtest 20 in
 // ti/cjtag.cfg)
 inline constexpr unsigned idleClocks = 20;
@@ -372,12 +377,14 @@ class OScan1Port final : public protocol::JtagPort {
    void commandWindow() {
       // Wake-up, ends in Test-Logic-Reset. A long wait: the background is
       // serviced with TCKC low and TMSC high.
+      pacer_.setHalfCycles(std::min(half_, halfPeriodCycles(pins_.coreHz(), oscan1::wakeMinKHz)));
       for(unsigned i = 0; i < oscan1::wakeClocks; ++i) {
          if(background_.poll(pins_)) {
             pacer_.start(pins_);
          }
          clock(true);
       }
+      pacer_.setHalfCycles(half_);
       repeat(false, oscan1::idleClocks);
       // Two zero-bit scans, then a 1-bit scan locks control level 2. Then
       // STC1 and STFMT. Test-Logic-Reset loads IDCODE, an inert

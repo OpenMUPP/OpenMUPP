@@ -365,3 +365,28 @@ TEST_CASE("OScan1: a long shift services the background between bytes, with TCKC
    }
    CHECK(pins.contentions == 0);
 }
+
+TEST_CASE("OScan1: the wake-up runs at 500 kHz when the speed is slower") {
+   Pins pins = tiTarget();
+   OScan1Port<Pins> port(pins);
+   // 144 MHz / 10 kHz: 14400 cycles from one rising edge to the next
+   REQUIRE(port.setSpeed(10));
+   port.init();
+   REQUIRE(port.startup() == Startup::CommandWindow);
+   // 144 MHz / 500 kHz: 288 cycles
+   unsigned fast = 0;
+   unsigned slow = 0;
+   for(std::size_t i = 1; i < pins.risingEdges.size(); ++i) {
+      const uint32_t period = pins.risingEdges[i].time - pins.risingEdges[i - 1].time;
+      if(period <= 290) {
+         ++fast;
+      } else if(period >= 14400) {
+         ++slow;
+      }
+   }
+   CHECK(fast >= jtag::oscan1::wakeClocks - 1);
+   CHECK(fast < jtag::oscan1::wakeClocks + 2);
+   // The rest of the start-up runs at the requested rate.
+   CHECK(slow > 100);
+   CHECK(idleDrScan32(port, 0) == idcode);
+}
