@@ -323,6 +323,43 @@ class DapPlatform final : public cmsisdap::Platform {
 
 DapPlatform dapPlatform;
 cmsisdap::BitBangDapSwd<board::BoardSwd> dapSwd{ boardSwd };
+#if defined(MUPP_BOARD_OPENMUPPV1)
+static_assert(static_cast<uint8_t>(cmsisdap::JtagWireMode::FourWire) == static_cast<uint8_t>(jtag::WireMode::FourWire) &&
+              static_cast<uint8_t>(cmsisdap::JtagWireMode::CJtag) == static_cast<uint8_t>(jtag::WireMode::CJtag) &&
+              static_cast<uint8_t>(cmsisdap::JtagWireMode::Auto) == static_cast<uint8_t>(jtag::WireMode::Auto),
+              "the JTAG wire modes of ID_DAP_Vendor7");
+
+// ID_DAP_Vendor7: the mode of jtagModePort, stored in the settings page with
+// the personality. A store stalls the CPU during the flash write, see
+// board/SettingsFlashPage.h.
+class JtagWireFlash final : public cmsisdap::JtagWire {
+   public:
+   void setMode(cmsisdap::JtagWireMode mode) override {
+      jtagModePort.setMode(static_cast<jtag::WireMode>(mode));
+   }
+   bool storeMode(cmsisdap::JtagWireMode mode) override {
+#if defined(MUPP_MULTI_PERSONALITY) || defined(MUPP_CMSIS_DAP_RV_BRIDGE)
+      board::SettingsFlashPage page;
+      return personality::PersonalityStore{ page }.storeJtagWireMode(static_cast<uint8_t>(mode), activePersonality);
+#else
+      static_cast<void>(mode);
+      return false;
+#endif
+   }
+   [[nodiscard]] cmsisdap::JtagWireMode storedMode() const override {
+      return static_cast<cmsisdap::JtagWireMode>(storedJtagWireMode());
+   }
+   [[nodiscard]] cmsisdap::JtagWireMode mode() const override {
+      return static_cast<cmsisdap::JtagWireMode>(jtagModePort.mode());
+   }
+   [[nodiscard]] std::optional<cmsisdap::JtagWireMode> wire() const override {
+      const auto wire = jtagModePort.wire();
+      return wire ? std::optional{ static_cast<cmsisdap::JtagWireMode>(*wire) } : std::nullopt;
+   }
+};
+
+JtagWireFlash dapJtagWire;
+#endif
 #if defined(MUPP_CMSIS_DAP_RV_BRIDGE)
 // The RISC-V bridge: the JTAG port is the port of the board or the
 // emulated RISC-V DTM on the debug wire engine. ID_DAP_Vendor1 sets the
@@ -410,43 +447,6 @@ GateVpp dapVppGate;
 board::BoardVpp boardVpp{ boardPower };
 protocol::Vpp dapVpp{ boardVpp, busyWaitDelay, dapVppGate };
 cmsisdap::DapVpp dapVppCommand{ dapVpp };
-#endif
-#if defined(MUPP_BOARD_OPENMUPPV1)
-static_assert(static_cast<uint8_t>(cmsisdap::JtagWireMode::FourWire) == static_cast<uint8_t>(jtag::WireMode::FourWire) &&
-              static_cast<uint8_t>(cmsisdap::JtagWireMode::CJtag) == static_cast<uint8_t>(jtag::WireMode::CJtag) &&
-              static_cast<uint8_t>(cmsisdap::JtagWireMode::Auto) == static_cast<uint8_t>(jtag::WireMode::Auto),
-              "the JTAG wire modes of ID_DAP_Vendor7");
-
-// ID_DAP_Vendor7: the mode of jtagModePort, stored in the settings page with
-// the personality. A store stalls the CPU during the flash write, see
-// board/SettingsFlashPage.h.
-class JtagWireFlash final : public cmsisdap::JtagWire {
-   public:
-   void setMode(cmsisdap::JtagWireMode mode) override {
-      jtagModePort.setMode(static_cast<jtag::WireMode>(mode));
-   }
-   bool storeMode(cmsisdap::JtagWireMode mode) override {
-#if defined(MUPP_MULTI_PERSONALITY) || defined(MUPP_CMSIS_DAP_RV_BRIDGE)
-      board::SettingsFlashPage page;
-      return personality::PersonalityStore{ page }.storeJtagWireMode(static_cast<uint8_t>(mode), activePersonality);
-#else
-      static_cast<void>(mode);
-      return false;
-#endif
-   }
-   [[nodiscard]] cmsisdap::JtagWireMode storedMode() const override {
-      return static_cast<cmsisdap::JtagWireMode>(storedJtagWireMode());
-   }
-   [[nodiscard]] cmsisdap::JtagWireMode mode() const override {
-      return static_cast<cmsisdap::JtagWireMode>(jtagModePort.mode());
-   }
-   [[nodiscard]] std::optional<cmsisdap::JtagWireMode> wire() const override {
-      const auto wire = jtagModePort.wire();
-      return wire ? std::optional{ static_cast<cmsisdap::JtagWireMode>(*wire) } : std::nullopt;
-   }
-};
-
-JtagWireFlash dapJtagWire;
 #endif
 const cmsisdap::DeviceInfo dapInfo{
    .vendor = dapVendor,
