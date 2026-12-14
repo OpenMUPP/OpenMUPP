@@ -73,7 +73,7 @@ TEST_CASE("JtagModePort: 4-wire is the mode at the start") {
 TEST_CASE("JtagModePort: cJTAG forwards to the OScan1 port") {
    Bench bench;
    bench.cJtag.tdoFill = 0x3C;
-   CHECK(bench.port.setMode(WireMode::CJtag));
+   bench.port.setMode(WireMode::CJtag);
    CHECK(bench.port.mode() == WireMode::CJtag);
    bench.port.init();
    CHECK(shiftByte(bench.port) == 0x3C);
@@ -82,20 +82,62 @@ TEST_CASE("JtagModePort: cJTAG forwards to the OScan1 port") {
    CHECK(bench.fourWire.calls.empty());
 }
 
-TEST_CASE("JtagModePort: no mode change while the port is active") {
+TEST_CASE("JtagModePort: a mode change restarts an active port") {
    Bench bench;
    bench.port.init();
-   CHECK_FALSE(bench.port.setMode(WireMode::CJtag));
-   CHECK(bench.port.mode() == WireMode::FourWire);
-   bench.port.fini();
-   CHECK(bench.fourWire.calls == Calls{ "init", "fini" });
-   CHECK(bench.port.setMode(WireMode::CJtag));
-   bench.port.init();
-   CHECK_FALSE(bench.port.setMode(WireMode::FourWire));
+   bench.port.setMode(WireMode::CJtag);
    CHECK(bench.port.mode() == WireMode::CJtag);
+   CHECK(bench.fourWire.calls == Calls{ "init", "fini" });
+   CHECK(bench.cJtag.calls == Calls{ "init" });
+   // The same mode again: no restart
+   bench.port.setMode(WireMode::CJtag);
+   CHECK(bench.cJtag.calls == Calls{ "init" });
    bench.port.fini();
-   CHECK(bench.port.setMode(WireMode::FourWire));
    CHECK(bench.cJtag.calls == Calls{ "init", "fini" });
+   // A change while the port is not active starts nothing
+   bench.port.setMode(WireMode::FourWire);
+   CHECK(bench.fourWire.calls == Calls{ "init", "fini" });
+   CHECK(bench.cJtag.calls == Calls{ "init", "fini" });
+}
+
+TEST_CASE("JtagModePort: the mode at the start can be cJTAG") {
+   FakePort fourWire;
+   FakePort cJtag;
+   JtagModePort port{ fourWire, cJtag, WireMode::CJtag };
+   CHECK(port.mode() == WireMode::CJtag);
+   port.init();
+   CHECK(cJtag.calls == Calls{ "init" });
+   CHECK(fourWire.calls.empty());
+}
+
+TEST_CASE("JtagModePort: the wire is known in the fixed modes, and in auto after init()") {
+   Bench bench;
+   CHECK(bench.port.wire() == WireMode::FourWire);
+   bench.port.setMode(WireMode::CJtag);
+   CHECK(bench.port.wire() == WireMode::CJtag);
+   bench.port.setMode(WireMode::Auto);
+   CHECK_FALSE(bench.port.wire().has_value());
+   // Auto without the detection: 4-wire
+   bench.port.init();
+   CHECK(bench.port.wire() == WireMode::FourWire);
+   bench.port.fini();
+   // The result stays until the next mode change
+   CHECK(bench.port.wire() == WireMode::FourWire);
+   CHECK(bench.fourWire.calls == Calls{ "init", "fini" });
+   CHECK(bench.cJtag.calls.empty());
+   bench.port.setMode(WireMode::CJtag);
+   bench.port.setMode(WireMode::Auto);
+   CHECK_FALSE(bench.port.wire().has_value());
+}
+
+TEST_CASE("JtagModePort: auto on an active port restarts it and finds the wire") {
+   Bench bench;
+   bench.port.setMode(WireMode::CJtag);
+   bench.port.init();
+   bench.port.setMode(WireMode::Auto);
+   CHECK(bench.port.wire() == WireMode::FourWire);
+   CHECK(bench.cJtag.calls == Calls{ "init", "fini" });
+   CHECK(bench.fourWire.calls == Calls{ "init" });
 }
 
 TEST_CASE("JtagModePort: the speed goes to both ports, the result is of the mode") {
@@ -105,7 +147,7 @@ TEST_CASE("JtagModePort: the speed goes to both ports, the result is of the mode
    CHECK(bench.port.setSpeed(0));
    CHECK(bench.fourWire.calls == Calls{ "speed 1000", "speed 0" });
    CHECK(bench.cJtag.calls == Calls{ "speed 1000", "speed 0" });
-   CHECK(bench.port.setMode(WireMode::CJtag));
+   bench.port.setMode(WireMode::CJtag);
    CHECK_FALSE(bench.port.setSpeed(0));
    CHECK(bench.port.setSpeed(500));
 }

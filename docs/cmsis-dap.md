@@ -161,7 +161,7 @@ The STM32F1 boards do not have it: their USB packet memory is full.
 
 - **Interface**: interface 3 (interface 0 with `MUPP_AVR_USB_ID=medbg`, see [avr.md](avr.md#bloom)), HID class, interrupt OUT `0x05` and interrupt IN `0x85` (see [usb-device.md](usb-device.md#cmsis-dap-personality)).
 - **Packet size**: one command or response is one report of 64 bytes, also at high speed. `DAP_Info` on this interface reports the packet size 64. The host pads a command with zeros, and the probe pads each response with zeros.
-- **Processor**: the interface has its own `cmsisdap::Processor`, on the same SWD and JTAG engines as the v2 interface. It has the commands of the v2 interface except `ID_DAP_Vendor0`, `ID_DAP_Vendor2`, `ID_DAP_Vendor3`, `ID_DAP_Vendor4`, `ID_DAP_Vendor5`, `ID_DAP_Vendor6`, the `DAP_UART_*` commands and the `DAP_SWO_*` commands: they reply `ID_DAP_Invalid`. It has the RISC-V bridge: `ID_DAP_Vendor1` sets its mode, and `DAP_SWJ_Pins` tells it that the pins changed.
+- **Processor**: the interface has its own `cmsisdap::Processor`, on the same SWD and JTAG engines as the v2 interface. It has the commands of the v2 interface except `ID_DAP_Vendor0`, `ID_DAP_Vendor2`, `ID_DAP_Vendor3`, `ID_DAP_Vendor4`, `ID_DAP_Vendor5`, `ID_DAP_Vendor6`, `ID_DAP_Vendor7`, the `DAP_UART_*` commands and the `DAP_SWO_*` commands: they reply `ID_DAP_Invalid`. It has the RISC-V bridge: `ID_DAP_Vendor1` sets its mode, and `DAP_SWJ_Pins` tells it that the pins changed.
 - **Target pins**: the first interface that drives the target pins owns them (`protocol/TargetPinOwner.h`). `DAP_Connect`, `DAP_SWJ_Pins` with an output and `DAP_ResetTarget` take the pins. `DAP_Connect` takes the owner role and sets the port, but it does not change the pins: the pins change at the first transfer or sequence command (see `DAP_Connect` in the command table). While the other interface owns them, `DAP_Connect` replies port 0, `DAP_SWJ_Pins` only reads the pins, and `DAP_ResetTarget` replies `DAP_ERROR`. `DAP_Disconnect`, a bus reset or a suspend of the owner frees them. A host tool that stops without `DAP_Disconnect` (killed, crashed) keeps the pins until a bus reset or a replug. While the other interface owns the pins, `ID_DAP_Vendor1` replies `DAP_ERROR`, because the bridge is the JTAG port of both interfaces. The clock and transfer settings of an interface reach the engines only while it owns the pins, and `DAP_Connect` applies them.
 - **Scheduling**: `UsbStack::poll()` runs one command of each interface per round, so one interface does not block the other.
 - **Transfer abort**: `DAP_TransferAbort` stops a running command on both interfaces. During a command, the serial-only event delivery also gives the packets of both CMSIS-DAP interfaces (`usb/SerialEventQueue.h`), so a report of one interface does not hold the serial port during a command of the other.
@@ -462,6 +462,7 @@ avrdude then sends `DAP_Connect` and `DAP_HostStatus`, the sign-on, the AVR8 par
 | `0x84` | `ID_DAP_Vendor4` | Only on a board with an adapter ID (OpenMUPP v1): reads the board ID and the adapter ID, `[0x84]`. The response is `[0x84][status u8][board kind u8][board slot u8][adapter kind u8][adapter slot u8][allowed u8]`. Other boards reply `ID_DAP_Invalid`. See [Board ID and adapter ID](#board-id-and-adapter-id). |
 | `0x85` | `ID_DAP_Vendor5` | Only on a board with VPP (OpenMUPP v1): sets VPP or switches it off, for the hardware test, `[0x85][op u8]`. Op `0` switches VPP off, `2` only reads. `[0x85][1][mV u16]` switches VPP on at mV. The response is `[0x85][status u8][level mV u16][sense mV u16][sense2 mV u16]`. Other boards reply `ID_DAP_Invalid`. See [VPP control](#vpp-control). |
 | `0x86` | `ID_DAP_Vendor6` | Only on a board with `UART_TX_DIR` (OpenMUPP v1): sets the wire mode of the UART, `[0x86][op u8]`. Op `0` sets normal mode (two wires), `1` single-wire mode, `2` only reads. The response is `[0x86][status u8][mode u8]`. Other boards reply `ID_DAP_Invalid`. See [UART wire mode](#uart-wire-mode). |
+| `0x87` | `ID_DAP_Vendor7` | Only on OpenMUPP v1: sets the JTAG wire mode, `[0x87][mode u8]`. Mode `0` is 4-wire, `1` cJTAG (OScan1), `2` auto, `3` the stored mode, `0x7F` only reads. Bit 7 of the mode also stores the mode. The response is `[0x87][status u8][mode u8][wire u8]`. Other boards reply `ID_DAP_Invalid`. See [cJTAG](#cjtag). |
 | `0x7E` | `DAP_QueueCommands` | The packet waits. The next packet with another command runs the queue. A queued packet in the last free slot also runs the queue. |
 | `0x7F` | `DAP_ExecuteCommands` | The commands do not nest. |
 
@@ -981,7 +982,7 @@ A Versaloon-only image has no `RetryStop`.
 The JTAG engine is the one of the Versaloon image (`board::BoardJtag`).
 On OpenMUPP v1, all JTAG users go through `jtag::JtagModePort` (`src/jtag/JtagModePort.h`).
 It forwards to `board::BoardJtag` (4-wire) or to the cJTAG OScan1 engine on TCK and TMS/SWDIO (`board::BoardCJtag`).
-The mode is 4-wire. No command sets the cJTAG mode.
+`ID_DAP_Vendor7` sets the mode (see [cJTAG](#cjtag)). The default mode is 4-wire.
 On the boards with the fast path, it shifts whole bytes with SPI and DMA when the SPI rate is not above the request and is at least the bit-bang rate (see `src/jtag/JtagFastPath.h`).
 This starts at a TCK of 1125 kHz on the Mini and the CH32V307 boards. The other bits, and the slower rates, use GPIO bit-bang.
 `DAP_SWJ_Clock` sets TCK in kHz, rounded down, and at least 1 kHz.
@@ -1011,6 +1012,58 @@ Each DR scan of a transfer ends with the idle cycles of `DAP_TransferConfigure`.
 `JtagDp` keeps the IR of the device from one transfer to the next, to skip IR scans.
 These commands make the next transfer write the IR again: `DAP_Connect`, `DAP_JTAG_Configure`, a sequence command and `DAP_SWJ_Pins`.
 A transfer to another device also writes the IR again.
+
+## cJTAG
+
+On OpenMUPP v1, the probe can also connect to a target with 2-pin cJTAG (IEEE 1149.7 OScan1).
+The host tool sends 4-wire JTAG over CMSIS-DAP, and the probe converts each JTAG bit to OScan1.
+Thus each host tool with CMSIS-DAP JTAG can use a cJTAG target without a change.
+
+Connect only these signals: TCKC to TCK, TMSC to TMS/SWDIO, GND, `VTREF` and, if necessary, nRESET.
+Each JTAG bit has three TCKC cycles: nTDI, TMS and TDO. Thus the JTAG bit rate is one third of the `DAP_SWJ_Clock` rate.
+In cJTAG mode, the JTAG fast path is not used, and adaptive clocking (RTCK) is not available.
+
+### JTAG wire mode command
+
+The vendor command `ID_DAP_Vendor7` (`0x87`) sets the JTAG wire mode.
+Only OpenMUPP v1 has the command. Other boards reply `ID_DAP_Invalid`.
+Only the v2 interface has the command. The HID interface replies `ID_DAP_Invalid`.
+
+The request is `[0x87][mode u8]`.
+The response is `[0x87][status u8][mode u8][wire u8]`.
+
+| Field | Value |
+|---|---|
+| `mode` (request) | `0`: 4-wire JTAG (the default). `1`: cJTAG (OScan1). `2`: auto. `3`: the stored mode. `0x7F`: only read the mode. Bit 7 also stores the mode (`0x80` to `0x82`). Mode `3` takes no bit 7. |
+| `status` | `0x00`, or `0xFF` for another value, for a failed store, and while the HID interface owns the target pins. A failed store still sets the mode. |
+| `mode` (response) | The mode after the command: `0`, `1` or `2`. |
+| `wire` | The wire of the JTAG port: `0` 4-wire, `1` cJTAG. In auto mode, the result of the last port start, and `0xFF` before the first port start. |
+
+- When a JTAG port is active, a mode change restarts it: the old port stops, and the port of the new mode starts. The status is `0x00`. This is the same as for `ID_DAP_Vendor1`.
+- The TAP state and the IR are not known after a change. Put the TAP into a known state again, for example with Test-Logic-Reset.
+- When the host goes away (USB reset or unconfigure), the probe sets the stored mode.
+- A host that disconnects USB without `DAP_Disconnect` leaves the port active until the next connect or disconnect.
+- Auto mode does not detect cJTAG yet: it uses 4-wire. A later version adds the detection at each port start.
+- `DAP_SWJ_Pins` on TMS and TCK writes the pins directly. In cJTAG mode, this can break the state of the cJTAG adapter of the target. The next port start runs the cJTAG start-up again.
+- The Versaloon personality uses the stored mode too. It has no command to change the mode.
+
+### Stored JTAG wire mode
+
+The stored mode is the mode at power-up and after a USB reset.
+The firmware stores it in the settings page, in the same record as the stored personality, the bridge mode and the setting "VPP without an adapter".
+The same rules as for the [stored bridge mode](#stored-mode) apply: no flash write without bit 7, no flash write for the same mode, and do not store the mode during a target session.
+
+- A record of an older image has no wire mode, so it gives 4-wire. Thus a firmware update does not change the behavior.
+- An image without a settings page (no multi image and no RISC-V bridge) cannot store the mode. A store then replies `0xFF`, and the stored mode is 4-wire.
+- An older image does not know the records with cJTAG or auto. After a downgrade, it starts with its default settings, as for the setting "VPP without an adapter".
+
+`tools/mupp_probe.py` sends the command from the host:
+
+```sh
+python3 tools/mupp_probe.py jtag-mode cjtag            # cJTAG until a USB reset
+python3 tools/mupp_probe.py jtag-mode 4-wire --store   # store 4-wire
+python3 tools/mupp_probe.py jtag-mode status           # only show the mode
+```
 
 ## RISC-V DTM bridge
 
@@ -1729,6 +1782,9 @@ The tests cover off, on and read, each protection, a board without a switch or a
 `tests/TestDapIdReport.cpp` runs `ID_DAP_Vendor4` through the processor, on a fake ID source.
 
 `tests/TestDapUartWire.cpp` runs `ID_DAP_Vendor6` through the processor, on a fake UART.
+
+`tests/TestDapJtagWire.cpp` runs `ID_DAP_Vendor7` through the processor, on a `JtagModePort` with two fake ports.
+`tests/TestPersonalityStore.cpp` checks that the records of the older images give 4-wire.
 `tests/TestSingleWireLine.cpp` checks the order of the pin changes in single-wire mode (`src/uart/SingleWireLine.h`).
 
 `tests/TestEdbg.cpp` runs the AVR commands through the HID function, on the ISP engine with the mock AVR of `tests/MockIspTarget.h`.

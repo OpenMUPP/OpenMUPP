@@ -34,6 +34,7 @@
 //                               0x84 ID_DAP_Vendor4
 //                               0x85 ID_DAP_Vendor5
 //                               0x86 ID_DAP_Vendor6
+//                               0x87 ID_DAP_Vendor7
 //   0x1E DAP_SWO_ExtendedStatus
 //
 // The transfer commands follow the reference implementation (CMSIS-DAP
@@ -141,6 +142,19 @@
 //   DAP_ERROR (0xFF) for another op. mode is the mode after the operation:
 //   0 normal, 1 single wire. hostGone() keeps the mode. Without a UartWire,
 //   the command replies ID_DAP_Invalid.
+// - ID_DAP_Vendor7 [0x87][mode u8] -> [0x87][status u8][mode u8][wire u8]
+//   sets the JTAG wire mode (JtagWire, setJtagWire()): 0 4-wire, 1 cJTAG
+//   (OScan1), 2 auto, 3 the stored mode (jtagWireStoredMode), 0x7F only
+//   reads (jtagWireReadMode). With bit 7 set (jtagWireStoreFlag), the
+//   command also stores the mode: it is then the mode at power-up and
+//   after hostGone(). An active JTAG port restarts in the new mode, as for
+//   ID_DAP_Vendor1. The status is DAP_OK (0), or DAP_ERROR (0xFF) for
+//   another value, for a failed store, and while the other processor owns
+//   the pins. A failed store still sets the mode. mode is the mode after
+//   the command. wire is the wire of the port: in auto, the result of the
+//   last port start, 0xFF (jtagWireUnknown) before it. Without a JtagWire,
+//   the command replies ID_DAP_Invalid. hostGone() sets the stored mode,
+//   but not while the other processor owns the pins.
 // - With vendor commands (setVendorCommands()), 0x80-0x82 go to that
 //   object instead (the EDBG commands AVR_CMD, AVR_RSP, AVR_EVT on the HID
 //   interface). They take the rest of the packet, so in a
@@ -240,6 +254,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utils/compat/span.h>
 
 #include "protocol/GpioPins.h"
@@ -301,6 +316,7 @@ inline constexpr uint8_t vendor3 = 0x83;
 inline constexpr uint8_t vendor4 = 0x84;
 inline constexpr uint8_t vendor5 = 0x85;
 inline constexpr uint8_t vendor6 = 0x86;
+inline constexpr uint8_t vendor7 = 0x87;
 inline constexpr uint8_t queueCommands = 0x7E;
 inline constexpr uint8_t executeCommands = 0x7F;
 inline constexpr uint8_t invalid = 0xFF;
@@ -458,6 +474,40 @@ class UartWire {
    ~UartWire() = default;
 };
 
+// The JTAG wire modes: the values of ID_DAP_Vendor7
+enum class JtagWireMode : uint8_t {
+   FourWire = 0,
+   CJtag = 1,
+   Auto = 2,
+};
+
+// ID_DAP_Vendor7: this bit of the mode byte also stores the mode
+inline constexpr uint8_t jtagWireStoreFlag = 0x80;
+// ID_DAP_Vendor7: this mode value sets the stored mode. It takes no store flag.
+inline constexpr uint8_t jtagWireStoredMode = 3;
+// ID_DAP_Vendor7: this mode value only reads the mode
+inline constexpr uint8_t jtagWireReadMode = 0x7F;
+// ID_DAP_Vendor7: the wire byte while auto has not started the port yet
+inline constexpr uint8_t jtagWireUnknown = 0xFF;
+
+// The JTAG wire mode of ID_DAP_Vendor7 (jtag/JtagModePort.h)
+class JtagWire {
+   public:
+   // Restarts an active JTAG port in the new mode
+   virtual void setMode(JtagWireMode mode) = 0;
+   // Stores the mode of the power-up and of hostGone(). False when the
+   // store failed.
+   virtual bool storeMode(JtagWireMode mode) = 0;
+   [[nodiscard]] virtual JtagWireMode storedMode() const = 0;
+   [[nodiscard]] virtual JtagWireMode mode() const = 0;
+   // The wire of the port: in auto, the result of the last port start,
+   // empty before it.
+   [[nodiscard]] virtual std::optional<JtagWireMode> wire() const = 0;
+
+   protected:
+   ~JtagWire() = default;
+};
+
 // The vendor commands 0x80-0x82 of one processor (setVendorCommands())
 class VendorCommands {
    public:
@@ -602,6 +652,12 @@ class Processor final : private TransferAbort {
       uartWire_ = &wire;
    }
 
+   // Gives ID_DAP_Vendor7 to `wire`, which must outlive the processor.
+   // Call it before the first packet.
+   void setJtagWire(JtagWire &wire) {
+      jtagWire_ = &wire;
+   }
+
    // Sends the commands 0x80-0x82 to `vendor`, which must outlive the
    // processor. Call it before the first packet.
    void setVendorCommands(VendorCommands &vendor) {
@@ -673,6 +729,7 @@ class Processor final : private TransferAbort {
    [[nodiscard]] bool vppSettingCommand(PacketReader &in, PacketWriter &out);
    [[nodiscard]] bool idCommand(PacketWriter &out);
    [[nodiscard]] bool uartWireCommand(PacketReader &in, PacketWriter &out);
+   [[nodiscard]] bool jtagWireCommand(PacketReader &in, PacketWriter &out);
    [[nodiscard]] bool uartCommand(uint8_t id, PacketReader &in, PacketWriter &out);
    [[nodiscard]] bool uartTransfer(PacketReader &in, PacketWriter &out);
    [[nodiscard]] bool swoCommand(uint8_t id, PacketReader &in, PacketWriter &out);
@@ -714,6 +771,7 @@ class Processor final : private TransferAbort {
    IdSource *idSource_{ nullptr };
    VppCommand *vpp_{ nullptr };
    UartWire *uartWire_{ nullptr };
+   JtagWire *jtagWire_{ nullptr };
    DapSwo *swo_{ nullptr };
    bool swoStreaming_{ false };
    protocol::TargetPinOwner *pinOwner_{ nullptr };

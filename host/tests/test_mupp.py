@@ -1005,6 +1005,83 @@ class UartCommandTest(unittest.TestCase):
         self.assertIn("ID_DAP_Vendor6", err)
 
 
+class JtagModeRequestTest(unittest.TestCase):
+    def test_modes(self):
+        self.assertEqual(probe.jtag_mode_request("4-wire"), bytes([0x87, 0x00]))
+        self.assertEqual(probe.jtag_mode_request("cjtag"), bytes([0x87, 0x01]))
+        self.assertEqual(probe.jtag_mode_request("auto"), bytes([0x87, 0x02]))
+        self.assertEqual(probe.jtag_mode_request("stored"), bytes([0x87, 0x03]))
+        self.assertEqual(probe.jtag_mode_request("status"), bytes([0x87, 0x7F]))
+
+    def test_store(self):
+        self.assertEqual(probe.jtag_mode_request("4-wire", store=True), bytes([0x87, 0x80]))
+        self.assertEqual(probe.jtag_mode_request("cjtag", store=True), bytes([0x87, 0x81]))
+        self.assertEqual(probe.jtag_mode_request("auto", store=True), bytes([0x87, 0x82]))
+
+
+class JtagModeCheckReplyTest(unittest.TestCase):
+    def test_done(self):
+        probe.check_jtag_mode_reply([0x87, 0x00, 0x01, 0x01])
+        probe.check_jtag_mode_reply([0x87, 0x00, 0x02, 0xFF])
+
+    def test_no_command(self):
+        with self.assertRaisesRegex(probe.ProbeError, "ID_DAP_Vendor7"):
+            probe.check_jtag_mode_reply([0xFF])
+
+    def test_refused_shows_the_mode(self):
+        with self.assertRaisesRegex(probe.ProbeError, "status 255.*now cJTAG"):
+            probe.check_jtag_mode_reply([0x87, 0xFF, 0x01, 0x01])
+
+    def test_other_response(self):
+        for reply in ([], [0x86, 0x00, 0x00, 0x00], [0x87, 0x00, 0x00], [0x87, 0x00, 0x03, 0x00], [0x87, 0x00, 0x02, 0x02]):
+            with self.assertRaises(probe.ProbeError):
+                probe.check_jtag_mode_reply(reply)
+
+
+class JtagModeCommandTest(unittest.TestCase):
+    def run_main(self, argv, devices):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            result = cli.main(["jtag-mode", *argv], fake_usb(devices))
+        return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_modes(self):
+        for argv, request, reply, shown in (
+            (["4-wire"], 0x00, [0x87, 0x00, 0x00, 0x00], "4-wire"),
+            (["cjtag"], 0x01, [0x87, 0x00, 0x01, 0x01], "cJTAG"),
+            (["auto"], 0x02, [0x87, 0x00, 0x02, 0xFF], "auto (no port start yet)"),
+            (["stored"], 0x03, [0x87, 0x00, 0x01, 0x01], "cJTAG"),
+            (["status"], 0x7F, [0x87, 0x00, 0x02, 0x00], "auto (4-wire at the last port start)"),
+            (["cjtag", "--store"], 0x81, [0x87, 0x00, 0x01, 0x01], "cJTAG, stored"),
+        ):
+            device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=reply)
+            result, out, _ = self.run_main(argv, [device])
+            self.assertEqual(result, 0)
+            self.assertEqual(device.writes, [(0x03, bytes([0x87, request]))])
+            self.assertEqual(out, "JTAG wire mode: %s\n" % shown)
+
+    def test_store_needs_a_mode(self):
+        for mode in ("stored", "status"):
+            device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x87, 0x00, 0x00, 0x00])
+            with self.assertRaises(SystemExit):
+                self.run_main([mode, "--store"], [device])
+            self.assertEqual(device.writes, [])
+
+    def test_failed_store(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x87, 0xFF, 0x01, 0x01])
+        result, out, err = self.run_main(["cjtag", "--store"], [device])
+        self.assertEqual(result, 1)
+        self.assertEqual(out, "")
+        self.assertIn("failed store", err)
+
+    def test_board_without_the_command(self):
+        device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0xFF])
+        result, out, err = self.run_main(["cjtag"], [device])
+        self.assertEqual(result, 1)
+        self.assertEqual(out, "")
+        self.assertIn("ID_DAP_Vendor7", err)
+
+
 class VppSettingCheckReplyTest(unittest.TestCase):
     def test_done(self):
         probe.check_vpp_setting_reply([0x83, 0x00, 0x01])

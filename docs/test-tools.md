@@ -23,6 +23,10 @@ The folders have these parts:
 | `tools/analysis/clock_rate.py` | Measures the clock rate of a bit-bang engine from a logic analyzer CSV file (see [clock-pacing.md](clock-pacing.md#measurements)). | none |
 | `tools/analysis/swd_timing.py` | Measures the SWCLK half periods, the SWDIO setup time and the gaps between transfers from a logic analyzer CSV file (see [clock-pacing.md](clock-pacing.md#measurements)). | none |
 
+For a JTAG hardware test with a 2-pin cJTAG target on OpenMUPP v1, set the JTAG wire mode first: `tools/mupp_probe.py jtag-mode cjtag` (see [cJTAG](cmsis-dap.md#cjtag)).
+Set it back with `tools/mupp_probe.py jtag-mode 4-wire`, or reset the probe.
+A reset does not change a mode that you stored with `--store`.
+
 The unit tests in `tools/tests/` run with this command:
 
 ```sh

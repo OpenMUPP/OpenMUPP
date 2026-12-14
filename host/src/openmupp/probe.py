@@ -32,6 +32,7 @@ DAP_VENDOR3 = 0x83
 DAP_VENDOR4 = 0x84
 DAP_VENDOR5 = 0x85
 DAP_VENDOR6 = 0x86
+DAP_VENDOR7 = 0x87
 DAP_INFO = 0x00
 DAP_INFO_FIRMWARE_VERSION = 0x09
 DAP_INVALID = 0xFF
@@ -58,6 +59,15 @@ UART_OPS = {"normal": 0, "single": 1, "status": 2}
 UART_MODES = {0: "normal (two wires)", 1: "single wire"}
 # The short names of the UART modes for "status"
 UART_MODE_NAMES = {0: "normal", 1: "single"}
+# The modes of ID_DAP_Vendor7. "status" only reads the mode.
+JTAG_MODES = {"4-wire": 0, "cjtag": 1, "auto": 2, "stored": 3, "status": 0x7F}
+JTAG_MODE_NAMES = {0: "4-wire", 1: "cJTAG", 2: "auto"}
+# This bit of the mode also stores the mode
+JTAG_MODE_STORE_FLAG = 0x80
+# The wire byte of auto before the first port start
+JTAG_WIRE_UNKNOWN = 0xFF
+# The values of the wire byte: 4-wire, cJTAG and not known
+JTAG_WIRES = (0, 1, JTAG_WIRE_UNKNOWN)
 # The operations of ID_DAP_Vendor3
 VPP_SETTING_OPS = {"off": 0, "on": 1, "status": 2}
 # The operations and the status codes of ID_DAP_Vendor5
@@ -243,6 +253,34 @@ def check_uart_reply(reply):
         raise ProbeError("the firmware does not know ID_DAP_Vendor6: the board has no UART_TX_DIR, or the firmware is too old")
     if len(reply) < 3 or reply[0] != DAP_VENDOR6 or reply[1] != 0 or reply[2] not in UART_MODES:
         raise ProbeError("unexpected response %s" % reply.hex())
+
+
+def jtag_mode_request(mode, store=False):
+    return bytes([DAP_VENDOR7, JTAG_MODES[mode] | (JTAG_MODE_STORE_FLAG if store else 0)])
+
+
+def check_jtag_mode_reply(reply):
+    """Raises ProbeError when the response does not confirm the JTAG wire mode."""
+    reply = bytes(reply)
+    if reply[:1] == bytes([DAP_INVALID]):
+        raise ProbeError("the firmware does not know ID_DAP_Vendor7: only OpenMUPP v1 has cJTAG, or the firmware is too old")
+    if len(reply) < 4 or reply[0] != DAP_VENDOR7 or reply[2] not in JTAG_MODE_NAMES or reply[3] not in JTAG_WIRES:
+        raise ProbeError("unexpected response %s" % reply.hex())
+    if reply[1] != 0:
+        raise ProbeError(
+            "the firmware refused the mode (status %d): a mode that it does not know, a failed store, "
+            "or the other CMSIS-DAP interface uses the target pins. The mode is now %s" % (reply[1], jtag_mode_text(reply))
+        )
+
+
+def jtag_mode_text(reply):
+    """The JTAG wire mode of an ID_DAP_Vendor7 response."""
+    reply = bytes(reply)
+    text = JTAG_MODE_NAMES[reply[2]]
+    if reply[2] == JTAG_MODES["auto"]:
+        wire = "no port start yet" if reply[3] == JTAG_WIRE_UNKNOWN else JTAG_MODE_NAMES[reply[3]] + " at the last port start"
+        text += " (%s)" % wire
+    return text
 
 
 def check_vpp_setting_reply(reply):

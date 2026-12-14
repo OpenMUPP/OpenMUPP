@@ -281,6 +281,11 @@ void Processor::hostGone() {
    if(bridge_ != nullptr && !otherOwnsPins()) {
       bridge_->setMode(bridge_->storedMode());
    }
+#if defined(MUPP_BOARD_OPENMUPPV1) || defined(UNIT_TESTING)
+   if(jtagWire_ != nullptr && !otherOwnsPins()) {
+      jtagWire_->setMode(jtagWire_->storedMode());
+   }
+#endif
    if(uart_ != nullptr) {
       uart_->hostGone();
    }
@@ -488,6 +493,14 @@ bool Processor::processCommand(PacketReader &in, PacketWriter &out, bool nested)
       if(uartWire_ != nullptr) {
          return uartWireCommand(in, out);
       }
+      out.u8(command::invalid);
+      return true;
+   case command::vendor7:
+#if defined(MUPP_BOARD_OPENMUPPV1) || defined(UNIT_TESTING)
+      if(jtagWire_ != nullptr) {
+         return jtagWireCommand(in, out);
+      }
+#endif
       out.u8(command::invalid);
       return true;
    case command::executeCommands:
@@ -712,6 +725,41 @@ bool Processor::uartWireCommand(PacketReader &in, PacketWriter &out) {
    out.u8(uartWire_->singleWire() ? 1 : 0);
    return true;
 }
+
+// Only OpenMUPP v1 has cJTAG: the other images do not link this code.
+#if defined(MUPP_BOARD_OPENMUPPV1) || defined(UNIT_TESTING)
+// [0x87][mode u8] -> [0x87][status u8][mode u8][wire u8]
+bool Processor::jtagWireCommand(PacketReader &in, PacketWriter &out) {
+   const uint8_t value = in.u8();
+   if(!in.ok() || out.room() < 4) {
+      return false;
+   }
+   uint8_t status = statusOk;
+   if(value != jtagWireReadMode) {
+      const auto code = static_cast<uint8_t>(value & ~jtagWireStoreFlag);
+      // The stored mode is stored already: no store flag with it. The JTAG
+      // port is the port of the other processor too: not while it owns the
+      // pins.
+      if(code > jtagWireStoredMode || value == (jtagWireStoredMode | jtagWireStoreFlag) || otherOwnsPins()) {
+         status = statusError;
+      } else {
+         const auto mode = code == jtagWireStoredMode ? jtagWire_->storedMode() : static_cast<JtagWireMode>(code);
+         jtagWire_->setMode(mode);
+         // The restarted port has another TAP state and IR.
+         jtag_.invalidate();
+         if((value & jtagWireStoreFlag) != 0 && !jtagWire_->storeMode(mode)) {
+            status = statusError;
+         }
+      }
+   }
+   const auto wire = jtagWire_->wire();
+   out.u8(command::vendor7);
+   out.u8(status);
+   out.u8(static_cast<uint8_t>(jtagWire_->mode()));
+   out.u8(wire ? static_cast<uint8_t>(*wire) : jtagWireUnknown);
+   return true;
+}
+#endif
 
 bool Processor::uartCommand(uint8_t id, PacketReader &in, PacketWriter &out) {
    if(id == command::uartTransfer) {

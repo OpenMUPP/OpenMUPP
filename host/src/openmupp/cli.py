@@ -2,7 +2,8 @@
 """Host control of the probe: the USB personality of a multi image
 (MUPP_PERSONALITIES), the bootloader, the RISC-V bridge, the target power,
 VPP and its setting "VPP without an adapter", the wire mode of the UART,
-and the firmware version, the board revision and the adapter.
+the JTAG wire mode (cJTAG), and the firmware version, the board revision and
+the adapter.
 
 "switch" switches the personality or starts the bootloader:
 openmupp-bootloader on the STM32F1 boards, the ROM USB DFU on the STM32H5
@@ -59,6 +60,22 @@ so probe-rs needs no command. Use "on" or "off" to force the port. Without
 --store, the mode stays until a USB reset, a power cycle or the next command.
 OpenOCD sends the command itself (cmsis-dap cmd 0x81 0x01). See
 docs/cmsis-dap.md, "Bridge switch".
+
+"jtag-mode" sets the JTAG wire mode of the CMSIS-DAP personality: 4-wire
+JTAG, cJTAG (IEEE 1149.7 OScan1, on TCK and TMS/SWDIO only) or auto. The
+script sends the vendor command ID_DAP_Vendor7 on interface 0:
+
+    [0x87][0] 4-wire, [0x87][1] cJTAG, [0x87][2] auto,
+    [0x87][3] the stored mode, [0x87][0x7F] only read
+    -> response [0x87][status][mode][wire], 0 = done
+
+With --store, bit 7 of the mode is set ([0x87][0x81] for cJTAG). The firmware
+then also stores the mode in its settings page: it is the mode at power-up
+and after a USB reset, also in the Versaloon personality. A connected JTAG
+port restarts in the new mode. wire is the wire of the port: in auto, the
+result of the last port start (0xFF before it). Auto does not detect cJTAG
+yet: it uses 4-wire. Only OpenMUPP v1 has the command. See docs/cmsis-dap.md,
+"cJTAG".
 
 "power" switches the 3.3 V supply of the target and reads the target voltage.
 The script sends the vendor command ID_DAP_Vendor2 of the CMSIS-DAP personality
@@ -196,6 +213,9 @@ Usage:
     mupp bridge auto --serial 0123456789AB
     mupp bridge off --store
     mupp bridge status
+    mupp jtag-mode cjtag
+    mupp jtag-mode 4-wire --store
+    mupp jtag-mode status
     mupp power on
     mupp power off --serial 0123456789AB
     mupp power status
@@ -242,7 +262,7 @@ for a dongle with an ID or a product string that the tool does not know.
 An ID that the tool does not know, or that two personalities share (1209:0001),
 has an unknown personality: --active names
 it. Without it, the EP0 request still works, but not the fallback command,
-and "bridge", "power", "uart", "adapter", "vpp" and "vpp-setting" do not find the dongle.
+and "bridge", "jtag-mode", "power", "uart", "adapter", "vpp" and "vpp-setting" do not find the dongle.
 The wait after a switch looks for the standard IDs of the target.
 
 Needs pyusb and libusb. The package libusb-package has libusb for Windows.
@@ -263,6 +283,7 @@ from .probe import (
     DAP_VENDOR3,
     DAP_VENDOR4,
     DAP_VENDOR6,
+    JTAG_MODES,
     POWER_OPS,
     UART_MODES,
     UART_OPS,
@@ -278,6 +299,7 @@ from .probe import (
     check_bridge_status_reply,
     check_id_reply,
     check_info_reply,
+    check_jtag_mode_reply,
     check_power_reply,
     check_power_status_reply,
     check_uart_reply,
@@ -286,6 +308,8 @@ from .probe import (
     id_report_lines,
     identity_text,
     info_text,
+    jtag_mode_request,
+    jtag_mode_text,
     power_millivolts,
     power_report_lines,
     read_identity,
@@ -583,6 +607,14 @@ def command_bridge(usb, args):
     return 0
 
 
+def command_jtag_mode(usb, args):
+    reply = run_dap_command(usb, args, jtag_mode_request(args.mode, args.store), check_jtag_mode_reply)
+    if reply is None:
+        return 1
+    print("JTAG wire mode: %s%s" % (jtag_mode_text(reply), ", stored" if args.store else ""))
+    return 0
+
+
 def command_power(usb, args):
     reply = run_dap_command(usb, args, bytes([DAP_VENDOR2, POWER_OPS[args.operation]]), check_power_reply)
     if reply is None:
@@ -743,6 +775,9 @@ def main(argv=None, usb=None, progress=None):
     bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
     bridge.add_argument("mode", choices=tuple(BRIDGE_MODES))
     bridge.add_argument("--store", action="store_true", help="also store the mode: the mode at power-up and after a USB reset")
+    jtag_mode = commands.add_parser("jtag-mode", help="set or show the JTAG wire mode: 4-wire, cJTAG or auto (CMSIS-DAP personality, OpenMUPP v1)")
+    jtag_mode.add_argument("mode", choices=tuple(JTAG_MODES))
+    jtag_mode.add_argument("--store", action="store_true", help="also store the mode: the mode at power-up and after a USB reset")
     power = commands.add_parser("power", help="switch the 3.3 V target supply or read the target voltage (CMSIS-DAP personality)")
     power.add_argument("operation", choices=tuple(POWER_OPS))
     uart = commands.add_parser("uart", help="set or show the wire mode of the UART (CMSIS-DAP personality)")
@@ -765,7 +800,7 @@ def main(argv=None, usb=None, progress=None):
     update.add_argument("--serial", default=argparse.SUPPRESS, help="the serial number of the dongle (the chip UID)")
     # The options also work after the command. SUPPRESS keeps a value from
     # before the command.
-    for subparser in (show, status, switch, bridge, power, uart, adapter, vpp, vpp_setting, reset):
+    for subparser in (show, status, switch, bridge, jtag_mode, power, uart, adapter, vpp, vpp_setting, reset):
         add_selection_options(subparser, argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.active is not None and (args.id is None or personality_of(*args.id) is not None):
@@ -778,6 +813,8 @@ def main(argv=None, usb=None, progress=None):
         parser.error("--version selects a release: use it with latest or --check, not with --file")
     if args.command == "bridge" and args.store and args.mode in ("stored", "status"):
         parser.error("--store needs off, on or auto")
+    if args.command == "jtag-mode" and args.store and args.mode in ("stored", "status"):
+        parser.error("--store needs 4-wire, cjtag or auto")
     if args.command == "vpp" and (args.operation == "on") != (args.millivolts is not None):
         parser.error("give the level in mV with on, and only with on")
     if args.command == "vpp" and args.millivolts is not None and not 0 <= args.millivolts <= 0xFFFF:
@@ -788,4 +825,4 @@ def main(argv=None, usb=None, progress=None):
         return rig_host.command_rig(args)
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": functools.partial(command_update, report=progress)}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "jtag-mode": command_jtag_mode, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": functools.partial(command_update, report=progress)}[args.command](usb, args)
