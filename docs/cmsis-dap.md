@@ -1035,7 +1035,7 @@ The hardware test shows only the command window. The escape method is not shown 
 
 A Test-Logic-Reset from the host stops the OScan1 mode of the target. Thus, after a start-up with the command window, the probe runs the cJTAG start-up again at each Test-Logic-Reset.
 After a start-up with the escape method, the probe sends the Test-Logic-Reset to the target without a restart.
-Each start-up takes up to about 50 ms: the 25 000 wake-up clocks at 500 kHz. At a higher `DAP_SWJ_Clock` rate, the start-up is shorter.
+Each start-up takes up to about 50 ms: the 25 000 wake-up clocks at 500 kHz. Above 500 kHz, the wake-up clocks run at the requested rate, so the start-up is shorter. For example, at 4000 kHz requested the wake-up clocks ran at about 1.6 MHz (about 16 ms).
 
 ### JTAG wire mode command
 
