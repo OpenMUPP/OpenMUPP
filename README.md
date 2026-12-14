@@ -9,6 +9,7 @@ More information about the project is on the [OpenMUPP project page on Hackaday.
 
 The probe can debug and program target chips of more than one architecture.
 Today it supports Arm Cortex-M (SWD and JTAG), WCH RISC-V (CH32V) and AVR (ISP, debugWIRE and JTAG).
+On OpenMUPP v1, its CMSIS-DAP JTAG also connects to 2-pin cJTAG (IEEE 1149.7 OScan1) targets, for example the TI CC1310 and the GigaDevice GD32VW553 (see [docs/cmsis-dap.md](docs/cmsis-dap.md#cjtag)).
 The goal is one probe for many architectures (see [Planned targets](#planned-targets)).
 
 The [status](docs/status.md) document lists what the firmware does and what the hardware tests cover.
