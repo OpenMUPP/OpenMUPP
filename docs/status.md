@@ -22,6 +22,7 @@ The firmware has these functions on OpenMUPP v1:
 - The UART bridge uses UART7 with DMA. It has a single-wire mode on the TX line (see [Single-wire mode](uart-bridge.md#single-wire-mode)).
 - A Debug build sends the debug log to UART5 (see [Debug log](debug-log.md#debug-uart)).
 - A host control (`ID_DAP_Vendor5`) sets VPP for the hardware test (see [VPP control](cmsis-dap.md#vpp-control)). The AVR and PIC high-voltage protocols do not use VPP yet.
+- The CMSIS-DAP image connects to 2-pin cJTAG targets (IEEE 1149.7 OScan1) on TCK and TMS/SWDIO. The JTAG wire mode is 4-wire, cJTAG or auto, and the probe can store it (see [cJTAG](cmsis-dap.md#cjtag)).
 
 ## Personalities
 
@@ -121,6 +122,14 @@ These tests passed on OpenMUPP v1 with the `openmuppv1-cmsis-dap` image:
   It wrote and verified 12 example images, and it did halt, resume, `reset halt`, `reset run` and memory reads.
   At the same time, the UART bridge received the serial output of the target at 115200 baud, also during a run of 190 s.
 
+- cJTAG (2-pin OScan1) with OpenOCD, on 2026-12-14 (see [cJTAG hardware test](cmsis-dap.md#cjtag-hardware-test)):
+  - A TI CC1310 LaunchPad (Cortex-M3, ICEPick-C) on TCKC and TMSC only, in `cjtag` and `auto` mode: IDCODE, halt, memory reads, and a flash program, verify and erase.
+    Connect and reads passed from 5 kHz to 30 000 kHz requested. The bit-bang engine gives about 2.4 MHz TCKC at most.
+  - A GigaDevice GD32VW553 (Nuclei N307, RISC-V) on 2 wires in `cjtag` and `auto` mode, and on 4 wires in `4-wire` and `auto` mode, at 1 MHz and 4 MHz: IDCODE, halt and a flash read.
+    Auto mode selected the correct wire on both targets.
+  - In auto mode, a reconnect to a CC1310 that is still in OScan1 showed no contention on TMSC during the 4-wire try.
+  - Both targets use the command window start-up. The escape start-up failed on the GD32VW553, so it is not shown to work on hardware.
+
 #### Scope measurements
 
 A scope measured these signals on OpenMUPP v1 from 2026-12-08 to 2026-12-10, in the CMSIS-DAP personality.
@@ -173,6 +182,7 @@ These hardware tests on OpenMUPP v1 are open:
 - The `AUX1` and `AUX2` outputs. No protocol uses them yet.
 - RTCK. Only the Versaloon personality uses it. A Raspberry Pi 2 is wired for this test.
 - The single-wire mode of the UART ([issue #151](https://github.com/OpenMUPP/OpenMUPP/issues/151)).
+- cJTAG: the escape start-up on a target that starts offline, the turnaround of U5 at the TDO slot with a scope, and the cause of a 2-edge escape in the escape test builds (see [cJTAG hardware test](cmsis-dap.md#cjtag-hardware-test)).
 - The switch-off of the target supply on an overcurrent fault of the TPS2553 ([PR #138](https://github.com/OpenMUPP/OpenMUPP/pull/138)).
 - debugWIRE, and AVR JTAG debug with Bloom and AVaRICE. These functions passed on the YD-CH32V307VCT6 board (see below).
 - The adapter ID of the AVR adapter (adapter ID 1). The AVR adapter of the ATmega2560 test has no ID resistor, thus the probe showed no adapter.
