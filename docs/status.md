@@ -182,7 +182,7 @@ These hardware tests on OpenMUPP v1 are open:
 - The `AUX1` and `AUX2` outputs. No protocol uses them yet.
 - RTCK. Only the Versaloon personality uses it. A Raspberry Pi 2 is wired for this test.
 - The single-wire mode of the UART ([issue #151](https://github.com/OpenMUPP/OpenMUPP/issues/151)).
-- cJTAG: the escape start-up on a target that starts offline, the turnaround of U5 at the TDO slot with a scope, and the cause of a 2-edge escape in the escape test builds (see [cJTAG hardware test](cmsis-dap.md#cjtag-hardware-test)).
+- cJTAG: the escape start-up on a target that starts offline, and the turnaround of U5 at the TDO slot with a scope (see [cJTAG hardware test](cmsis-dap.md#cjtag-hardware-test)).
 - The switch-off of the target supply on an overcurrent fault of the TPS2553 ([PR #138](https://github.com/OpenMUPP/OpenMUPP/pull/138)).
 - debugWIRE, and AVR JTAG debug with Bloom and AVaRICE. These functions passed on the YD-CH32V307VCT6 board (see below).
 - The adapter ID of the AVR adapter (adapter ID 1). The AVR adapter of the ATmega2560 test has no ID resistor, thus the probe showed no adapter.

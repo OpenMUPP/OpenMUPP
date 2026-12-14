@@ -1146,10 +1146,14 @@ During the 4-wire try, TMSC has clean levels (0.03 V and 3.26 V), with no sign o
 
 Each Test-Logic-Reset restarts the cJTAG start-up (see above). On the CC1310, an OpenOCD connect with the RISC-V bridge in auto mode has 3 start-ups. On the GD32VW553, an OpenOCD connect has 4 start-ups. Each start-up takes about 50 ms.
 
+The test builds of the escape method showed 2 TMSC edges while TCKC was high, once at each port start. The cJTAG engine does not cause them.
+With the RISC-V bridge in auto mode, `RvBridge::init()` runs a JTAG chain check. When the check finds no chain (all ones), the bridge tries SWD and then the WCH wires on the same pins.
+The START and the STOP of the WCH two-wire try are the 2 edges. Then the bridge starts the cJTAG port again. Thus the edges occur only when the chain check fails.
+In normal captures, a single TMSC edge while TCKC is high is the target that releases TMSC after its TDO slot. It is not an escape.
+
 Open items:
 
 - The escape method on a target that starts offline.
-- A 2-edge escape on TMSC, seen only in the test builds of the escape method. It occurs once at each port start, near the end of the first chain scan of OpenOCD: TCKC stays high for 1.56 µs. TMSC goes low 0.28 µs after the rising edge of TCKC, and high again 1.5 µs after it. The cause is not known. It is possibly a TDO slot of the target or a timing gap in the engine.
 - The turnaround of the TMS/SWDIO level shifter (U5) at the TDO slot, with a scope.
 - probe-rs and pyOCD with a cJTAG target.
 
