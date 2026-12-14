@@ -280,6 +280,18 @@ class OScan1Port final : public protocol::JtagPort {
       return true;
    }
 
+   // A reset escape alone, with the pins started and released again: a
+   // TAP.7 goes back to its power-on state and stops to drive TMSC. A 4-wire
+   // TAP ignores it (TMS changes only while TCK is high). Call it while the
+   // port is not active.
+   void resetEscape() {
+      pins_.init();
+      begin();
+      fall();
+      escape(oscan1::resetEscapeEdges);
+      fini();
+   }
+
    // The method of the last init()
    [[nodiscard]] oscan1::Startup startup() const {
       return startup_;

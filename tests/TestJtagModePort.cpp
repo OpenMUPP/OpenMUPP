@@ -63,6 +63,10 @@ class MockFourWireTap final : public protocol::JtagPort {
    public:
    void init() override {
       ++inits;
+      if(cJtagTarget != nullptr) {
+         // TMS is TMSC: the target must not drive it in OScan1 now.
+         CHECK(cJtagTarget->format() != mupptest::MockCJtagPins::Format::OScan1);
+      }
    }
    void fini() override {
       ++finis;
@@ -92,6 +96,8 @@ class MockFourWireTap final : public protocol::JtagPort {
 
    bool present{ true };
    bool tdoLevel{ true };
+   // The cJTAG target on the same TMS/TMSC pin, nullptr for none
+   const mupptest::MockCJtagPins *cJtagTarget{ nullptr };
    int inits{ 0 };
    int finis{ 0 };
 
@@ -125,18 +131,25 @@ void countNoTarget() {
    ++noTargets;
 }
 
+jtag::OScan1Port<CJtagPins> *escapePort = nullptr;
+void resetEscape() {
+   escapePort->resetEscape();
+}
+
 // Auto on a mock 4-wire TAP and the OScan1 engine on mock pins
 struct TapBench {
    explicit TapBench(CJtagPins targetPins)
       : pins(std::move(targetPins)) {
       noTargets = 0;
+      escapePort = &oscan1;
+      fourWire.cJtagTarget = &pins;
       REQUIRE(oscan1.setSpeed(1000));
    }
 
    MockFourWireTap fourWire;
    CJtagPins pins;
    jtag::OScan1Port<CJtagPins> oscan1{ pins };
-   JtagModePort port{ fourWire, oscan1, WireMode::Auto, countNoTarget };
+   JtagModePort port{ fourWire, oscan1, WireMode::Auto, resetEscape, countNoTarget };
 };
 
 // From Run-Test/Idle or Test-Logic-Reset: 32 bits of DR, then Run-Test/Idle
@@ -280,7 +293,10 @@ TEST_CASE("JtagModePort: auto finds a 4-wire TAP, the cJTAG port does not start"
    CHECK(bench.port.wire() == WireMode::FourWire);
    CHECK(bench.fourWire.inits == 1);
    CHECK(bench.fourWire.finis == 0);
-   CHECK(bench.pins.inits == 0);
+   // Only the reset escape on the cJTAG pins, released again
+   CHECK(bench.pins.escapes == std::vector<unsigned>{ jtag::oscan1::resetEscapeEdges });
+   CHECK(bench.pins.inits == bench.pins.finis);
+   CHECK(bench.pins.activations.empty());
    CHECK(noTargets == 0);
    CHECK(readDr(bench.port) == idcode);
 }
@@ -348,4 +364,32 @@ TEST_CASE("JtagModePort: the result of auto stays until the next port start") {
    bench.port.init();
    CHECK(bench.port.wire() == WireMode::FourWire);
    CHECK(bench.pins.inits == bench.pins.finis);
+}
+
+TEST_CASE("JtagModePort: auto sends a reset escape before the 4-wire try") {
+   // A Nuclei target that is still online in OScan1 from the last session
+   TapBench bench(nucleiTarget());
+   bench.fourWire.present = false;
+   bench.port.init();
+   REQUIRE(bench.port.wire() == WireMode::CJtag);
+   bench.port.fini();
+   REQUIRE(bench.pins.format() == CJtagFormat::OScan1);
+   const auto escapes = bench.pins.escapes.size();
+   // The 4-wire init() checks that the target is not in OScan1.
+   bench.port.init();
+   CHECK(bench.port.wire() == WireMode::CJtag);
+   CHECK(bench.pins.escapes.size() > escapes);
+   CHECK(bench.pins.escapes[escapes] == jtag::oscan1::resetEscapeEdges);
+   CHECK(bench.pins.contentions == 0);
+   CHECK(bench.pins.inits == bench.pins.finis + 1);
+   CHECK(readDr(bench.port) == idcode);
+}
+
+TEST_CASE("JtagModePort: the fixed modes send no reset escape") {
+   TapBench bench(nucleiTarget());
+   bench.port.setMode(WireMode::FourWire);
+   bench.port.init();
+   bench.port.fini();
+   CHECK(bench.pins.inits == 0);
+   CHECK(bench.pins.escapes.empty());
 }

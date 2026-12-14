@@ -1053,7 +1053,8 @@ In auto mode, each JTAG port start finds the wire.
 A port start is the first JTAG command after `DAP_Connect`, a mode change on an active port, or a Versaloon `INIT`.
 The steps are in this order:
 
-1. 4-wire: the probe goes to Test-Logic-Reset and shifts 32 bits of DR with TDI low.
+1. 4-wire: the probe first sends a cJTAG reset escape. A cJTAG target that is still in OScan1 from an earlier session then stops to drive TMSC, and the TMS output does not drive against it.
+   Then the probe goes to Test-Logic-Reset and shifts 32 bits of DR with TDI low.
    A valid IDCODE (bit 0 is 1, and not all ones) selects 4-wire.
 2. cJTAG: the probe runs the cJTAG start-up, then shifts 32 bits of DR from Run-Test/Idle.
    A valid IDCODE selects cJTAG.

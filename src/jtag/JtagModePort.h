@@ -13,6 +13,9 @@
 //
 // Auto finds the wire at each init() (a port start), and keeps the result
 // until the next one:
+// 0. beforeFourWire(): the OScan1 reset escape. A cJTAG target that is still
+//    in OScan1 from an earlier session then does not drive TMSC against the
+//    TMS output of the 4-wire port.
 // 1. The 4-wire port: Test-Logic-Reset, then 32 bits of DR. A valid IDCODE
 //    (bit 0 set, not all ones) selects 4-wire.
 // 2. Else the cJTAG port: its init() runs the OScan1 start-up, then 32 bits
@@ -41,12 +44,18 @@ enum class WireMode : uint8_t { FourWire = 0, CJtag = 1, Auto = 2 };
 
 class JtagModePort final : public protocol::JtagPort {
    public:
-   // mode: the mode at the start, for example the stored mode. noTarget:
-   // called when auto finds no IDCODE on both wires, nullptr for none.
-   JtagModePort(protocol::JtagPort &fourWire, protocol::JtagPort &cJtag, WireMode mode = WireMode::FourWire, void (*noTarget)() = nullptr)
+   // mode: the mode at the start, for example the stored mode. In auto,
+   // beforeFourWire is called before the 4-wire try, and noTarget when no
+   // wire gives an IDCODE. nullptr for none.
+   JtagModePort(protocol::JtagPort &fourWire,
+                protocol::JtagPort &cJtag,
+                WireMode mode = WireMode::FourWire,
+                void (*beforeFourWire)() = nullptr,
+                void (*noTarget)() = nullptr)
       : fourWire_(fourWire)
       , cJtag_(cJtag)
       , mode_(mode)
+      , beforeFourWire_(beforeFourWire)
       , noTarget_(noTarget) {
    }
 
@@ -99,6 +108,9 @@ class JtagModePort final : public protocol::JtagPort {
    private:
    // Starts the port of the wire that it finds
    WireMode detect() {
+      if(beforeFourWire_ != nullptr) {
+         beforeFourWire_();
+      }
       fourWire_.init();
       if(readsIdcode(fourWire_, resetBits)) {
          return WireMode::FourWire;
@@ -160,6 +172,7 @@ class JtagModePort final : public protocol::JtagPort {
    std::optional<WireMode> detected_;
    // init() without fini()
    bool active_{ false };
+   void (*beforeFourWire_)();
    void (*noTarget_)();
 };
 
