@@ -1021,7 +1021,19 @@ Thus each host tool with CMSIS-DAP JTAG can use a cJTAG target without a change.
 
 Connect only these signals: TCKC to TCK, TMSC to TMS/SWDIO, GND, `VTREF` and, if necessary, nRESET.
 Each JTAG bit has three TCKC cycles: nTDI, TMS and TDO. Thus the JTAG bit rate is one third of the `DAP_SWJ_Clock` rate.
+The engine uses GPIO bit-bang. It gives a TCKC of about 2.4 MHz at most (about 0.8 Mbit/s of JTAG bits). A higher `DAP_SWJ_Clock` rate gives this maximum.
+The wake-up clocks of the cJTAG start-up run at 500 kHz or faster, also at a lower `DAP_SWJ_Clock` rate.
 In cJTAG mode, the JTAG fast path is not used, and adaptive clocking (RTCK) is not available.
+
+The cJTAG start-up has two methods:
+
+- The command window (TI ICEPick, for example the CC1310): wake-up clocks, then the cJTAG commands in the standard format, then the change to OScan1.
+- The escape method: a reset escape, a selection escape and the online activation, as in the OpenOCD `ftdi` driver.
+
+The probe tries the command window first. It uses the escape method only when the command window gives no valid IDCODE.
+The hardware test shows only the command window. The escape method is not shown to work on hardware: it failed on the GD32VW553 (see [cJTAG hardware test](#cjtag-hardware-test)).
+
+A Test-Logic-Reset from the host stops the OScan1 mode of the target. Thus the probe runs the cJTAG start-up again at each Test-Logic-Reset. Each start-up takes about 50 ms.
 
 ### JTAG wire mode command
 
@@ -1086,6 +1098,60 @@ python3 tools/mupp_probe.py jtag-mode cjtag            # cJTAG until a USB reset
 python3 tools/mupp_probe.py jtag-mode 4-wire --store   # store 4-wire
 python3 tools/mupp_probe.py jtag-mode status           # only show the mode
 ```
+
+### OpenOCD configs for cJTAG targets
+
+`etc/openocd/` has configs for the targets of the [cJTAG hardware test](#cjtag-hardware-test).
+Each config selects the adapter (`1209:0001`, JTAG). The comment at the top of each config gives the wiring and the wire mode.
+
+| Config | Target | Wire mode |
+|---|---|---|
+| `cc13x0-cjtag-cmsis-dap.cfg` | TI CC13x0 and CC26x0 (ICEPick-C), for example the LAUNCHXL-CC1310 | `cjtag` or `auto` |
+| `gd32vw553-cmsis-dap.cfg` | GigaDevice GD32VW553, 4 wires | `4-wire` or `auto` |
+| `gd32vw553-cjtag-cmsis-dap.cfg` | GigaDevice GD32VW553, 2 wires | `cjtag` or `auto` |
+
+Set the wire mode before you start OpenOCD, for example for the CC1310:
+
+```sh
+python3 tools/mupp_probe.py jtag-mode cjtag
+openocd -f etc/openocd/cc13x0-cjtag-cmsis-dap.cfg
+```
+
+- The CC13x0 config sources `target/ti/cc13x0.cfg` of OpenOCD, and removes the `post-reset` event of the ICEPick TAP. That event runs `ti_cjtag_to_4pin_jtag`, which changes the target to 4-pin JTAG. In cJTAG mode, the probe keeps the target in 2-pin mode.
+- The GD32VW553 has two TAPs on 4 wires: the Nuclei core TAP (`0x10307a6d`, nearest to TDO) and a GigaDevice TAP (`0x790007a3`, probably for boundary scan). On 2 wires, only the core TAP is on the chain. Thus each wire has its own config.
+- The GD32VW553 configs have no flash bank and no work area.
+
+### cJTAG hardware test
+
+Result on 2026-12-14 (OpenMUPP v1, `openmuppv1-cmsis-dap` image of commit `da67d8c`, OpenOCD with the `cmsis-dap` driver and `transport select jtag`).
+
+TI LAUNCHXL-CC1310 (Cortex-M3, ICEPick-C), TCKC and TMSC only, with `cc13x0-cjtag-cmsis-dap.cfg`:
+
+- In `cjtag` mode and in `auto` mode, OpenOCD reads the ICEPick IDCODE `0x3b9be02f`, enables the CPU TAP and finds the Cortex-M3 r2p1. Halt, memory reads and resume pass.
+- In `auto` mode, the first connect after a power cycle selects cJTAG.
+- Connect, halt and reads pass from 5 kHz to 30 000 kHz requested. The measured TCKC in the OScan1 packets is about 2.1 MHz at 4000 kHz requested, and about 2.4 MHz at 30 000 kHz requested.
+- Flash at 4000 kHz and at 30 000 kHz requested: program and verify of the 4 KB sector at `0x1E000` in 2.4 s, a read-back, and an erase. The full flash after the test is equal to the backup.
+- A capture of the on-board TI XDS110 probe gave the reference for the command window. The XDS110 sends no escapes.
+
+GigaDevice GD32VW553K-START (Nuclei N307, RISC-V), with the jumpers of the on-board GD-Link removed:
+
+- 4 wires, with `gd32vw553-cmsis-dap.cfg`: OpenOCD finds the two TAPs, the RV32 core (`misa` `0x4010912f`), and does halt and a flash read. Pass in `4-wire` mode at 1 MHz, and in `auto` mode at 1 MHz and 4 MHz. Auto mode selects 4-wire.
+- 2 wires (PA13 TMSC, PA14 TCKC), with `gd32vw553-cjtag-cmsis-dap.cfg`: the same core, halt and flash read. Pass in `cjtag` mode and in `auto` mode at 1 MHz and 4 MHz. Auto mode selects cJTAG.
+- The GD32VW553 accepts the command window, as the CC1310 does.
+- A test build without the command window tried only the escape method. OpenOCD read all ones. The bits on the wire were the same as from the OpenOCD `ftdi` driver. A second try with an added deselection escape also failed.
+  A possible cause is that the GD32VW553 starts online in the standard format, and the online activation applies only to an offline TAP. This is not confirmed.
+
+Auto mode on a target that is still in OScan1 (CC1310, a reconnect): the capture shows the reset escape first, then the 4-wire try, then the cJTAG start-up.
+During the 4-wire try, TMSC has clean levels (0.03 V and 3.26 V), with no sign of two drivers. A run without the reset escape was not recorded for comparison.
+
+Each Test-Logic-Reset restarts the cJTAG start-up (see above). On the CC1310, an OpenOCD connect with the RISC-V bridge in auto mode has 3 start-ups. On the GD32VW553, an OpenOCD connect has 4 start-ups. Each start-up takes about 50 ms.
+
+Open items:
+
+- The escape method on a target that starts offline.
+- A 2-edge escape on TMSC, seen only in the test builds of the escape method. It occurs once at each port start, near the end of the first chain scan of OpenOCD: TCKC stays high for 1.56 µs. TMSC goes low 0.28 µs after the rising edge of TCKC, and high again 1.5 µs after it. The cause is not known. It is possibly a TDO slot of the target or a timing gap in the engine.
+- The turnaround of the TMS/SWDIO level shifter (U5) at the TDO slot, with a scope.
+- probe-rs and pyOCD with a cJTAG target.
 
 ## RISC-V DTM bridge
 
