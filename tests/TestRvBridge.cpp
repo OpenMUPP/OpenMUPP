@@ -62,6 +62,32 @@ class FakeModeStore final : public cmsisdap::BridgeModeStore {
    bool fail{ false };
 };
 
+// The JTAG wire mode of the real port
+class FakeJtagWire final : public cmsisdap::JtagWire {
+   public:
+   explicit FakeJtagWire(cmsisdap::JtagWireMode mode)
+      : mode_(mode) {
+   }
+   void setMode(cmsisdap::JtagWireMode mode) override {
+      mode_ = mode;
+   }
+   bool storeMode(cmsisdap::JtagWireMode /*mode*/) override {
+      return false;
+   }
+   [[nodiscard]] cmsisdap::JtagWireMode storedMode() const override {
+      return mode_;
+   }
+   [[nodiscard]] cmsisdap::JtagWireMode mode() const override {
+      return mode_;
+   }
+   [[nodiscard]] std::optional<cmsisdap::JtagWireMode> wire() const override {
+      return mode_;
+   }
+
+   private:
+   cmsisdap::JtagWireMode mode_;
+};
+
 // Records the calls of the processor
 class FakeBridge final : public cmsisdap::Bridge {
    public:
@@ -631,4 +657,34 @@ TEST_CASE("RV bridge: auto finds a TAP on the real port by its IDCODE") {
    CHECK_FALSE(bridge.enabled());
    CHECK(swd.inits == 0);
    CHECK(real.tap.state() == cmsisdap::RvDtmTap::State::Idle);
+}
+
+TEST_CASE("RV bridge: auto in cJTAG without a chain makes no SWD or WCH traffic") {
+   FakeJtagPort jtag;
+   mupptest::FakeDapSwd swd;
+   swd.ack = cmsisdap::dap::ackNone;
+   Wire w;
+   FakeModeStore modes;
+   const FakeJtagWire wire{ cmsisdap::JtagWireMode::CJtag };
+   cmsisdap::RvBridge bridge{ jtag, swd, w.tap, modes, cmsisdap::BridgeMode::Auto, &wire };
+   bridge.init();
+   CHECK_FALSE(bridge.enabled());
+   CHECK(jtag.calls == std::vector<std::string>{ "init", "shift 75", "fini", "init" });
+   CHECK(swd.inits == 0);
+   CHECK(swd.sequences.empty());
+   CHECK(w.pins.inits == 0);
+}
+
+TEST_CASE("RV bridge: auto in 4-wire without a chain runs the SWD and WCH checks") {
+   FakeJtagPort jtag;
+   mupptest::FakeDapSwd swd;
+   swd.ack = cmsisdap::dap::ackNone;
+   Wire w;
+   FakeModeStore modes;
+   const FakeJtagWire wire{ cmsisdap::JtagWireMode::FourWire };
+   cmsisdap::RvBridge bridge{ jtag, swd, w.tap, modes, cmsisdap::BridgeMode::Auto, &wire };
+   bridge.init();
+   CHECK(bridge.enabled());
+   CHECK(swd.sequences == std::vector<uint16_t>{ 136 });
+   CHECK(w.pins.inits > 0);
 }

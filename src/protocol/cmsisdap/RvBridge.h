@@ -11,7 +11,10 @@
 // - On: the TAP.
 // - Auto: init() finds the port, see jtagChain(). The processor calls init() at
 //   the first JTAG command after DAP_Connect to JTAG, not at DAP_Connect. A
-//   change to auto keeps the port until then.
+//   change to auto keeps the port until then. In the JTAG wire mode cJTAG
+//   (JtagWire), only the JTAG chain check runs: the pins are TCKC and TMSC
+//   of a cJTAG target, which cannot answer SWD or WCH. The two TMSC edges of
+//   the WCH try are a cJTAG escape.
 //
 // The stored mode is the mode at power-up and after hostGone() (a USB
 // reset). storeMode() writes it to the BridgeModeStore: the settings page
@@ -46,12 +49,14 @@ class BridgeModeStore {
 
 class RvBridge final : public protocol::JtagPort, public Bridge {
    public:
-   // stored: the stored mode, the mode of the start
-   RvBridge(protocol::JtagPort &jtag, DapSwd &swd, RvDtmTap &tap, BridgeModeStore &store, BridgeMode stored)
+   // stored: the stored mode, the mode of the start. wire: the JTAG wire
+   // mode of jtag, nullptr for a 4-wire port only.
+   RvBridge(protocol::JtagPort &jtag, DapSwd &swd, RvDtmTap &tap, BridgeModeStore &store, BridgeMode stored, const JtagWire *wire = nullptr)
       : jtag_(jtag)
       , swd_(swd)
       , tap_(tap)
       , store_(store)
+      , wire_(wire)
       , mode_(stored)
       , stored_(stored)
       , on_(stored == BridgeMode::On) {
@@ -66,7 +71,9 @@ class RvBridge final : public protocol::JtagPort, public Bridge {
             on_ = false;
             return;
          }
-         on_ = !swdTarget() && tap_.probe();
+         // Wire mode auto after it selected cJTAG still runs the checks.
+         const bool cJtag = wire_ != nullptr && wire_->mode() == JtagWireMode::CJtag;
+         on_ = !cJtag && !swdTarget() && tap_.probe();
       }
       port().init();
    }
@@ -106,7 +113,8 @@ class RvBridge final : public protocol::JtagPort, public Bridge {
    }
    // Auto, in init(): in order, a JTAG chain on the real port, an SWD
    // target, then a WCH target on one wire or two wires
-   // (RvDtmTap::probe()). Only a WCH target selects the TAP.
+   // (RvDtmTap::probe()). Only a WCH target selects the TAP. In the wire
+   // mode cJTAG, only the JTAG chain.
    //
    // A JTAG chain: Test-Logic-Reset, then 64 bits of Shift-DR with TDI
    // high. TDO that stays high (the pull-up) or low is no chain. With a
@@ -120,6 +128,7 @@ class RvBridge final : public protocol::JtagPort, public Bridge {
    DapSwd &swd_;
    RvDtmTap &tap_;
    BridgeModeStore &store_;
+   const JtagWire *wire_;
    BridgeMode mode_;
    BridgeMode stored_;
    bool on_;

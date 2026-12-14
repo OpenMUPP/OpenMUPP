@@ -1292,6 +1292,12 @@ The steps are in this order. The first step that finds a target stops the search
    A target that answers selects the emulated TAP.
 4. No target: the port is the JTAG port of the board.
 
+On OpenMUPP v1 in the cJTAG wire mode (see [cJTAG](#cjtag)), only step 1 runs.
+The pins are then TCKC and TMSC of a cJTAG target, and this target cannot answer SWD or WCH.
+Also, the two TMSC edges of the WCH connect are a cJTAG escape.
+Thus with no chain, the port is the JTAG port of the board.
+In the auto wire mode, all the steps run, also when the wire detection selected cJTAG.
+
 Each step releases its pins before the next step. A JTAG chain is the exception: the JTAG port of the board stays started, and the host uses it.
 Thus the port starts only one time for each connect. On OpenMUPP v1 in cJTAG or auto wire mode, each port start runs the cJTAG start-up or the wire detection.
 The result stays until the next `DAP_Connect`, `DAP_Disconnect`, mode change or USB reset.

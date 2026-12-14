@@ -408,7 +408,12 @@ class VppSettingFlash final : public cmsisdap::VppSetting {
 };
 
 VppSettingFlash dapVppSetting;
-cmsisdap::RvBridge dapRvBridge{ targetJtag, dapSwd, dapRvTap, dapRvModeStore, BridgeModeFlash::load() };
+#if defined(MUPP_BOARD_OPENMUPPV1)
+const cmsisdap::JtagWire *const dapRvBridgeWire = &dapJtagWire;
+#else
+const cmsisdap::JtagWire *const dapRvBridgeWire = nullptr;
+#endif
+cmsisdap::RvBridge dapRvBridge{ targetJtag, dapSwd, dapRvTap, dapRvModeStore, BridgeModeFlash::load(), dapRvBridgeWire };
 #endif
 
 // VPP on J4 pin 19 (protocol/Vpp.h) for ID_DAP_Vendor5. Only a board with a
