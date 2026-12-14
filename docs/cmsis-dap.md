@@ -979,6 +979,9 @@ A Versaloon-only image has no `RetryStop`.
 
 `DAP_Connect` with port 2 releases the SWD pins and selects the JTAG engine. The JTAG engine starts at the first JTAG command.
 The JTAG engine is the one of the Versaloon image (`board::BoardJtag`).
+On OpenMUPP v1, all JTAG users go through `jtag::JtagModePort` (`src/jtag/JtagModePort.h`).
+It forwards to `board::BoardJtag` (4-wire) or to the cJTAG OScan1 engine on TCK and TMS/SWDIO (`board::BoardCJtag`).
+The mode is 4-wire. No command sets the cJTAG mode.
 On the boards with the fast path, it shifts whole bytes with SPI and DMA when the SPI rate is not above the request and is at least the bit-bang rate (see `src/jtag/JtagFastPath.h`).
 This starts at a TCK of 1125 kHz on the Mini and the CH32V307 boards. The other bits, and the slower rates, use GPIO bit-bang.
 `DAP_SWJ_Clock` sets TCK in kHz, rounded down, and at least 1 kHz.

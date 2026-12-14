@@ -69,6 +69,7 @@ add_executable(mupp-tests
         TestJtagRawBlock.cpp
         TestJtagBitBang.cpp
         TestOScan1Port.cpp
+        TestJtagModePort.cpp
         TestJtagFastPath.cpp
         TestSwdBlock.cpp
         TestSwdBitBang.cpp

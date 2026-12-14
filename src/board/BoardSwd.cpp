@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "board/BoardSwd.h"
+#if defined(MUPP_BOARD_OPENMUPPV1)
+#include "board/BoardCJtag.h"
+#endif
 #include "board/BoardTargetDrive.h"
 
-// The SWD engine, compiled with -O2 (CMakeLists.txt).
+// The SWD engine and the cJTAG engine on the SWD pins (board/BoardCJtag.h),
+// compiled with -O2 (CMakeLists.txt).
 template class swd::BitBangPort<board::SwdPins>;
+#if defined(MUPP_BOARD_OPENMUPPV1)
+template class jtag::OScan1Port<board::SwdPins>;
+#endif
 
 namespace board {
 
