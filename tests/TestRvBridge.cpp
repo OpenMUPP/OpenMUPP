@@ -485,8 +485,8 @@ TEST_CASE("RV bridge: auto with a JTAG chain is the real port") {
    cmsisdap::RvBridge bridge{ jtag, swd, w.tap, modes, cmsisdap::BridgeMode::Auto };
    bridge.init();
    CHECK_FALSE(bridge.enabled());
-   // The scan, then the port for the host. No SWD and no wire.
-   CHECK(jtag.calls == std::vector<std::string>{ "init", "shift 75", "fini", "init" });
+   // The scan, and the port stays started for the host. No SWD and no wire.
+   CHECK(jtag.calls == std::vector<std::string>{ "init", "shift 75" });
    CHECK(swd.inits == 0);
    CHECK(w.pins.inits == 0);
 }
@@ -578,7 +578,9 @@ TEST_CASE("RV bridge: auto finds the port again at each connect") {
    jtag.tdoFill = 0x55;
    bridge.init();
    CHECK_FALSE(bridge.enabled());
-   CHECK(jtag.calls.back() == "init");
+   CHECK(jtag.calls.back() == "shift 75");
+   bridge.fini();
+   CHECK(jtag.calls.back() == "fini");
 }
 
 TEST_CASE("RV bridge: auto while connected keeps the port") {

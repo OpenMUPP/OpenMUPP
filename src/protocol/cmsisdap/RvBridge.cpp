@@ -53,28 +53,21 @@ bool RvBridge::storeMode(BridgeMode mode) {
    return true;
 }
 
-bool RvBridge::detect() {
-   if(jtagChain() || swdTarget()) {
-      return false;
-   }
-   return tap_.probe();
-}
-
 bool RvBridge::jtagChain() {
    std::array<uint8_t, chainTms.size()> tdi{};
    tdi.fill(0xFF);
    std::array<uint8_t, chainTms.size()> tdo{};
    jtag_.init();
    const bool ok = jtag_.shift(chainScanBits, tdi, chainTms, tdo);
-   jtag_.fini();
-   if(!ok) {
-      return false;
-   }
    uint32_t ones = 0;
    for(uint32_t i = chainFirstBit; i < chainFirstBit + chainBits; ++i) {
       ones += (tdo[i / 8] >> (i % 8)) & 1u;
    }
-   return ones != 0 && ones != chainBits;
+   const bool chain = ok && ones != 0 && ones != chainBits;
+   if(!chain) {
+      jtag_.fini();
+   }
+   return chain;
 }
 
 bool RvBridge::swdTarget() {
