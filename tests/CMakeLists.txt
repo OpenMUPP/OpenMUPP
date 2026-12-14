@@ -87,6 +87,7 @@ add_executable(mupp-tests
         TestDapVppSetting.cpp
         TestDapVpp.cpp
         TestDapUartWire.cpp
+        TestDapJtagWire.cpp
         TestTargetPower.cpp
         TestVpp.cpp
         TestAvrIsp.cpp
