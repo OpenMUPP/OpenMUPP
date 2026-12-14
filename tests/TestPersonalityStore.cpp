@@ -144,7 +144,9 @@ TEST_CASE("The records of all settings are distinct and none is a subset of anot
    for(uint8_t code = 0; code < personality::maxPersonalities; ++code) {
       for(uint8_t mode = 0; mode < personality::bridgeModes; ++mode) {
          for(const bool vpp : { false, true }) {
-            records.push_back(PersonalityStore::recordOfCode(code, mode, vpp));
+            for(uint8_t wire = 0; wire < personality::jtagWireModes; ++wire) {
+               records.push_back(PersonalityStore::recordOfCode(code, mode, vpp, wire));
+            }
          }
       }
    }
@@ -431,4 +433,52 @@ TEST_CASE("The VPP setting on an empty page takes the active personality") {
    CHECK(store.storeVppWithoutAdapter(true, Personality::CmsisDap));
    CHECK(store.loadSettings() == Settings{ Personality::CmsisDap, personality::bridgeModeAuto, true });
    CHECK(store.load() == Personality::CmsisDap);
+}
+
+TEST_CASE("The records of the images before the JTAG wire mode give 4-wire") {
+   // The 24 records of the older images: personality, bridge mode, VPP setting
+   constexpr std::array<uint16_t, 24> older{ 0x0FF0, 0xF00F, 0x33CC, 0xCC33, 0x6699, 0x9966, 0x55AA, 0xAA55,
+                                             0xA55A, 0x5AA5, 0x3CC3, 0xC33C, 0x0F0F, 0xF0F0, 0x00FF, 0xFF00,
+                                             0x3333, 0xCCCC, 0x5555, 0xAAAA, 0x6666, 0x9999, 0x3C3C, 0xC3C3 };
+   for(std::size_t index = 0; index < older.size(); ++index) {
+      CAPTURE(index);
+      FakeFlashPage page;
+      page.content[0] = older[index];
+      const PersonalityStore store{ page };
+      const auto settings = store.loadSettings();
+      REQUIRE(settings.has_value());
+      CHECK(settings->jtagWireMode == personality::jtagWireFourWire);
+      // The same record as before
+      CHECK(PersonalityStore::recordOf(*settings) == older[index]);
+   }
+}
+
+TEST_CASE("The JTAG wire mode is stored with the other settings") {
+   FakeFlashPage page;
+   PersonalityStore store{ page };
+   constexpr uint8_t on = 1;
+   constexpr uint8_t cJtag = 1;
+   constexpr uint8_t automatic = 2;
+
+   // An empty page: the defaults with the active personality
+   CHECK(store.storeJtagWireMode(cJtag, Personality::CmsisDap));
+   CHECK(store.loadSettings() == Settings{ Personality::CmsisDap, personality::bridgeModeAuto, false, cJtag });
+   CHECK(page.content[0] == PersonalityStore::recordOf(Personality::CmsisDap, personality::bridgeModeAuto, false, cJtag));
+
+   // The other settings keep the wire mode
+   CHECK(store.storeBridgeMode(on, Personality::CmsisDap));
+   CHECK(store.storeVppWithoutAdapter(true, Personality::CmsisDap));
+   CHECK(store.store(Personality::Versaloon));
+   CHECK(store.loadSettings() == Settings{ Personality::Versaloon, on, true, cJtag });
+
+   // The wire mode keeps the other settings
+   CHECK(store.storeJtagWireMode(automatic, Personality::CmsisDap));
+   CHECK(store.loadSettings() == Settings{ Personality::Versaloon, on, true, automatic });
+   CHECK(store.storeJtagWireMode(personality::jtagWireFourWire, Personality::CmsisDap));
+   CHECK(store.loadSettings() == Settings{ Personality::Versaloon, on, true, personality::jtagWireFourWire });
+
+   // The same mode again writes nothing
+   const int programs = page.programs;
+   CHECK(store.storeJtagWireMode(personality::jtagWireFourWire, Personality::CmsisDap));
+   CHECK(page.programs == programs);
 }
