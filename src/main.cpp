@@ -108,10 +108,25 @@ board::BoardJtag boardJtag{ jtagPins, &serialService };
 #if defined(MUPP_BOARD_OPENMUPPV1)
 // The JTAG wire mode: 4-wire JTAG, or cJTAG (OScan1) on TCK and TMS/SWDIO.
 // Only a board with level shifters: TMSC changes its direction with
-// DIR_SWDIO. The mode is 4-wire.
+// DIR_SWDIO. The mode at the start is the stored mode (ID_DAP_Vendor7), in
+// each personality.
 static_assert(board::current.shifters.has_value(), "cJTAG needs DIR_SWDIO");
+
+// The stored JTAG wire mode: 4-wire in an image without the settings page
+jtag::WireMode storedJtagWireMode() {
+#if defined(MUPP_MULTI_PERSONALITY) || defined(MUPP_CMSIS_DAP_RV_BRIDGE)
+   static_assert(static_cast<uint8_t>(jtag::WireMode::Auto) + 1 == personality::jtagWireModes,
+                 "the JTAG wire modes of the settings page");
+   board::SettingsFlashPage page;
+   const auto settings = personality::PersonalityStore{ page }.loadSettings();
+   return static_cast<jtag::WireMode>(settings ? settings->jtagWireMode : personality::jtagWireFourWire);
+#else
+   return jtag::WireMode::FourWire;
+#endif
+}
+
 board::BoardCJtag boardCJtag{ swdPins, &serialService };
-jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag };
+jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag, storedJtagWireMode() };
 // The JTAG port of all JTAG users
 constexpr protocol::JtagPort &targetJtag = jtagModePort;
 #else
@@ -384,6 +399,43 @@ board::BoardVpp boardVpp{ boardPower };
 protocol::Vpp dapVpp{ boardVpp, busyWaitDelay, dapVppGate };
 cmsisdap::DapVpp dapVppCommand{ dapVpp };
 #endif
+#if defined(MUPP_BOARD_OPENMUPPV1)
+static_assert(static_cast<uint8_t>(cmsisdap::JtagWireMode::FourWire) == static_cast<uint8_t>(jtag::WireMode::FourWire) &&
+              static_cast<uint8_t>(cmsisdap::JtagWireMode::CJtag) == static_cast<uint8_t>(jtag::WireMode::CJtag) &&
+              static_cast<uint8_t>(cmsisdap::JtagWireMode::Auto) == static_cast<uint8_t>(jtag::WireMode::Auto),
+              "the JTAG wire modes of ID_DAP_Vendor7");
+
+// ID_DAP_Vendor7: the mode of jtagModePort, stored in the settings page with
+// the personality. A store stalls the CPU during the flash write, see
+// board/SettingsFlashPage.h.
+class JtagWireFlash final : public cmsisdap::JtagWire {
+   public:
+   void setMode(cmsisdap::JtagWireMode mode) override {
+      jtagModePort.setMode(static_cast<jtag::WireMode>(mode));
+   }
+   bool storeMode(cmsisdap::JtagWireMode mode) override {
+#if defined(MUPP_MULTI_PERSONALITY) || defined(MUPP_CMSIS_DAP_RV_BRIDGE)
+      board::SettingsFlashPage page;
+      return personality::PersonalityStore{ page }.storeJtagWireMode(static_cast<uint8_t>(mode), activePersonality);
+#else
+      static_cast<void>(mode);
+      return false;
+#endif
+   }
+   [[nodiscard]] cmsisdap::JtagWireMode storedMode() const override {
+      return static_cast<cmsisdap::JtagWireMode>(storedJtagWireMode());
+   }
+   [[nodiscard]] cmsisdap::JtagWireMode mode() const override {
+      return static_cast<cmsisdap::JtagWireMode>(jtagModePort.mode());
+   }
+   [[nodiscard]] std::optional<cmsisdap::JtagWireMode> wire() const override {
+      const auto wire = jtagModePort.wire();
+      return wire ? std::optional{ static_cast<cmsisdap::JtagWireMode>(*wire) } : std::nullopt;
+   }
+};
+
+JtagWireFlash dapJtagWire;
+#endif
 const cmsisdap::DeviceInfo dapInfo{
    .vendor = dapVendor,
    .product = dapProduct,
@@ -495,6 +547,9 @@ void startDap() {
    if(cmsisdap::UartWire *wire = uart::uartWire(); wire != nullptr) {
       dapProcessor.setUartWire(*wire);
    }
+#if defined(MUPP_BOARD_OPENMUPPV1)
+   dapProcessor.setJtagWire(dapJtagWire);
+#endif
 #if defined(CH32V30x_D8C)
    if constexpr(hasVpp) {
       dapProcessor.setVpp(dapVppCommand);
