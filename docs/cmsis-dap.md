@@ -1033,7 +1033,9 @@ The cJTAG start-up has two methods:
 The probe tries the command window first. It uses the escape method only when the command window gives no valid IDCODE.
 The hardware test shows only the command window. The escape method is not shown to work on hardware: it failed on the GD32VW553 (see [cJTAG hardware test](#cjtag-hardware-test)).
 
-A Test-Logic-Reset from the host stops the OScan1 mode of the target. Thus the probe runs the cJTAG start-up again at each Test-Logic-Reset. Each start-up takes about 50 ms.
+A Test-Logic-Reset from the host stops the OScan1 mode of the target. Thus, after a start-up with the command window, the probe runs the cJTAG start-up again at each Test-Logic-Reset.
+After a start-up with the escape method, the probe sends the Test-Logic-Reset to the target without a restart.
+Each start-up takes up to about 50 ms: the 25 000 wake-up clocks at 500 kHz. At a higher `DAP_SWJ_Clock` rate, the start-up is shorter.
 
 ### JTAG wire mode command
 
@@ -1130,7 +1132,8 @@ TI LAUNCHXL-CC1310 (Cortex-M3, ICEPick-C), TCKC and TMSC only, with `cc13x0-cjta
 - In `cjtag` mode and in `auto` mode, OpenOCD reads the ICEPick IDCODE `0x3b9be02f`, enables the CPU TAP and finds the Cortex-M3 r2p1. Halt, memory reads and resume pass.
 - In `auto` mode, the first connect after a power cycle selects cJTAG.
 - Connect, halt and reads pass from 5 kHz to 30 000 kHz requested. The measured TCKC in the OScan1 packets is about 2.1 MHz at 4000 kHz requested, and about 2.4 MHz at 30 000 kHz requested.
-- Flash at 4000 kHz and at 30 000 kHz requested: program and verify of the 4 KB sector at `0x1E000` in 2.4 s, a read-back, and an erase. The full flash after the test is equal to the backup.
+- Flash at 30 000 kHz requested: program and verify of the 4 KB sector at `0x1E000` in 2.4 s, a read-back, and an erase. The full flash after the test is equal to the backup.
+  An earlier test with the image of commit `af86bce` (`cjtag` mode only) gave the same result at 4000 kHz requested.
 - A capture of the on-board TI XDS110 probe gave the reference for the command window. The XDS110 sends no escapes.
 
 GigaDevice GD32VW553K-START (Nuclei N307, RISC-V), with the jumpers of the on-board GD-Link removed:
@@ -1144,7 +1147,7 @@ GigaDevice GD32VW553K-START (Nuclei N307, RISC-V), with the jumpers of the on-bo
 Auto mode on a target that is still in OScan1 (CC1310, a reconnect): the capture shows the reset escape first, then the 4-wire try, then the cJTAG start-up.
 During the 4-wire try, TMSC has clean levels (0.03 V and 3.26 V), with no sign of two drivers. A run without the reset escape was not recorded for comparison.
 
-Each Test-Logic-Reset restarts the cJTAG start-up (see above). On the CC1310, an OpenOCD connect with the RISC-V bridge in auto mode has 3 start-ups. On the GD32VW553, an OpenOCD connect has 4 start-ups. Each start-up takes about 50 ms.
+Each Test-Logic-Reset restarts the cJTAG start-up (see above). On the CC1310, an OpenOCD connect with the RISC-V bridge in auto mode has 3 start-ups. On the GD32VW553, an OpenOCD connect has 4 start-ups. Each start-up takes up to about 50 ms (see above).
 
 The test builds of the escape method showed 2 TMSC edges while TCKC was high, once at each port start. The cJTAG engine does not cause them.
 With the RISC-V bridge in auto mode, `RvBridge::init()` runs a JTAG chain check. When the check finds no chain (all ones), the bridge tries SWD and then the WCH wires on the same pins.
