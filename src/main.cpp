@@ -20,6 +20,10 @@
 #include "board/BoardGpio.h"
 #include "board/BoardIdSense.h"
 #include "board/BoardJtag.h"
+#if defined(MUPP_BOARD_OPENMUPPV1)
+#include "board/BoardCJtag.h"
+#include "jtag/JtagModePort.h"
+#endif
 #include "board/BoardPower.h"
 #include "board/BoardSwd.h"
 #include "board/BoardTargetDrive.h"
@@ -101,6 +105,18 @@ board::SwdPins swdPins;
 board::BoardSwd boardSwd{ swdPins, &serialService };
 board::JtagPins jtagPins;
 board::BoardJtag boardJtag{ jtagPins, &serialService };
+#if defined(MUPP_BOARD_OPENMUPPV1)
+// The JTAG wire mode: 4-wire JTAG, or cJTAG (OScan1) on TCK and TMS/SWDIO.
+// Only a board with level shifters: TMSC changes its direction with
+// DIR_SWDIO. The mode is 4-wire.
+static_assert(board::current.shifters.has_value(), "cJTAG needs DIR_SWDIO");
+board::BoardCJtag boardCJtag{ swdPins, &serialService };
+jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag };
+// The JTAG port of all JTAG users
+constexpr protocol::JtagPort &targetJtag = jtagModePort;
+#else
+constexpr protocol::JtagPort &targetJtag = boardJtag;
+#endif
 
 #endif
 
@@ -328,7 +344,7 @@ class VppSettingFlash final : public cmsisdap::VppSetting {
 };
 
 VppSettingFlash dapVppSetting;
-cmsisdap::RvBridge dapRvBridge{ boardJtag, dapSwd, dapRvTap, dapRvModeStore, BridgeModeFlash::load() };
+cmsisdap::RvBridge dapRvBridge{ targetJtag, dapSwd, dapRvTap, dapRvModeStore, BridgeModeFlash::load() };
 #endif
 
 // VPP on J4 pin 19 (protocol/Vpp.h) for ID_DAP_Vendor5. Only a board with a
@@ -377,7 +393,7 @@ const cmsisdap::DeviceInfo dapInfo{
 #if defined(MUPP_CMSIS_DAP_RV_BRIDGE)
 protocol::JtagPort *const dapJtag = &dapRvBridge;
 #else
-protocol::JtagPort *const dapJtag = &boardJtag;
+protocol::JtagPort *const dapJtag = &targetJtag;
 #endif
 cmsisdap::Processor dapProcessor{ dapSwd,
                                   boardGpio,
@@ -434,7 +450,7 @@ board::DebugWirePins debugWirePins;
 board::BoardDebugWire debugWireEngine{ debugWirePins, &serialService };
 board::BoardDebugWireTarget debugWireTarget{ debugWireEngine, avr::DwDevice{} };
 avr::Avr8Scope<board::BoardDebugWireTarget> debugWireScope{ debugWireTarget };
-avr::AvrJtagTarget avrJtagTarget{ boardJtag };
+avr::AvrJtagTarget avrJtagTarget{ targetJtag };
 avr::Avr8Scope<avr::AvrJtagTarget> avrJtagScope{ avrJtagTarget };
 avr::Avr8Select avr8Scope{ debugWireScope, avrJtagScope };
 const avr::ToolInfo edbgTool{
@@ -507,7 +523,7 @@ void startDap() {
 // --- Versaloon --------------------------------------------------------
 protocol::UsbToAll usbToAll{ busyWaitDelay };
 protocol::GpioBlock gpioBlock{ boardGpio };
-protocol::JtagRawBlock jtagRawBlock{ boardJtag };
+protocol::JtagRawBlock jtagRawBlock{ targetJtag };
 protocol::SwdBlock swdBlock{ boardSwd };
 protocol::PowerBlock powerBlock{ targetPower };
 const usb::UsbStack::VersaloonDeps versaloonDeps{
