@@ -1668,6 +1668,11 @@ The remaining firmware time is spread over the TAP emulation and the packet code
 A build with `-O2` for `DapJtag.cpp` and `RvDtmTap.cpp` did not make the sequences faster.
 The instruction cache misses are below 1%.
 
+Since #249, the firmware does not send each sequence to the port in a separate shift.
+`JtagDp` collects all sequences of one `DAP_JTAG_Sequence` command and sends them to the port in one shift.
+A command with more than 302 bits uses more than one shift.
+The sequence times above are from before this change, and they are not measured again.
+
 #### Flash test with OpenOCD
 
 The test uses the `ch32v` flash driver (see [Flash with OpenOCD](#flash-with-openocd)).

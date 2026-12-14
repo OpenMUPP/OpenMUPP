@@ -106,9 +106,27 @@ class JtagDp {
    // Reads IDCODE of the selected device. False on an RTCK timeout.
    [[nodiscard]] bool readIdcode(uint32_t &value);
 
-   // DAP_JTAG_Sequence: bitCount bits (1-64) with one TMS level. tdo gets
-   // the TDO bits when it is not empty.
-   [[nodiscard]] bool sequence(uint8_t bitCount, bool tms, art::span<const uint8_t> tdi, art::span<uint8_t> tdo);
+   // DAP_JTAG_Sequence: the sequences of a command go to the port in one
+   // shift. Each shift starts the port again, and on cJTAG this put a gap
+   // of some microseconds between the 1-bit sequences of a TAP move (#249).
+   // startSequences(), then addSequence() for each sequence that fits:
+   // bitCount bits (1-64) with one TMS level. Run the sequences before one
+   // that does not fit, then start again. After runSequences(), tdoBits()
+   // gives the TDO bits, with bit 0 the first bit of the run.
+   void startSequences() {
+      invalidate();
+      start();
+   }
+   [[nodiscard]] bool sequenceFits(uint8_t bitCount) const {
+      return bits_ + bitCount <= maxScanBits;
+   }
+   void addSequence(uint8_t bitCount, bool tms, art::span<const uint8_t> tdi);
+   [[nodiscard]] bool runSequences() {
+      return run();
+   }
+   // count bits (up to 32) from bit `first` of the last scan, first bit in
+   // bit 0
+   [[nodiscard]] uint32_t tdoBits(uint32_t first, uint32_t count) const;
 
    // DAP_SWJ_Sequence: bitCount bits (1-256) on TMS, TDI high.
    [[nodiscard]] bool tmsSequence(uint16_t bitCount, art::span<const uint8_t> data);
@@ -128,7 +146,6 @@ class JtagDp {
    void put(uint32_t value, uint32_t count, bool tms);
    void putOnes(uint32_t count, bool tms);
    [[nodiscard]] bool run();
-   [[nodiscard]] uint32_t tdoBits(uint32_t first, uint32_t count) const;
 
    protocol::JtagPort *port_;
    std::array<uint8_t, maxDevices> irLength_{};
