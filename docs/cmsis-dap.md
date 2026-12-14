@@ -1190,7 +1190,7 @@ The bridge adds about 6.4 KB to a `cmsis-dap` image.
 
 ### OpenOCD configs
 
-`etc/openocd/` has a config for each target family:
+`etc/openocd/` has a bridge config for each CH32V target family. The cJTAG configs are in [OpenOCD configs for cJTAG targets](#openocd-configs-for-cjtag-targets).
 
 | Config | Targets | Wire | `WORKAREASIZE` default |
 |---|---|---|---|
@@ -1198,7 +1198,7 @@ The bridge adds about 6.4 KB to a `cmsis-dap` image.
 | `ch32v00x-cmsis-dap.cfg` | CH32V002, CH32V004, CH32V005, CH32V006, CH32V007 | One wire | `0x1000` (4 KB, the CH32V002) |
 | `ch32v20x-cmsis-dap.cfg` | CH32V20x | Two wires | `0x2800` (10 KB, the CH32V203x6) |
 
-Each config sources `ch32v-cmsis-dap-bridge.cfg`. This file selects the adapter (`1209:0001`, JTAG) and creates the TAP and the `riscv` target.
+Each bridge config sources `ch32v-cmsis-dap-bridge.cfg`. This file selects the adapter (`1209:0001`, JTAG) and creates the TAP and the `riscv` target.
 The work area starts at `0x20000000`, without backup.
 The default `WORKAREASIZE` is the RAM of the smallest part. Set the RAM of your part before the config, for example 8 KB on the CH32V006:
 
@@ -1774,13 +1774,13 @@ The flash test uses a random image of 32 KiB, as in the JTAG hardware test. At 9
 Note: a switch while JTAG is connected starts the new port with an unknown TAP state (see [Bridge switch](#bridge-switch)).
 OpenOCD does not know this. Probably it uses the IR of the target from before the switch. The test did not capture the scans to confirm this.
 `jtag arp_init` resets the TAPs and scans the chain again. After it, OpenOCD and the target agree again.
-The configs in `etc/openocd/` switch the bridge only before the chain scan and at `shutdown`, so they do not have this problem.
+The bridge configs in `etc/openocd/` switch the bridge only before the chain scan and at `shutdown`, so they do not have this problem.
 
 #### Auto mode hardware test
 
 This step checks the port that the [auto mode](#auto-mode) selects for each type of target.
 No tool sends `ID_DAP_Vendor1` in the sessions: `mupp_probe.py bridge auto` sets the mode before each step.
-OpenOCD uses `interface/cmsis-dap.cfg` with its own TAP and target lines, not the configs in `etc/openocd/`, because these configs send `81 01`.
+OpenOCD uses `interface/cmsis-dap.cfg` with its own TAP and target lines, not the bridge configs in `etc/openocd/`, because these configs send `81 01`.
 
 | Item | Value |
 |---|---|
