@@ -126,7 +126,19 @@ jtag::WireMode storedJtagWireMode() {
 }
 
 board::BoardCJtag boardCJtag{ swdPins, &serialService };
-jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag, storedJtagWireMode() };
+
+// Auto: a cJTAG target from an earlier session stops to drive TMSC before
+// the 4-wire try
+void cJtagResetEscape() {
+   boardCJtag.resetEscape();
+}
+
+// Auto found no IDCODE on both wires
+void logNoJtagTarget() {
+   LOG_WARN(debug::appLog, "JTAG auto: no IDCODE in 4-wire and cJTAG, 4-wire");
+}
+
+jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag, storedJtagWireMode(), cJtagResetEscape, logNoJtagTarget };
 // The JTAG port of all JTAG users
 constexpr protocol::JtagPort &targetJtag = jtagModePort;
 #else

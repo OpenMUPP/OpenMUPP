@@ -9,7 +9,7 @@
 //
 // - Off: the real port.
 // - On: the TAP.
-// - Auto: init() finds the port, see detect(). The processor calls init() at
+// - Auto: init() finds the port, see jtagChain(). The processor calls init() at
 //   the first JTAG command after DAP_Connect to JTAG, not at DAP_Connect. A
 //   change to auto keeps the port until then.
 //
@@ -60,7 +60,13 @@ class RvBridge final : public protocol::JtagPort, public Bridge {
    void init() override {
       active_ = true;
       if(mode_ == BridgeMode::Auto) {
-         on_ = detect();
+         // A chain keeps the real port started: no second start-up, for
+         // example of cJTAG (jtag/JtagModePort.h).
+         if(jtagChain()) {
+            on_ = false;
+            return;
+         }
+         on_ = !swdTarget() && tap_.probe();
       }
       port().init();
    }
@@ -98,16 +104,16 @@ class RvBridge final : public protocol::JtagPort, public Bridge {
    protocol::JtagPort &port() {
       return on_ ? static_cast<protocol::JtagPort &>(tap_) : jtag_;
    }
-   // Auto: true when the TAP is the port. In order: a JTAG chain on the
-   // real port, an SWD target, then a WCH target on one wire or two wires
-   // (RvDtmTap::probe()). Only a WCH target selects the TAP. Each step
-   // releases its pins.
-   bool detect();
+   // Auto, in init(): in order, a JTAG chain on the real port, an SWD
+   // target, then a WCH target on one wire or two wires
+   // (RvDtmTap::probe()). Only a WCH target selects the TAP.
+   //
    // A JTAG chain: Test-Logic-Reset, then 64 bits of Shift-DR with TDI
-   // high. TDO that stays high (the pull-up) or low is no chain.
+   // high. TDO that stays high (the pull-up) or low is no chain. With a
+   // chain, the real port stays started. Else it is released.
    bool jtagChain();
    // An SWD target: the JTAG-to-SWD switch and a read of DPIDR with ACK OK.
-   // It then switches an SWJ-DP back to JTAG.
+   // It then switches an SWJ-DP back to JTAG. It releases its pins.
    bool swdTarget();
 
    protocol::JtagPort &jtag_;

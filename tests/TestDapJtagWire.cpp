@@ -19,7 +19,7 @@ using Bytes = std::vector<uint8_t>;
 using Calls = std::vector<std::string>;
 using cmsisdap::JtagWireMode;
 
-// Records init() and fini(). shift() gives TDO 0.
+// Records init() and fini(). shift() fills TDO with tdoFill.
 class FakePort final : public protocol::JtagPort {
    public:
    void init() override {
@@ -33,12 +33,13 @@ class FakePort final : public protocol::JtagPort {
    }
    bool shift(uint32_t /*bitCount*/, art::span<const uint8_t>, art::span<const uint8_t>, art::span<uint8_t> tdo) override {
       for(auto &byte : tdo) {
-         byte = 0;
+         byte = tdoFill;
       }
       return true;
    }
 
    Calls calls;
+   uint8_t tdoFill{ 0 };
 };
 
 // The JtagWire of main.cpp, with the stored mode in a variable
@@ -181,7 +182,9 @@ TEST_CASE("JTAG wire: a change restarts the active JTAG port") {
    CHECK(d.run(jtagSequence) == Bytes{ 0x14, 0x00 });
    CHECK(d.dap.connected());
 
-   // Auto restarts the port too, and then knows the wire
+   // Auto restarts the port too, and then knows the wire: a valid IDCODE
+   // on the 4-wire port
+   d.fourWire.tdoFill = 0xAA;
    CHECK(d.run({ vendor7, 2 }) == Bytes{ vendor7, ok, 2, 0 });
    CHECK(d.cJtag.calls == Calls{ "init", "fini" });
    CHECK(d.fourWire.calls == Calls{ "init", "fini", "init" });
