@@ -1043,9 +1043,30 @@ The response is `[0x87][status u8][mode u8][wire u8]`.
 - The TAP state and the IR are not known after a change. Put the TAP into a known state again, for example with Test-Logic-Reset.
 - When the host goes away (USB reset or unconfigure), the probe sets the stored mode.
 - A host that disconnects USB without `DAP_Disconnect` leaves the port active until the next connect or disconnect.
-- Auto mode does not detect cJTAG yet: it uses 4-wire. A later version adds the detection at each port start.
+- In auto mode, each port start finds the wire (see [Auto wire mode](#auto-wire-mode)).
 - `DAP_SWJ_Pins` on TMS and TCK writes the pins directly. In cJTAG mode, this can break the state of the cJTAG adapter of the target. The next port start runs the cJTAG start-up again.
 - The Versaloon personality uses the stored mode too. It has no command to change the mode.
+
+### Auto wire mode
+
+In auto mode, each JTAG port start finds the wire.
+A port start is the first JTAG command after `DAP_Connect`, a mode change on an active port, or a Versaloon `INIT`.
+The steps are in this order:
+
+1. 4-wire: the probe goes to Test-Logic-Reset and shifts 32 bits of DR with TDI low.
+   A valid IDCODE (bit 0 is 1, and not all ones) selects 4-wire.
+2. cJTAG: the probe runs the cJTAG start-up, then shifts 32 bits of DR from Run-Test/Idle.
+   A valid IDCODE selects cJTAG.
+3. No IDCODE: the probe uses 4-wire, and writes a warning to the debug log.
+
+The result stays until the next port start.
+Thus a host reset sequence during a session does not start the detection again.
+The `wire` byte of `ID_DAP_Vendor7` gives the result.
+
+- A target with BYPASS and no IDCODE gives no valid IDCODE. Auto mode then uses 4-wire. For a cJTAG target without IDCODE, set the mode to cJTAG.
+- The cJTAG escapes toggle TMS only while TCK is high, so a 4-wire TAP ignores them.
+- A TI ICEPick part (for example the CC1310) starts in 2-pin mode. With 4 wires connected, step 1 reads no IDCODE, and auto mode selects cJTAG. This is correct for a 2-wire connection. For a 4-wire connection with the OpenOCD procedure `ti_cjtag_to_4pin_jtag`, set the mode to 4-wire.
+- Without a cJTAG target, step 2 adds the cJTAG start-up to each port start (up to about 50 ms for the 25 000 wake-up clocks).
 
 ### Stored JTAG wire mode
 
@@ -1270,7 +1291,8 @@ The steps are in this order. The first step that finds a target stops the search
    A target that answers selects the emulated TAP.
 4. No target: the port is the JTAG port of the board.
 
-Each step releases its pins before the next step.
+Each step releases its pins before the next step. A JTAG chain is the exception: the JTAG port of the board stays started, and the host uses it.
+Thus the port starts only one time for each connect. On OpenMUPP v1 in cJTAG or auto wire mode, each port start runs the cJTAG start-up or the wire detection.
 The result stays until the next `DAP_Connect`, `DAP_Disconnect`, mode change or USB reset.
 Thus connect the target, and switch on its supply, before the first JTAG command.
 
