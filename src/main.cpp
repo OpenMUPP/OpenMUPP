@@ -125,8 +125,13 @@ jtag::WireMode storedJtagWireMode() {
 #endif
 }
 
+// Auto found no IDCODE on both wires
+void logNoJtagTarget() {
+   LOG_WARN(debug::appLog, "JTAG auto: no IDCODE in 4-wire and cJTAG, 4-wire");
+}
+
 board::BoardCJtag boardCJtag{ swdPins, &serialService };
-jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag, storedJtagWireMode() };
+jtag::JtagModePort jtagModePort{ boardJtag, boardCJtag, storedJtagWireMode(), logNoJtagTarget };
 // The JTAG port of all JTAG users
 constexpr protocol::JtagPort &targetJtag = jtagModePort;
 #else
