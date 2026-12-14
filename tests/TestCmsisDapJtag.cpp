@@ -237,11 +237,13 @@ class CheckedPort final : public protocol::JtagPort {
          std::any_of(tdo.begin(), tdo.end(), [](uint8_t byte) { return byte != 0; })) {
          ++violations;
       }
-      return port_.shift(bitCount, tdi, tms, tdo);
+      return port_.shift(bitCount, tdi, tms, tdo) && !fail;
    }
 
    int shifts{ 0 };
    int violations{ 0 };
+   // shift() returns false, as at an RTCK timeout
+   bool fail{ false };
 
    private:
    jtag::BitBangPort<Pins> port_;
@@ -468,6 +470,11 @@ TEST_CASE("DAP JTAG: DAP_JTAG_Sequence longer than one scan") {
    }
    CHECK(b.port.violations == 0);
    CHECK(b.chain.state == State::UpdateDr);
+   // A failed shift: the status is an error, and the TDO bytes are all there.
+   b.port.fail = true;
+   const auto failed = b.run(request);
+   CHECK(failed.size() == 2 + 40);
+   CHECK(failed[1] == 0xFF);
 }
 
 TEST_CASE("DAP JTAG: DAP_JTAG_Sequence needs a JTAG connection") {
