@@ -74,8 +74,8 @@ then also stores the mode in its settings page: it is the mode at power-up
 and after a USB reset, also in the Versaloon personality. A connected JTAG
 port restarts in the new mode. wire is the wire of the port: in auto, the
 result of the last port start (0xFF before it). Auto reads IDCODE in 4-wire,
-then in cJTAG, at each port start. Only OpenMUPP v1 has the command. See docs/cmsis-dap.md,
-"cJTAG".
+then in cJTAG, at each port start. Only OpenMUPP v1 has the command. See
+docs/cmsis-dap.md, "cJTAG".
 
 "power" switches the 3.3 V supply of the target and reads the target voltage.
 The script sends the vendor command ID_DAP_Vendor2 of the CMSIS-DAP personality
