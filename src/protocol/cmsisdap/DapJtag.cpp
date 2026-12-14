@@ -220,30 +220,12 @@ bool JtagDp::readIdcode(uint32_t &value) {
    return true;
 }
 
-bool JtagDp::sequence(uint8_t bitCount, bool tms, art::span<const uint8_t> tdi, art::span<uint8_t> tdo) {
-   invalidate();
-   // Byte copies, not put(): a copy bit by bit and the scan buffers took
-   // longer than the DMI scan of the RISC-V bridge (#114). The bits above
-   // bitCount are 0, as with put().
-   const std::size_t bytes = protocol::jtagRaw::byteCount(bitCount);
-   std::array<uint8_t, 8> tdiBytes{};
-   std::array<uint8_t, 8> tmsBytes{};
-   std::array<uint8_t, 8> tdoBytes{};
-   std::copy_n(tdi.begin(), bytes, tdiBytes.begin());
-   if(bitCount % 8 != 0) {
-      tdiBytes[bytes - 1] = static_cast<uint8_t>(tdiBytes[bytes - 1] & ((1u << (bitCount % 8)) - 1u));
+// put() copies bit by bit: slower than byte copies (#114), but it runs before
+// the shift and is small code. A shift for each sequence cost more (#249).
+void JtagDp::addSequence(uint8_t bitCount, bool tms, art::span<const uint8_t> tdi) {
+   for(uint32_t done = 0; done < bitCount; done += 8) {
+      put(tdi[done / 8], std::min<uint32_t>(8, bitCount - done), tms);
    }
-   if(tms) {
-      std::fill_n(tmsBytes.begin(), bytes, 0xFF);
-      if(bitCount % 8 != 0) {
-         tmsBytes[bytes - 1] = static_cast<uint8_t>((1u << (bitCount % 8)) - 1u);
-      }
-   }
-   if(!port_->shift(bitCount, { tdiBytes.data(), bytes }, { tmsBytes.data(), bytes }, { tdoBytes.data(), bytes })) {
-      return false;
-   }
-   std::copy_n(tdoBytes.begin(), std::min(bytes, tdo.size()), tdo.begin());
-   return true;
 }
 
 bool JtagDp::tmsSequence(uint16_t bitCount, art::span<const uint8_t> data) {

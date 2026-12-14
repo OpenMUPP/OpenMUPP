@@ -412,6 +412,64 @@ TEST_CASE("DAP JTAG: DAP_JTAG_Sequence moves the TAP and reads TDO") {
    CHECK(b.run({ 0x14, 0x02, 0x01, 0x00, 0x08 }) == V{ 0xFF });
 }
 
+TEST_CASE("DAP JTAG: the sequences of one DAP_JTAG_Sequence go in one shift") {
+   // Each port start costs time between the packets on the wire: cJTAG
+   // (#249). OpenOCD sends each TAP move as 1-bit sequences.
+   BasicBench<CheckedPort> b;
+   CHECK(b.run({ 0x02, 0x02 }) == V{ 0x02, 0x02 });
+   // Test-Logic-Reset, Run-Test/Idle, Select-DR-Scan, Capture-DR, Shift-DR
+   // one bit at a time, then 3, 28 and 1 bits of TDO (to Exit1-DR),
+   // Update-DR, Run-Test/Idle
+   const Bytes request{ 0x14, 0x0E,
+                        // 1 cycle each: TMS high 5 times, low, high, low, low
+                        0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x01, 0x00, 0x41, 0x00, 0x01, 0x00, 0x01, 0x00,
+                        // 3 cycles, TMS low, read TDO
+                        0x83, 0x00,
+                        // 28 cycles, TMS low, read TDO
+                        0x9C, 0x00, 0x00, 0x00, 0x00,
+                        // 1 cycle, TMS high, read TDO
+                        0xC1, 0x00,
+                        // 1 cycle each: TMS high, low
+                        0x41, 0x00, 0x01, 0x00 };
+   const int shifts = b.port.shifts;
+   CHECK(b.run(request) == cat({ { 0x14, 0x00 },
+                                 { static_cast<uint8_t>(dpIdcode & 0x07u) },
+                                 word((dpIdcode >> 3) & 0x0FFF'FFFFu),
+                                 { static_cast<uint8_t>(dpIdcode >> 31) } }));
+   CHECK(b.port.shifts - shifts == 1);
+   CHECK(b.port.violations == 0);
+   CHECK(b.chain.state == State::Idle);
+}
+
+TEST_CASE("DAP JTAG: DAP_JTAG_Sequence longer than one scan") {
+   BasicBench<CheckedPort> b;
+   CHECK(b.run({ 0x02, 0x02 }) == V{ 0x02, 0x02 });
+   // To Shift-DR, then 5 x 64 bits with TDO, then Exit1-DR and Update-DR:
+   // more bits than one scan of the JTAG-DP
+   Bytes request{ 0x14, 0x0A, 0x45, 0x00, 0x01, 0x00, 0x41, 0x00, 0x02, 0x00 };
+   Bytes tdi;
+   for(unsigned i = 0; i < 5; ++i) {
+      const Bytes data{ static_cast<uint8_t>(0x11 * i), 0x5A, 0xA5, 0x0F, 0xF0, 0x3C, 0xC3, static_cast<uint8_t>(i) };
+      request.push_back(0x80);
+      request.insert(request.end(), data.begin(), data.end());
+      tdi.insert(tdi.end(), data.begin(), data.end());
+   }
+   request.insert(request.end(), { 0x42, 0x00 });
+   const auto response = b.run(request);
+   REQUIRE(response.size() == 2 + 40);
+   CHECK(response[0] == 0x14);
+   CHECK(response[1] == 0x00);
+   CHECK(Bytes(response.begin() + 2, response.begin() + 10) == cat({ word(dpIdcode), word(bscIdcode) }));
+   // Both IRs hold IDCODE: a DR of 64 bits. TDO bit n + 64 is TDI bit n.
+   for(std::size_t bit = 0; bit + 64 < 5 * 64; ++bit) {
+      const unsigned out = (response[2 + (bit + 64) / 8] >> ((bit + 64) % 8)) & 1u;
+      const unsigned in = (tdi[bit / 8] >> (bit % 8)) & 1u;
+      CHECK(out == in);
+   }
+   CHECK(b.port.violations == 0);
+   CHECK(b.chain.state == State::UpdateDr);
+}
+
 TEST_CASE("DAP JTAG: DAP_JTAG_Sequence needs a JTAG connection") {
    Bench b;
    CHECK(b.run({ 0x14, 0x01, 0x88, 0x00 }) == V{ 0x14, 0xFF });

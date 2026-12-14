@@ -1309,26 +1309,49 @@ bool Processor::jtagSequence(PacketReader &in, PacketWriter &out) {
       out.set(statusPosition, statusError);
    } else {
       activatePort();
+      jtag_.startSequences();
    }
+   // A cycle count of 0 is 64 cycles. Bit 6: TMS. Bit 7: read TDO.
+   const auto bitCount = [](uint8_t info) -> uint8_t { return (info & 0x3Fu) == 0 ? 64 : (info & 0x3Fu); };
+   // The sequences in the scan buffers of the JTAG-DP, from `added` on
+   PacketReader added = in;
+   uint8_t addedCount = 0;
+   // One shift for the added sequences, then their TDO bits
+   const auto runAdded = [&] {
+      if(!jtag_.runSequences()) {
+         out.set(statusPosition, statusError);
+      }
+      for(uint32_t first = 0; addedCount != 0; --addedCount) {
+         const uint8_t info = added.u8();
+         const uint8_t bits = bitCount(info);
+         added.skip(protocol::jtagRaw::byteCount(bits));
+         for(uint32_t done = 0; (info & 0x80u) != 0 && done < bits; done += 8) {
+            out.u8(static_cast<uint8_t>(jtag_.tdoBits(first + done, std::min<uint32_t>(8, bits - done))));
+         }
+         first += bits;
+      }
+   };
    for(uint8_t i = 0; i < count; ++i) {
-      // A cycle count of 0 is 64 cycles. Bit 6: TMS. Bit 7: read TDO.
+      const PacketReader sequence = in;
       const uint8_t info = in.u8();
-      const std::size_t bits = (info & 0x3Fu) == 0 ? 64 : (info & 0x3Fu);
-      const std::size_t bytes = (bits + 7) / 8;
-      const auto tdi = in.bytes(bytes);
+      const uint8_t bits = bitCount(info);
+      const auto tdi = in.bytes(protocol::jtagRaw::byteCount(bits));
       if(!in.ok()) {
          return false;
       }
-      if(jtag) {
-         const bool capture = (info & 0x80u) != 0;
-         std::array<uint8_t, 8> tdo{};
-         if(!jtag_.sequence(static_cast<uint8_t>(bits), (info & 0x40u) != 0, tdi, { tdo.data(), capture ? bytes : 0 })) {
-            out.set(statusPosition, statusError);
-         }
-         if(capture) {
-            out.bytes({ tdo.data(), bytes });
-         }
+      if(!jtag) {
+         continue;
       }
+      if(!jtag_.sequenceFits(bits)) {
+         runAdded();
+         added = sequence;
+         jtag_.startSequences();
+      }
+      jtag_.addSequence(bits, (info & 0x40u) != 0, tdi);
+      ++addedCount;
+   }
+   if(addedCount != 0) {
+      runAdded();
    }
    return true;
 }
