@@ -60,6 +60,11 @@ file(GLOB_RECURSE PROJECT_HEADERS
         "src/*.hpp"
 )
 
+# A bench test of the SWIM wire (docs/swim.md, "Bench test"): each second,
+# the firmware sends the SWIM entry sequence and one ROTF. Debug builds of
+# BOARD=openmuppv1 only.
+option(MUPP_SWIM_BENCH "Send the SWIM entry sequence and one ROTF each second, for a bench test (Debug, openmuppv1 only)" OFF)
+
 # The images of the factory test rig (rig/), for the format target only
 file(GLOB_RECURSE RIG_SOURCES
         "rig/*.h"
@@ -302,6 +307,12 @@ if (CMAKE_CROSSCOMPILING)
     foreach (_file ${_mupp_dropped_files})
         list(FILTER MUPP_FIRMWARE_SOURCES EXCLUDE REGEX "${_file}$")
     endforeach ()
+    if (MUPP_SWIM_BENCH)
+        if (NOT BOARD STREQUAL "openmuppv1" OR CMAKE_BUILD_TYPE STREQUAL "Release")
+            message(FATAL_ERROR "MUPP_SWIM_BENCH: the SWIM bench test is for Debug builds of BOARD=openmuppv1 only. Set -DMUPP_SWIM_BENCH=OFF.")
+        endif ()
+        list(APPEND PROJECT_DEFINES MUPP_SWIM_BENCH)
+    endif ()
     if (MUPP_DEBUG_CDC)
         list(APPEND PROJECT_DEFINES MUPP_DEBUG_CDC)
     endif ()

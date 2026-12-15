@@ -270,6 +270,47 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
   A target that does not answer keeps the interrupts off for the time limit of the engine: 1 ms for each bit.
 - The SWIM wire uses the debug pins without the pin owner. The ST-Link interface (S4) adds the owner.
 
+### Bench test
+
+The CMake option `MUPP_SWIM_BENCH` gives a test of the wire without the ST-Link interface.
+Each second, the firmware sets NRST low, sends the entry sequence, reads `SWIM_CSR` with one `ROTF`, and releases NRST.
+The debug log shows one line for each test.
+The option is for `Debug` builds of `BOARD=openmuppv1` only.
+The test uses the debug pins without the pin owner. Thus no host tool may use the probe during the test.
+
+Equipment:
+
+- An OpenMUPP v1 and the pin header adapter (ID 8).
+- An STM8 target with an NRST pin, for example an STM8S003 board, with its own supply.
+- A logic analyser.
+
+Procedure:
+
+1. Build and flash the image:
+   ```sh
+   cmake --preset openmuppv1-debug -DMUPP_SWIM_BENCH=ON
+   cmake --build --preset openmuppv1-debug
+   ```
+2. Connect the target to the 1 × 4 ST SWIM header of the adapter: VDD to the target supply, SWIM, GND and NRST.
+3. Connect analyser channel 0 to the SWIM line at the target, and channel 1 to NRST. Set the trigger to the falling edge of NRST.
+4. Open the debug log: the CDC port or the debug UART (see [debug-log.md](debug-log.md)).
+5. Record one test. Export the digital data as CSV, and decode it:
+   ```sh
+   python3 tools/analysis/swim_frames.py <export>.csv
+   ```
+
+Expected result:
+
+| Item | Expected |
+|---|---|
+| Entry sequence | 1316.7 µs low, 4 periods at 750 Hz, 4 periods at 1500 Hz, as in [Activation](#activation) |
+| Sync frame | About 16 µs low (128 periods of the SWIM clock) |
+| `ROTF` | The decoder shows `LS ROTF ack=1 n=1 addr=0x007f80` and one data byte |
+| Probe bits | A 1 is about 0.38 µs low, a 0 is about 2.4 µs low (low speed) |
+| Debug log | `SWIM bench: enter 0, sync <cycles> cycles, ROTF 0, SWIM_CSR 0x<value>`. 0 is `Ok`. The sync is about 2300 cycles at 144 MHz. |
+
+The status numbers are those of `swim::SwimStatus`: 0 `Ok`, 1 `NoSync`, 2 `NoResponse`, 3 `Nack`, 4 `InvalidArgument`.
+
 ## Wire protocol (UM0470)
 
 ### Line
