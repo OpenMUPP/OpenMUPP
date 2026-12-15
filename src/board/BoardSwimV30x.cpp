@@ -40,11 +40,11 @@
 //   6). The other DMA1 users are the JTAG fast path (channels 4 and 5).
 //   TIM5 (SWO Manchester) is not used.
 //
-// The interrupts stay on. The timers and the DMA make all edges and
-// captures. The CPU only waits for the end. The release of the line in
-// drive() and releaseAndMeasure() is a short section with the interrupts
-// off: the pin must become an input before the sync frame of the target
-// (0.5 us after the release).
+// The timers and the DMA make all edges and captures. The interrupts are
+// off in transfer() from the first probe bit up to the release request
+// enable, and in the release of the line in drive() and
+// releaseAndMeasure(): the pin must become an input before the sync frame
+// of the target (0.5 us after the release). Else they stay on.
 template class swim::SwimEngine<board::SwimWire>;
 
 namespace board {
@@ -411,6 +411,11 @@ uint32_t SwimWire::transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow, 
    const TIM_TypeDef &rxTim = rxTimer();
    while(static_cast<uint16_t>(rxTim.CNT - rxTim.CH1CVR) < bit_) {
    }
+   // The interrupts stay off up to the release request enable: an
+   // interrupt there made the enable too late, and the transfer failed
+   // (OpenOCD on the bench). This is 27 us or less (10 bits, low speed,
+   // SWIM clock 8 MHz).
+   const uint32_t irq = lockIrq();
    // The pins become the timer outputs: the line high, DIR_SWDIO high.
    driven_ = false;
    Line::set();
@@ -423,13 +428,11 @@ uint32_t SwimWire::transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow, 
    // compare (bench test: at the end of the lead, not at the start of the
    // last bit of a longer frame). Thus the release request goes on in the
    // middle of the bit before the last bit, or after the lead in a frame of
-   // one bit. An interrupt before that point can make the request too late:
-   // the transfer then fails.
+   // one bit.
    const uint32_t lastStart = leadTicks + (txCount - 1u) * bit_;
    const uint32_t releaseAt = lastStart + release;
    while(cycleCount() - start < (txCount > 1u ? lastStart - bit_ / 2u : leadTicks + leadFlagCycles)) {
    }
-   const uint32_t irq = lockIrq();
    tim.INTFR = static_cast<uint16_t>(~TIM_CC2IF);
    tim.DMAINTENR = TIM_UDE | TIM_CC2DE;
    const bool inTime = cycleCount() - start < releaseAt;
