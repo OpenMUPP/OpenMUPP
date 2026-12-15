@@ -672,7 +672,7 @@ struct Bridge {
    mupptest::FakeDapGpio gpio;
    RunningPlatform platform;
    cmsisdap::DeviceInfo info;
-   cmsisdap::Processor dap;
+   cmsisdap::BulkProcessor dap;
    ScanLog log;
 };
 

@@ -43,7 +43,7 @@ struct Dap {
    mupptest::FakeDapGpio gpio;
    mupptest::FakeDapPlatform platform;
    cmsisdap::DeviceInfo info;
-   cmsisdap::Processor dap;
+   cmsisdap::BulkProcessor dap;
 };
 
 constexpr uint8_t vendor2 = 0x82;

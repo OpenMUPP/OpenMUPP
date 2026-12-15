@@ -57,6 +57,11 @@ class SwimFramesTest(unittest.TestCase):
         ev = [(0.0, 0), (1316.65e-6, 1), (2e-3, 0)]
         self.assertEqual(swim_frames.decode(swim_frames.bits(ev)), ['       0.000 us  low 1316.65 us'])
 
+    def test_ringing_is_removed(self):
+        # A 14 ns low and a 6 ns high before the falling edge of the header
+        ev = [(-1e-6, 1), (-20e-9, 0), (-6e-9, 1)] + wire((0, 3))
+        self.assertEqual(swim_frames.decode(swim_frames.bits(swim_frames.deglitch(ev))), ['       0.000 us  LS SRST ack=1'])
+
     def test_cold_capture(self):
         path = os.path.join(REPO, 'docs', 'swim-captures', 'openocd-connect-cold-wire.csv')
         out = swim_frames.decode(swim_frames.bits(swim_frames.edges(path, 1)))
