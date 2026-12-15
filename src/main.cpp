@@ -35,6 +35,9 @@
 #include "protocol/TargetPower.h"
 #include "uart/SerialBridge.h"
 #include "usb/UsbStack.h"
+#if defined(MUPP_SWIM_BENCH)
+#include "board/BoardSwim.h"
+#endif
 
 #if defined(MUPP_WITH_WCH_LINK)
 #include "board/BoardRvSwd.h"
@@ -902,6 +905,30 @@ void updateLeds(uint64_t nowMs, bool clockFromCrystal) {
    board::setLed(board::Led::Usb, usbStack.isConfigured());
 }
 
+#if defined(MUPP_SWIM_BENCH)
+// The SWIM bench test (docs/swim.md, "Bench test"): each second NRST low,
+// the entry sequence, one ROTF of SWIM_CSR, NRST released. It uses the
+// debug pins without the pin owner: no host tool may use the probe.
+void swimBench(uint64_t nowMs) {
+   static uint64_t nextMs = 2000;
+   if(nowMs < nextMs) {
+      return;
+   }
+   nextMs = nowMs + 1000;
+   static board::SwimWire wire;
+   static board::BoardSwim engine{ wire };
+   engine.connect();
+   engine.setReset(true);
+   const swim::SwimStatus entry = engine.enter();
+   uint8_t csr = 0;
+   const swim::SwimStatus read = entry == swim::SwimStatus::Ok ? engine.rotf(0x7F80, &csr, 1) : entry;
+   engine.setReset(false);
+   LOG_INFO(debug::appLog, "SWIM bench: enter %u, sync %u cycles, ROTF %u, SWIM_CSR 0x%02x", static_cast<unsigned>(entry),
+            static_cast<unsigned>(engine.syncCycles()), static_cast<unsigned>(read), static_cast<unsigned>(csr));
+   engine.disconnect();
+}
+#endif
+
 // On the STM32H5, a debugger reads zeros from the memory bus while the
 // core sleeps in WFI, and DBGMCU_CR has no DBG_SLEEP bit (#115).
 bool isDebuggerConnected() {
@@ -950,6 +977,9 @@ int main() {
       // Also without USB: the debug UART carries the log then
       debug::pollLog(usbStack);
       afterUsbPoll(nowMs);
+#if defined(MUPP_SWIM_BENCH)
+      swimBench(nowMs);
+#endif
       updateLeds(nowMs, clockFromCrystal);
       // The SysTick and the USB interrupt end the WFI.
       // Sleep only when no USB event waits. An event that came after the

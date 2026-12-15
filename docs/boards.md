@@ -46,6 +46,7 @@ The board definition holds all board-specific data:
   - `targetSupply`: the enable pins of the 3.3 V and 5 V target switches, their fault inputs and the 5 V sense input.
   - `vpp`: the DAC pin, the enable, on and pull-down pins, and the two sense inputs of the VPP supply.
   - `idSense`: the adapter ID and the board ID inputs.
+  - `swimCapture`: the SWIM input, a timer input on the SWDIO line (see [swim.md](swim.md#wire-of-the-openmupp-v1)).
 
   The other boards do not have these blocks.
 - `debugUart`: the UART of the debug log. Only OpenMUPP v1 has it: UART5 on PC12 (TX) and PD2 (RX). See [Debug log](debug-log.md#debug-uart).
@@ -263,7 +264,7 @@ The firmware must follow these rules when it adds these functions:
 | Power faults | `3V3_OUT_FAULT` PA11, `5V_OUT_FAULT` PA12 | Open-drain, active low, no external pull-up. Turn on the internal pull-ups. Turn off the switch when its fault line goes low. Keep USBFS off: PA11 and PA12 are its pins. |
 | High voltage (VPP) | `VPP_EN` PC14, `VPP_ON` PC15, `VPP_12V_ADJ` PA5 (DAC), `VPP_SENSE` PA4, `VPP_SENSE2` PC1, `VPP_PD` PC5 | Set the DAC before `VPP_EN`. Check `VPP_SENSE` before `VPP_ON`. Both `VPP_EN` and `VPP_ON` must be high. VPP is on J4 pin 19. See the sequence below. |
 | Adapter ID, board ID | `ADAPTER_ID` PB1, `BOARD_ID` PC2 (ADC) | Dividers. See [Adapters](#adapters) for the ID table. Analog inputs (no internal pull), longest ADC sample time. See [Adapter ID and board ID](#adapter-id-and-board-id). |
-| SWIM input | PA1 (TIM2_CH2) | R55 connects PA1 to SWDIO. Keep PA1 a floating input when SWIM does not run. |
+| SWIM input | PA1 (TIM2_CH2) | R55 connects PA1 to SWDIO. Keep PA1 a floating input when SWIM does not run. The SWIM wire captures the low time of each bit on it (see [swim.md](swim.md#wire-of-the-openmupp-v1)). |
 
 ### Adapters
 

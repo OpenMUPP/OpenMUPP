@@ -60,6 +60,11 @@ file(GLOB_RECURSE PROJECT_HEADERS
         "src/*.hpp"
 )
 
+# A bench test of the SWIM wire (docs/swim.md, "Bench test"): each second,
+# the firmware sends the SWIM entry sequence and one ROTF. Debug builds of
+# BOARD=openmuppv1 only.
+option(MUPP_SWIM_BENCH "Send the SWIM entry sequence and one ROTF each second, for a bench test (Debug, openmuppv1 only)" OFF)
+
 # The images of the factory test rig (rig/), for the format target only
 file(GLOB_RECURSE RIG_SOURCES
         "rig/*.h"
@@ -295,9 +300,19 @@ if (CMAKE_CROSSCOMPILING)
         list(APPEND _mupp_dropped_files "src/boot/BootloaderV30x\\.cpp" "src/board/BoardJtagFastV30x\\.cpp" "src/board/BoardRvSwdV30x\\.cpp"
                 "src/board/BoardIspV30x\\.cpp" "src/board/BoardDebugWireV30x\\.cpp" "src/swo/SwoReceiverV30x\\.cpp")
     endif ()
+    # The SWIM wire (TIM10, TIM2 and PA1): OpenMUPP v1 only
+    if (NOT BOARD STREQUAL "openmuppv1")
+        list(APPEND _mupp_dropped_files "src/board/BoardSwimV30x\\.cpp")
+    endif ()
     foreach (_file ${_mupp_dropped_files})
         list(FILTER MUPP_FIRMWARE_SOURCES EXCLUDE REGEX "${_file}$")
     endforeach ()
+    if (MUPP_SWIM_BENCH)
+        if (NOT BOARD STREQUAL "openmuppv1" OR CMAKE_BUILD_TYPE STREQUAL "Release")
+            message(FATAL_ERROR "MUPP_SWIM_BENCH: the SWIM bench test is for Debug builds of BOARD=openmuppv1 only. Set -DMUPP_SWIM_BENCH=OFF.")
+        endif ()
+        list(APPEND PROJECT_DEFINES MUPP_SWIM_BENCH)
+    endif ()
     if (MUPP_DEBUG_CDC)
         list(APPEND PROJECT_DEFINES MUPP_DEBUG_CDC)
     endif ()
@@ -403,14 +418,16 @@ if (CMAKE_CROSSCOMPILING)
     set(MUPP_SHARED_SOURCES ${MUPP_FIRMWARE_SOURCES})
     list(FILTER MUPP_SHARED_SOURCES EXCLUDE REGEX "src/main\\.cpp$")
     add_library(openmupp-objects OBJECT ${MUPP_SHARED_SOURCES})
-    # The JTAG, SWD, RISC-V debug wire, AVR ISP and debugWIRE engines are
-    # instantiated in these files (see board/BoardJtag.h, board/BoardSwd.h,
-    # board/BoardRvSwd.h, board/BoardIsp.h and board/BoardDebugWire.h).
+    # The JTAG, SWD, RISC-V debug wire, AVR ISP, debugWIRE and SWIM engines
+    # are instantiated in these files (see board/BoardJtag.h,
+    # board/BoardSwd.h, board/BoardRvSwd.h, board/BoardIsp.h,
+    # board/BoardDebugWire.h and board/BoardSwim.h).
     # They use -O2 instead of -Os. It comes after the -Os of
     # COMMON_OPTIONS, so it wins.
     set_source_files_properties(src/board/BoardJtag.cpp src/board/BoardJtagFast.cpp src/board/BoardJtagFastH5.cpp
             src/board/BoardJtagFastV30x.cpp src/board/BoardSwd.cpp src/board/BoardRvSwd.cpp src/board/BoardRvSwdH5.cpp
-            src/board/BoardRvSwdV30x.cpp src/board/BoardIspV30x.cpp src/board/BoardDebugWireV30x.cpp PROPERTIES COMPILE_OPTIONS -O2)
+            src/board/BoardRvSwdV30x.cpp src/board/BoardIspV30x.cpp src/board/BoardDebugWireV30x.cpp src/board/BoardSwimV30x.cpp
+            PROPERTIES COMPILE_OPTIONS -O2)
     # Apply unified build configuration
     target_link_libraries(openmupp-objects PUBLIC art-build-config art::core ${MUPP_VENDOR_LIBS})
     target_include_directories(openmupp-objects PUBLIC ${PROJECT_INCLUDE_DIRS})

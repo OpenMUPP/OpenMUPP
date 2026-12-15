@@ -54,8 +54,10 @@
 //                             Returns the count of measured bits: less
 //                             than rxCount on the time limit. There is no
 //                             gap between the sent bits and the measured
-//                             bits: the target starts its ACK about 0.6 us
-//                             after the last sent bit, and its next byte
+//                             bits: the target starts its ACK about 0.5 us
+//                             after the rising edge of a last sent 0 (about
+//                             3 us after its falling edge at low speed),
+//                             and its next byte
 //                             about 1.9 us after an ACK (capture). Thus the
 //                             board measures with hardware, armed before
 //                             the first sent bit, not with a poll. The

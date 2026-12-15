@@ -4,7 +4,7 @@ This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the
 SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
-Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)) and the ST-Link command processor (see [ST-Link processor](#st-link-processor)). It does not have the board code and the USB interface yet.
+Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)). It does not have the USB interface yet.
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -241,7 +241,7 @@ Rules of the engine:
 - On a NACK, the engine sends the frame again for up to 10 ms. On a `ROTF` byte with a wrong parity, it sends NACK, and the target sends the byte again.
 - When no target bit starts in 1 ms, the result is `NoResponse`. The target can then be inside a frame, so the caller sends a communication reset.
 - `transfer()` of the `Wire` type sends the probe bits, then measures the target bits. There is no gap between the two parts.
-  The target does not wait for the probe: it starts its ACK about 0.6 µs after the last probe bit, and its next `ROTF` byte about 1.9 µs after an ACK (capture `openocd-connect-warm`).
+  The target does not wait for the probe: it starts its ACK about 0.5 µs after the rising edge of a last probe bit 0 (about 3 µs after its falling edge at low speed, about 1.5 µs at high speed), and its next `ROTF` byte about 1.9 µs after an ACK (capture `openocd-connect-warm`).
   Thus the board measures the low times with hardware, and the engine sends an ACK and measures the next target byte in one call.
   Each call sends bits first. The engine never expects target bits at the start of a call.
 
@@ -249,6 +249,80 @@ The host tests (`tests/TestSwimEngine.cpp`) check the entry timing, the frames a
 The mock target sends each bit at its own time. A transfer that starts after a target bit started loses the bits, and the test fails.
 The tests also check that a `READMEM` of 6144 bytes at low speed takes less than 250 ms, with a gap of 2 µs between two transfers of the board.
 The test result is 218 ms.
+
+### Wire of the OpenMUPP v1
+
+`src/board/BoardSwim.h` and `src/board/BoardSwimV30x.cpp` give the `Wire` type on the OpenMUPP v1 (CH32V307).
+The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1) repository.
+
+| Function | Hardware |
+|---|---|
+| Probe bits | TIM10_CH4 on the SWDIO pin (PC11), with a DMA burst for each bit on DMA2 channel 11 (TIM10_UP). This is the timer and the DMA channel of the RISC-V one-wire frame. |
+| Line drive | TIM10_CH3 makes `DIR_SWDIO` (PC3). It is high while the probe sends, so the shifter drives the line push-pull and each rising edge is fast. |
+| Release | In the last sent bit, after its low time and half of its high time, `DIR_SWDIO` goes low. At the same time, the compare of TIM10_CH2 requests DMA2 channel 10, which writes `GPIOC_CFGHR`: PC11 becomes an input. The 2.2 kΩ pull-up keeps the line high. |
+| Target bits | TIM2 on PA1 (TI2, R55 connects PA1 to the SWDIO net). IC1 captures each falling edge, IC2 each rising edge. The request of CC2 on DMA1 channel 7 reads both captures with a DMA burst. The low time is the difference. |
+| NRST | The SRST pin (PB12) through Q1 |
+
+- TIM10 and TIM2 run at the core clock (144 MHz). Thus all times of the `Wire` type are core cycles.
+- The interrupts stay on during a transfer. The timers and the DMA make all edges and all captures, and the CPU only waits for the end.
+  The release in `drive()` and in the sync measurement is a section of some instructions with the interrupts off, because the target can start its sync frame 0.5 µs after the release.
+- The capture also sees the probe bits. A transfer starts the capture before its first bit and drops the first pairs.
+- A DMA request enable of a timer (`DMAINTENR`) is on only while its DMA channel is on.
+  The CH32V307 keeps a request that comes while the DMA channel is off. The channel then does the transfer when it is enabled.
+  Before this rule, the capture took a pair of an old edge of the entry sequence, and it did not see the sync frame (bench test).
+- TIM10 also sets `CC2IF` at update events, not only at the release compare. The bench test shows this at the end of the lead, while `CH2CVR` is above `ATRLR`.
+  Thus a transfer sets the request enable of the release in the middle of the bit before the last bit.
+  In a frame of one bit, it sets the enable 32 cycles after the lead. An interrupt before that point can make the enable too late. The transfer then fails.
+- A transfer starts its first probe bit one bit time or more after the last falling edge on the line (TIM2 `CNT` minus the last falling capture). Thus the probe does not send inside the last bit of the target, for example its ACK.
+- DMA channels: DMA2 channels 10 and 11 are also the channels of the RISC-V one-wire frame, which does not run at the same time.
+  DMA1 channel 7 is also the channel of USART2 TX, I2C1 RX and TIM4_UP. The firmware does not use them: SWO uses only the receiver of USART2 (DMA1 channel 6).
+  The other DMA1 users are the JTAG fast path (channels 4 and 5).
+  `TIM10_CH3` makes no DMA request, so DMA2 channel 9 stays with UART7 RX. SWIM does not use TIM5, the SWO timer.
+- The release DMA writes the full `GPIOC_CFGHR` (PC8 to PC15). The other pins keep their configuration, because only the main loop changes it, and the main loop waits in the transfer.
+- The SWIM wire uses the debug pins without the pin owner. The ST-Link interface (S4) adds the owner.
+
+### Bench test
+
+The CMake option `MUPP_SWIM_BENCH` gives a test of the wire without the ST-Link interface.
+Each second, the firmware sets NRST low, sends the entry sequence, reads `SWIM_CSR` with one `ROTF`, and releases NRST.
+The debug log shows one line for each test.
+The option is for `Debug` builds of `BOARD=openmuppv1` only.
+The test uses the debug pins without the pin owner. Thus no host tool may use the probe during the test.
+
+Equipment:
+
+- An OpenMUPP v1 and the pin header adapter (ID 8).
+- An STM8 target with an NRST pin, for example an STM8S003 board, with its own supply.
+  A target without an NRST pin, for example an STM8L050J3, also works. Then set the analyser trigger to the falling edge of channel 0.
+- A logic analyser.
+
+Procedure:
+
+1. Build and flash the image:
+   ```sh
+   cmake --preset openmuppv1-debug -DMUPP_SWIM_BENCH=ON
+   cmake --build --preset openmuppv1-debug
+   ```
+2. Connect the target to the 1 × 4 ST SWIM header of the adapter: VDD to the target supply, SWIM, GND and NRST.
+3. Connect analyser channel 0 to the SWIM line at the target, and channel 1 to NRST. Use a sample rate of 25 MS/s or more. Set the trigger to the falling edge of NRST.
+4. Open the debug log: the CDC port or the debug UART (see [debug-log.md](debug-log.md)).
+5. Record one test. Export the digital data as CSV, and decode it:
+   ```sh
+   python3 tools/analysis/swim_frames.py <export>.csv
+   ```
+
+Expected result:
+
+| Item | Expected |
+|---|---|
+| Entry sequence | 1316.7 µs low, 4 periods at 750 Hz, 4 periods at 1500 Hz, as in [Activation](#activation) |
+| Sync frame | About 16 µs low (128 periods of the SWIM clock) |
+| `ROTF` | The decoder shows `LS ROTF ack=1 n=1 addr=0x007f80` and one data byte |
+| Probe bits | A 1 is about 0.38 µs low, a 0 is about 2.4 µs low (low speed) |
+| Gaps | The next probe bit falls one bit time (2.75 µs) or more after the falling edge of each target ACK. The line has no short pulse at the release of the probe. |
+| Debug log | `SWIM bench: enter 0, sync <cycles> cycles, ROTF 0, SWIM_CSR 0x<value>`. 0 is `Ok`. The sync is about 2300 cycles at 144 MHz. |
+
+The status numbers are those of `swim::SwimStatus`: 0 `Ok`, 1 `NoSync`, 2 `NoResponse`, 3 `Nack`, 4 `InvalidArgument`.
 
 ## ST-Link processor
 
@@ -435,7 +509,7 @@ Two scripts decode the captures:
 | Script | Input | Output |
 |---|---|---|
 | [tools/analysis/usbpcap/stlink.py](../tools/analysis/usbpcap/stlink.py) | A `usbmon` pcapng and the USB device address | One line for each transfer with the command name. `--trace` prints the format of `tests/replay`. `--commands` prints only the commands, for a compare with a trace. |
-| [tools/analysis/swim_frames.py](../tools/analysis/swim_frames.py) | A Saleae Logic 2 digital CSV export of the SWIM line | The long low pulses and one line for each `SRST`, `ROTF` and `WOTF` command, with the count, the address and the data. |
+| [tools/analysis/swim_frames.py](../tools/analysis/swim_frames.py) | A Saleae Logic 2 digital CSV export of the SWIM line | The long low pulses and one line for each `SRST`, `ROTF` and `WOTF` command, with the count, the address and the data. The decoder removes pulses shorter than 50 ns (ringing on the line). |
 
 ## Open questions
 

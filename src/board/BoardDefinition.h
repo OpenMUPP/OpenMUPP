@@ -369,6 +369,9 @@ struct Definition {
    std::optional<TargetSupply> targetSupply = std::nullopt;
    std::optional<Vpp> vpp = std::nullopt;
    std::optional<IdSense> idSense = std::nullopt;
+   // The SWIM capture input (board/BoardSwim.h): a timer input that sees the
+   // SWDIO line, for the low time of each bit. Empty: the board has no SWIM.
+   std::optional<Pin> swimCapture = std::nullopt;
    // Add each new pin field to detail::allPins() too, else isValid() and
    // swjConfig() do not see it.
 
@@ -402,7 +405,7 @@ constexpr bool isValidPin(const Pin &pin) {
 }
 
 // All pins of a definition. Unused optional pins are empty.
-constexpr std::array<std::optional<Pin>, 43> allPins(const Definition &def) {
+constexpr std::array<std::optional<Pin>, 44> allPins(const Definition &def) {
    auto pinOf = [](const auto &opt) -> std::optional<Pin> { return opt ? std::optional<Pin>(opt->pin) : std::nullopt; };
    // The pin at member m of an optional block
    auto in = [](const auto &opt, auto m) -> std::optional<Pin> {
@@ -456,6 +459,7 @@ constexpr std::array<std::optional<Pin>, 43> allPins(const Definition &def) {
    in(def.vpp, &V::sense2),
    in(def.idSense, &IdSense::adapterId),
    in(def.idSense, &IdSense::boardId),
+   def.swimCapture,
    } };
 }
 

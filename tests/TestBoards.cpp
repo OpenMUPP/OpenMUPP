@@ -284,6 +284,9 @@ TEST_CASE("OpenMUPP v1 has the shifter, power, VPP and ID pins of docs/hardware.
    CHECK(board::adcChannelOf(V30x, v1.idSense->adapterId) == 9);
    CHECK(v1.idSense->boardId == Pin{ Port::C, 2 });
    CHECK(board::adcChannelOf(V30x, v1.idSense->boardId) == 12);
+
+   // SWIM: PA1 (TIM2_CH2) sees the SWDIO line
+   CHECK(v1.swimCapture == Pin{ Port::A, 1 });
 }
 
 TEST_CASE("allPins has the pins of the shifter, power, VPP and ID blocks") {
@@ -317,7 +320,8 @@ TEST_CASE("allPins has the pins of the shifter, power, VPP and ID blocks") {
                          v1.vpp->sense,
                          v1.vpp->sense2,
                          v1.idSense->adapterId,
-                         v1.idSense->boardId }) {
+                         v1.idSense->boardId,
+                         *v1.swimCapture }) {
       CAPTURE(static_cast<int>(pin.port));
       CAPTURE(static_cast<int>(pin.number));
       CHECK(has(pin));
