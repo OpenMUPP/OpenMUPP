@@ -175,6 +175,39 @@ target_compile_definitions(mupp-medbg-tests PRIVATE UNIT_TESTING MUPP_CMSIS_DAP_
 target_link_libraries(mupp-medbg-tests PRIVATE doctest::doctest etl::etl)
 doctest_discover_tests(mupp-medbg-tests)
 
+# SWIM on USB: the swim personality, and the ST-Link interface in the
+# cmsis-dap personality (MUPP_CMSIS_DAP_SWIM). The CMSIS-DAP USB tests
+# (TestCmsisDap.cpp) run here again with the interface and endpoint numbers of
+# this layout. The descriptor tests of the layout without SWIM stay in
+# mupp-tests. A separate binary, because the defines change the interface
+# numbers that the other tests use.
+add_executable(mupp-swim-tests
+        test_main.cpp
+        TestStLinkSwimUsb.cpp
+        TestCmsisDap.cpp
+        ../src/protocol/stlink/StLinkSwimProcessor.cpp
+        ../src/protocol/cmsisdap/DapJtag.cpp
+        ../src/protocol/cmsisdap/DapProcessor.cpp
+        ../src/protocol/cmsisdap/DapVpp.cpp
+        ../src/protocol/cmsisdap/RvDtmTap.cpp
+        ../src/protocol/cmsisdap/RvBridge.cpp
+        ../src/protocol/TargetPower.cpp
+        ../src/protocol/Vpp.cpp
+        ../src/protocol/avr/EdbgTransport.cpp
+        ../src/usb/CmsisDapFunction.cpp
+        ../src/usb/StLinkSwimFunction.cpp
+        ../dependencies/libArT/src/usb/Device.cpp
+        ../dependencies/libArT/src/usb/VendorBulkFunction.cpp
+        ../dependencies/libArT/src/usb/HidFunction.cpp
+)
+target_compile_options(mupp-swim-tests PRIVATE -O0 -g -Wall -Wextra)
+target_include_directories(mupp-swim-tests PRIVATE ../src ${PROJECT_BINARY_DIR} ../dependencies/libArT/src
+        ../dependencies/libArT/tests/usb ../dependencies/system-stm32/src)
+target_compile_definitions(mupp-swim-tests PRIVATE UNIT_TESTING MUPP_WITH_CMSIS_DAP MUPP_WITH_SWIM MUPP_MULTI_PERSONALITY
+        MUPP_CMSIS_DAP_SWIM)
+target_link_libraries(mupp-swim-tests PRIVATE doctest::doctest etl::etl)
+doctest_discover_tests(mupp-swim-tests)
+
 # The personality options of the firmware build (cmake/Personalities.cmake),
 # in script mode. Each case passes when the output matches <regex>: the result
 # line, or the text of the error or of the deprecation warning.
