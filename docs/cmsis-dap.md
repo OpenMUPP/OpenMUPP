@@ -2048,7 +2048,8 @@ Findings:
 ## UART hardware test
 
 `tools/hwtest/dap_uart_loopback_test.py` tests the `DAP_UART_*` commands on the dongle.
-pyOCD, OpenOCD and probe-rs do not use these commands, so the script sends them directly on interface 0.
+pyOCD, OpenOCD and probe-rs do not use these commands, so the script sends them directly on the CMSIS-DAP v2 interface.
+The script finds this interface by the endpoint `0x03`: interface 0, or interface 1 with `MUPP_CMSIS_DAP_SWIM` (see [swim.md](swim.md#layout-of-the-cmsis-dap-personality-with-swim)) or `MUPP_AVR_USB_ID=medbg`.
 It needs the pyusb Python package and Python 3.
 
 1. Write a `cmsis-dap` image or a multi image with `cmsis-dap`, and select the CMSIS-DAP personality.

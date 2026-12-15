@@ -420,6 +420,7 @@ The mask mode on a data address passed the hardware test: AVaRICE sends a data b
 
 `tools/hwtest/avr_data_break_test.py` tests the data breakpoints on the hardware.
 Load a test program that reads and writes a known SRAM address, and program OCDEN.
+The script finds the HID interface by its class, so it works with each USB layout.
 For each mode, the script resets the core, sets the data breakpoint and runs the core.
 It then shows the PC and the cause of the break event.
 A mode passes when a break event with cause 1 comes in the time limit.
