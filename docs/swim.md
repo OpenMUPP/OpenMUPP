@@ -5,6 +5,7 @@ SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
 Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
+The OpenMUPP v1 passed the hardware test on Linux with OpenOCD and stm8flash. The test did not examine NRST, Windows or macOS (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -455,6 +456,65 @@ The host tests (`tests/TestStLinkSwimUsb.cpp`, binary `mupp-swim-tests`) check t
 They also run OpenOCD sequences through the USB function on the fake USB controller of libArT.
 The CMSIS-DAP USB tests (`tests/TestCmsisDap.cpp`) run again in this binary, with the layout with SWIM.
 
+## Hardware test of the OpenMUPP v1
+
+Date: 2026-12-15. Firmware: `dev` at `2c66a59`.
+
+Equipment:
+
+- An OpenMUPP v1 with the pin header adapter. The target is on the 1 × 4 ST SWIM header.
+- An STM8L050J3 (SO8 package) on a breadboard, with an external 3.3 V supply. The target supply of the probe is off.
+- OpenOCD `0.12.0+dev-01707-gf7037392b` with `etc/openocd/openmupp-swim.cfg` and `target/stm8l.cfg`.
+- stm8flash `b2b5818`, pyOCD, probe-rs.
+- A logic analyser on the SWIM line, and the decoder `tools/analysis/swim_frames.py`.
+
+The STM8L050J3 has no NRST pin. Thus this test does not examine NRST, and NRST of the probe is not connected.
+OpenOCD uses `reset_config none`, and `reset halt` uses the SWIM `SRST` command.
+
+OpenOCD settings for the STM8L050J3 (8 KB flash, 256 bytes of data EEPROM at `0x1000`):
+
+```sh
+openocd -f etc/openocd/openmupp-swim.cfg \
+  -c "set FLASHEND 0x9fff; set EEPROMSTART 0x1000; set EEPROMEND 0x10ff" -f target/stm8l.cfg \
+  -c "reset_config none" -c "adapter speed 800"
+```
+
+When more than one probe is connected, add `-c "adapter serial <serial number>"` after the first `-f`.
+
+`adapter speed 363` gives low speed. `adapter speed 800` gives high speed: OpenOCD sets `HS` in `SWIM_CSR`.
+The stm8 target of OpenOCD has no flash bank. Thus `flash write_image` does not exist for it. `load_image` writes the flash, and `verify_image` compares it.
+
+Results:
+
+| Test | Image | Result |
+|---|---|---|
+| OpenOCD `init`, `halt`, `reg`, `mdb`, `mwb` (RAM) | `cmsis-dap` with SWIM | Pass at both speeds |
+| OpenOCD `load_image` and `verify_image` of an sdcc program (54 bytes) | `cmsis-dap` with SWIM | Pass at both speeds |
+| OpenOCD `reset halt`, `step`, hardware breakpoint, `resume`, `halt` | `cmsis-dap` with SWIM | Pass at both speeds. The program counter stops at the breakpoint. A counter in RAM increases between two halts. |
+| OpenOCD data EEPROM write with `mwb`, read back, write back the old value | `cmsis-dap` with SWIM | Pass at both speeds |
+| Frame speed on the wire | `cmsis-dap` with SWIM | 363 kHz: all 365 frames at low speed. 800 kHz: one low-speed frame (the `WOTF` that sets `HS`), then 371 frames at high speed. No NACK. |
+| GDB server of OpenOCD: `?`, `g`, `m`, `M`, `Z1`, `c`, `z1`, `D` | `cmsis-dap` with SWIM | Pass. The test used a GDB remote protocol client in Python, because no GDB with STM8 support was available. |
+| SWIM and CMSIS-DAP at the same time: SWIM first | `cmsis-dap` with SWIM | Pass. While OpenOCD has the SWIM interface, `DAP_Connect` replies port 0. After OpenOCD ends, `DAP_Connect` replies SWD. |
+| SWIM and CMSIS-DAP at the same time: CMSIS-DAP first | `cmsis-dap` with SWIM | Pass. While the CMSIS-DAP interface owns the pins, OpenOCD stops with `stlink_swim_enter_failed`. After `DAP_Disconnect`, OpenOCD connects. |
+| CMSIS-DAP v2 on interface 1 | `cmsis-dap` with SWIM | Pass. probe-rs shows `1209:0001-1`. pyOCD and OpenOCD `interface/cmsis-dap.cfg` find the probe. |
+| SWIM and the serial port at the same time | `swim` | Pass. The OpenOCD tests above pass at both speeds while a host writes to the serial port (126 KB in 25 s, no write timeout). No loopback was connected, so the test does not examine the data on the UART pins. |
+| stm8flash `-c stlinkv2`: read, write, verify 8 KB of flash, read the data EEPROM | `swim` with `MUPP_SWIM_ST_USB_ID=ON` | Pass |
+| stm8flash `-S` with the hexadecimal serial number | `swim` with `MUPP_SWIM_ST_USB_ID=ON` | Pass |
+| stm8flash speed | `swim` with `MUPP_SWIM_ST_USB_ID=ON` | The target has `HSIT` = 1 (`SWIM_CSR` = `a3`). stm8flash writes `b3` and sends `SPEED`. Then all 64 `ROTF` frames of a flash read are at high speed. No NACK. |
+| Interface claim of `mupp` (`mupp status`) on Linux | `cmsis-dap` with SWIM | Pass |
+
+Not tested:
+
+- NRST, and the status codes and the reset behaviour that need NRST. The target has no NRST pin.
+- Windows enumeration (WinUSB on both interfaces). No Windows computer was available.
+- The interface claim of `mupp` on Windows and macOS.
+- SWIM clocks other than about 8 MHz, and other STM8 devices.
+
+The tests found two faults of the wire. Both are fixed (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)):
+
+- The [bench test](#bench-test) found that the capture did not see the sync frame of the target.
+- This test found that an interrupt before the request enable of the release made a transfer fail. With OpenOCD on the `swim` image, 9 of 10 connections failed.
+
 ## Wire protocol (UM0470)
 
 ### Line
@@ -632,9 +692,14 @@ The [captures](swim-captures/README.md) answer these questions:
 | `GEN_RST` on the wire | The SWIM `SRST` command frame |
 | The reply of `READ_CAP` for SWIM version 7 | `00 01 02 07 00 00 00 00` |
 
+The [hardware test](#hardware-test-of-the-openmupp-v1) answers this question for OpenMUPP:
+
+| Question | Answer |
+|---|---|
+| The stm8flash high-speed path with `HSIT` = 1 | stm8flash reads `SWIM_CSR` = `a3`, writes `b3` (`HS` = 1) and sends `SPEED`. OpenMUPP then reads the flash at high speed. No capture of the real probe shows this path. |
+
 These questions are still open. The target of the captures has no NRST pin, so a target with NRST (for example the STM8S003) must answer them:
 
 1. The status codes when the target does not answer.
 2. The behaviour of the real probe after `RESET` at high speed.
-3. The stm8flash high-speed path with `HSIT` = 1.
-4. The rise time of the line. The analog data of the captures (3.125 MS/s) is too slow to measure it.
+3. The rise time of the line. The analog data of the captures (3.125 MS/s) is too slow to measure it.
