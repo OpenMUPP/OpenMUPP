@@ -5,7 +5,7 @@ SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
 Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
-The OpenMUPP v1 passed the hardware test with OpenOCD and stm8flash (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
+The OpenMUPP v1 passed the hardware test on Linux with OpenOCD and stm8flash. The test did not examine NRST, Windows or macOS (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -474,10 +474,12 @@ OpenOCD uses `reset_config none`, and `reset halt` uses the SWIM `SRST` command.
 OpenOCD settings for the STM8L050J3 (8 KB flash, 256 bytes of data EEPROM at `0x1000`):
 
 ```sh
-openocd -f etc/openocd/openmupp-swim.cfg -c "adapter serial DCC88CADF85060C739E339E3" \
+openocd -f etc/openocd/openmupp-swim.cfg \
   -c "set FLASHEND 0x9fff; set EEPROMSTART 0x1000; set EEPROMEND 0x10ff" -f target/stm8l.cfg \
   -c "reset_config none" -c "adapter speed 800"
 ```
+
+When more than one probe is connected, add `-c "adapter serial <serial number>"` after the first `-f`.
 
 `adapter speed 363` gives low speed. `adapter speed 800` gives high speed: OpenOCD sets `HS` in `SWIM_CSR`.
 The stm8 target of OpenOCD has no flash bank. Thus `flash write_image` does not exist for it. `load_image` writes the flash, and `verify_image` compares it.
@@ -508,10 +510,10 @@ Not tested:
 - The interface claim of `mupp` on Windows and macOS.
 - SWIM clocks other than about 8 MHz, and other STM8 devices.
 
-Two faults of the wire came from the bench test and from this test. Both are fixed:
+The tests found two faults of the wire. Both are fixed (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)):
 
-- The capture did not see the sync frame of the target (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)).
-- An interrupt before the request enable of the release made a transfer fail. With OpenOCD on the `swim` image, 9 of 10 connections failed.
+- The [bench test](#bench-test) found that the capture did not see the sync frame of the target.
+- This test found that an interrupt before the request enable of the release made a transfer fail. With OpenOCD on the `swim` image, 9 of 10 connections failed.
 
 ## Wire protocol (UM0470)
 
