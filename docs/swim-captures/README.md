@@ -66,15 +66,18 @@ python3 tools/analysis/swim_frames.py docs/swim-captures/<name>-wire.csv
 - After a power cycle, `GET_CURRENT_MODE` replies `00` (DFU). After `DFU_EXIT`, and after the `EXIT` of an earlier session, it replies `01` (mass storage).
 - `READ_CAP 01` replies `00 01 02 07 00 00 00 00`.
 - `READBUFSIZE` replies `00 18`: 6144, little-endian.
-- `ENTER_SEQ` stays busy for about 16 ms (four `READSTATUS` replies `01`, then `00`).
+- `ENTER_SEQ` is busy for less than about 10 ms. The entry sequence takes 9.35 ms on the wire.
+  OpenOCD polls after 1, 2, 4 and 8 ms, so it sees the OK status after about 16 ms. stm8flash polls every 10 ms and sees it at the second `READSTATUS`.
 - `RESET` and `GEN_RST` are busy for one `READSTATUS` or less.
-- While a `READMEM` or a `WRITEMEM` is busy, the status reply is `01` and bytes 1 to 3 hold the number of bytes done, as a 24-bit little-endian value. Example: `01 1e 01 00` (286), then `00 00 18 00` (6144, done).
+- While a `READMEM` or a `WRITEMEM` is busy, the status reply is `01`.
+  Bytes 1 to 3 hold the number of bytes done, as a 24-bit little-endian value. Example: `01 1e 01 00` (286), then `00 00 18 00` (6144, done).
 - One `READMEM` of 6144 bytes passes (`stm8flash-read-flash`, `stm8flash-write-unchanged`).
 - OpenOCD writes `SWIM_CSR` itself: `WRITEMEM 0001 00007f80 b0` comes directly after `ENTER_SEQ` and before `SPEED 01`. Then OpenOCD sends `DEASSERT_RESET`.
-- stm8flash writes `SWIM_CSR` = `a1` after `ENTER_SEQ`. `SWIM_CSR` reads `a1` ten times, so `HSIT` stays 0. stm8flash then sends `RESET` and stays at low speed.
+- stm8flash writes `SWIM_CSR` = `a1` after `ENTER_SEQ`. `SWIM_CSR` reads `a1` in all 11 reads, so `HSIT` stays 0. stm8flash then sends `RESET` and stays at low speed.
 - For a write, stm8flash reads the full flash range of the image first. It writes only the blocks that are different. In `stm8flash-write-unchanged`, no block is different, so stm8flash writes no block.
 - In `stm8flash-write-block`, stm8flash writes one 64-byte block at `0x9fc0` with standard programming (`FLASH_CR2` = `01`, `FLASH_NCR2` = `fe`). The `WRITEMEM` command holds the first 8 bytes. A second OUT transfer holds the other 56 bytes.
-- stm8flash ends with `SWIM_CSR` = `a5` (`RST` set), `GEN_RST` and `EXIT`.
+- After a write, stm8flash ends with `SWIM_CSR` = `a5` (`RST` set), `GEN_RST` and `EXIT`. After a read, it sends only `EXIT`.
+- A `READMEM` of 6144 bytes at low speed takes 224 ms on the real probe, about 36 µs for each byte.
 
 ### Wire
 
@@ -86,7 +89,7 @@ The entry sequence, from `openocd-connect-cold-wire.csv`:
 | Four periods at 750 Hz | 666.7 µs high, 666.7 µs low |
 | Four periods at 1500 Hz | 333.3 µs high, 333.3 µs low. The fourth low ends the sequence. |
 | Sync frame of the target | It starts 31.4 µs after the last rising edge. It is 16.13 µs low: 128 periods of a 7.94 MHz SWIM clock. |
-| First command | `WOTF` of `SWIM_CSR` at low speed, 6.3 ms after the sync frame |
+| First command | `WOTF` of `SWIM_CSR` at low speed. The gap after the sync frame depends on the poll interval of the host: 6.3 ms with OpenOCD, 0.9 ms with stm8flash. |
 
 - The real probe follows the sequence in the OpenOCD comment (1.3 ms, 750 Hz, 1.5 kHz). It does not follow UM0470 (16 µs, 1 kHz, 2 kHz).
 - When SWIM is already active (`openocd-connect-warm-wire.csv`), the target sees each long low of the entry sequence as a communication reset. It replies to each one with a sync frame of 16.1 µs, 0.5 µs after the probe releases the line.
@@ -94,7 +97,7 @@ The entry sequence, from `openocd-connect-cold-wire.csv`:
 - `GEN_RST` on the wire is the SWIM `SRST` command frame. NRST does not change.
 - `ASSERT_RESET` (stm8flash) holds NRST low for about 20 ms, until `DEASSERT_RESET`. OpenOCD sends only `DEASSERT_RESET`, so NRST does not change in the OpenOCD captures.
 - The probe splits a `READMEM` into `ROTF` frames of 128 bytes. A `WRITEMEM` of 64 bytes is one `WOTF`.
-- Low time of a probe bit: 1 is 0.36 to 0.38 µs at both speeds. 0 is 2.38 to 2.46 µs at low speed and 0.86 to 0.90 µs at high speed.
+- Low time of a probe bit: 1 is 0.36 to 0.39 µs at both speeds. 0 is 2.37 to 2.48 µs at low speed and 0.86 to 0.91 µs at high speed.
 - Low time of a target bit: 1 is 0.23 to 0.24 µs at both speeds. 0 is 2.51 µs at low speed (20 periods of about 7.97 MHz) and 0.99 to 1.00 µs at high speed (8 periods).
 - The probe bits do not have the 2-period and 20-period low times of UM0470. The target accepts them, because it decodes the bit from the number of samples low (see [Bit format](../swim.md#bit-format)).
 - At high speed, OpenOCD writes `HS` without a check of `HSIT`, and the target accepts it.

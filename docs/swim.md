@@ -1,6 +1,7 @@
 # STM8 SWIM with the ST-Link protocol (draft)
 
 This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the SWIM wire protocol between the probe and an STM8 target.
+SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
 Status: draft. No firmware implements the protocol yet.
@@ -60,7 +61,7 @@ The firmware must accept the data packets directly after the command packet.
 | `GET_VERSION` | `f1` | 6 bytes | See [Version reply](#version-reply). |
 | `DEBUG_EXIT` | `f2 21` | None | The host sends it only when the mode is `02` (debug). |
 | `DFU_EXIT` | `f3 07` | None | stm8flash sends it when the mode is `00`, `01` or `04`. OpenOCD sends it when the mode is `00`. |
-| `GET_CURRENT_MODE` | `f5` | 2 bytes: mode, then `00` | See [Modes](#modes). |
+| `GET_CURRENT_MODE` | `f5` | 2 bytes: mode, then 1 byte (`00`; `01` on the real probe after a power cycle) | See [Modes](#modes). The hosts ignore the second byte. |
 | `GET_TARGET_VOLTAGE` | `f7` | 8 bytes: two u32 little-endian ADC values | OpenOCD sends it only when the JTAG version is 13 or more. stm8flash does not send it. |
 
 ### SWIM commands (`f4`)
@@ -125,14 +126,14 @@ For the hosts, a JTAG version of 0 means "no SWD and no JTAG". OpenOCD then refu
 | Code | Name | OpenOCD | stm8flash |
 |---|---|---|---|
 | `00` | OK | `ERROR_OK` | Done |
-| `01` | Busy | `ERROR_WAIT`: read the status again after 1, 2, 4, … ms | Read the status again after 10 ms |
-| `04` | No response | `ERROR_FAIL`, debug message only | Error "SWIM error 0x04" after 4 equal replies |
-| `05` | Bad state | `ERROR_FAIL`, debug message only | Error after 4 equal replies |
-| Other | | `ERROR_FAIL`, debug message only | Error after 4 equal replies |
+| `01` | Busy | `ERROR_WAIT`: read the status again after 1, 2, 4, … 128 ms. After 8 retries (about 255 ms) the access fails. | Read the status again after 10 ms |
+| `04` | No response | `ERROR_FAIL`, debug message only | Error "SWIM error 0x04" after 5 equal replies |
+| `05` | Bad state | `ERROR_FAIL`, debug message only | Error after 5 equal replies |
+| Other | | `ERROR_FAIL`, debug message only | Error after 5 equal replies |
 
 The names of `04` and `05` come from stm8flash. stm8flash marks `05` with "??".
 
-OpenOCD reads only byte 0. stm8flash compares all 4 bytes of two replies in sequence. When 4 replies in sequence are equal and not OK, stm8flash stops with an error.
+OpenOCD reads only byte 0. stm8flash compares all 4 bytes of two replies in sequence. When 5 replies in sequence are equal and not OK, stm8flash stops with an error.
 Thus with stm8flash, bytes 1 to 3 must change while the probe is busy, or the operation must end in less than about 40 ms.
 
 On the real ST-Link/V2, bytes 1 to 3 hold the number of bytes done, as a 24-bit little-endian value (capture).
@@ -188,14 +189,14 @@ If OpenOCD stops without the shutdown (for example after a crash), the probe doe
 7. `ENTER_SEQ` and status.
 8. `WRITEMEM 0001 00007f80 a1` and status: `SAFE_MASK`, `SWIM_DM` and `PRI`.
 9. `DEASSERT_RESET` and status, then a wait of 1 ms.
-10. High speed: read `SWIM_CSR` until `HSIT` is 1 (10 tries, 500 µs between them), `RESET` and status.
+10. High speed: read `SWIM_CSR` until `HSIT` is 1 (up to 11 reads, 500 µs between them), `RESET` and status.
     If `HSIT` is 1: `WRITEMEM 0001 00007f80 (csr | 10)`, then `SPEED 01`.
 
 stm8flash reads one byte with `READMEM 0001 addr32`, status, `READBUF` (1 byte).
 It writes a flash block with `WRITEMEM len16 addr32` and the block data, then it reads `FLASH_IAPSR` until `EOP` is 1.
-At the end, stm8flash writes `SWIM_CSR` with `RST` set, then it sends `GEN_RST` and `EXIT`.
+After a write, stm8flash writes `SWIM_CSR` with `RST` set, then it sends `GEN_RST` and `EXIT`. After a read, it sends only `EXIT`.
 
-The captures `stm8flash-*` show this sequence. On the STM8S001J3, `HSIT` stays 0 for all 10 tries, so stm8flash sends `RESET` and stays at low speed.
+The captures `stm8flash-*` show this sequence. On the STM8S001J3, `HSIT` stays 0 in all 11 reads, so stm8flash sends `RESET` and stays at low speed.
 Before a write, stm8flash reads the full address range of the image, in parts of up to 6144 bytes. It then writes only the blocks that are different.
 
 ## Firmware behaviour
@@ -211,10 +212,11 @@ A rule with the mark "(open)" has no capture.
 | `RESET` | Hold the line low for 16.6 µs, then wait for the sync frame. The communication reset sets `HS` = 0 in the target (UM0470 section 3.6). After the sync frame, use the low speed. (open: the real probe at high speed after `RESET`) |
 | `GEN_RST` | Send the SWIM `SRST` command frame. Do not change NRST. |
 | Status bytes 1–3 | Bytes 1 to 3 hold the number of bytes done, as a 24-bit little-endian value. The reply then changes while busy, and stm8flash does not stop on a long read. |
-| `READMEM` | The probe must read all `len` bytes before the status is OK. OpenOCD sends `READBUF` only after an OK status, and it cannot get an error after `READBUF`. Thus the probe needs a read buffer of 6144 bytes. The real probe reads in `ROTF` frames of 128 bytes. |
-| `WRITEMEM` | The probe can send WOTF frames while the data packets come in. The OUT endpoint NAKs while a frame runs. The status after the last byte reports an error. A buffer is not necessary. |
+| `READMEM` | The probe must read all `len` bytes before the status is OK. OpenOCD sends `READBUF` only after an OK status, and it cannot get an error after `READBUF`. Thus the probe needs a read buffer of 6144 bytes. The real probe reads in `ROTF` frames of 128 bytes (see [Commands](#commands-1)). |
+| Access time | A `READMEM` or `WRITEMEM` of 6144 bytes must end in less than about 250 ms, also at low speed. Otherwise OpenOCD stops the poll after 8 retries, and the access fails. The real probe needs 224 ms for a `READMEM` of 6144 bytes at low speed, about 36 µs for each byte. Thus keep the gaps between frames as small as on the real probe. |
+| `WRITEMEM` | The probe can send WOTF frames while the data packets come in. The OUT endpoint NAKs while a frame runs. The status after the last byte reports an error (open: no capture has a NACK). A buffer is not necessary. |
 | `READBUFSIZE` | Reply 6144 (`00 18`). |
-| Pin ownership | Take the target pins at `ENTER`. Give them back at `EXIT` and at USB reset. While another function has the pins, the status after `ENTER_SEQ` and after each later command is `05`. |
+| Pin ownership | Take the target pins at `ENTER`. Give them back at `EXIT` and at USB reset. While another function has the pins, the status after `ENTER_SEQ` and after each later command is `05`. This is an OpenMUPP decision, not a behaviour of the real probe. |
 
 ## Wire protocol (UM0470)
 
@@ -225,7 +227,7 @@ The rise time must be less than one sample period (100 ns ±4 % at a 10 MHz SWIM
 
 ### SWIM clock
 
-After the activation, the HSI is 16 MHz and the SWIM clock is HSI/2 = 8 MHz.
+After the activation, the HSI (high-speed internal RC oscillator) is 16 MHz and the SWIM clock is HSI/2 = 8 MHz.
 Some STM8 devices have `CLK_SWIMCCR` (product dependent address, `0x50cd` in UM0470). With `SWIMCLK` = 1, the SWIM clock is not divided by 2. UM0470 does not recommend it.
 The timing table of UM0470 (Table 3) uses a SWIM clock of 10 MHz.
 
@@ -233,7 +235,7 @@ The timing table of UM0470 (Table 3) uses a SWIM clock of 10 MHz.
 
 1. Optional: NRST low. The SWIM can become active while NRST is low.
 2. SWIM low for 16 µs.
-3. Four pulses at 1 kHz, then four pulses at 2 kHz. The target detects the ratio of the two frequencies, so the LSI frequency does not matter. The sequence starts and ends with the line high.
+3. Four pulses at 1 kHz, then four pulses at 2 kHz. The target detects the ratio of the two frequencies, so the frequency of the LSI (low-speed internal RC oscillator) does not matter. The sequence starts and ends with the line high.
 4. The HSI starts. The target sends a sync frame: 128 SWIM clock periods low (16 µs at 8 MHz). An advanced host can measure the HSI with this frame.
 5. The host keeps the line high for at least 300 ns.
 6. The host writes `0xa0` to `SWIM_CSR` (`SAFE_MASK`, `SWIM_DM`).
@@ -249,7 +251,7 @@ The real ST-Link/V2 sends a different entry sequence (capture `openocd-connect-c
 2. Four periods at 750 Hz: 666.7 µs high, 666.7 µs low.
 3. Four periods at 1500 Hz: 333.3 µs high, 333.3 µs low. The probe then releases the line.
 4. The target starts the sync frame 31.4 µs after the last rising edge. The sync frame is 16.13 µs low: 128 periods of a 7.94 MHz SWIM clock.
-5. The probe sends the first frame 6.3 ms after the sync frame.
+5. The host sends the first `WRITEMEM` after `ENTER_SEQ` is OK. Thus the gap to the first frame depends on the poll interval of the host: 6.3 ms with OpenOCD, 0.9 ms with stm8flash.
 
 When the SWIM is already active, the target sees each long low of the entry sequence as a communication reset.
 It replies to each one with a sync frame (capture `openocd-connect-warm`).
