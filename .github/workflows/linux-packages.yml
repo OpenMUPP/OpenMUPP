@@ -90,7 +90,8 @@ jobs:
           path: src
           persist-credentials: false
       # apt and dnf install the recommended PySide6 package where the distribution has it.
-      # apt does not upgrade installed packages for a recommend, so first upgrade the image like a user's system (#245).
+      # apt 3 (solver3) does not upgrade installed packages for a recommend,
+      # so first upgrade the image like a user's system (#245).
       - name: Install the package
         run: |
           if command -v apt-get >/dev/null; then
