@@ -275,6 +275,15 @@ build-openmuppv1-dual:
     VARIANT: -dual
   artifacts: null
 
+# The image with the swim personality (ST-Link in SWIM mode, STM8). Build and
+# size check only, no artifacts.
+build-openmuppv1-swim:
+  extends: .build-board-template
+  variables:
+    BOARD: openmuppv1
+    VARIANT: -swim
+  artifacts: null
+
 # The CMSIS-DAP image as a Debug build: the debug log goes to the CDC port and to
 # UART5 on J2. Build and size check only, no artifacts.
 build-openmuppv1-debug:

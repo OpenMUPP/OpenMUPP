@@ -151,6 +151,14 @@
       }
     },
     {
+      "name": "personalities-swim",
+      "description": "ST-Link personality in SWIM mode (STM8)",
+      "hidden": true,
+      "cacheVariables": {
+        "MUPP_PERSONALITIES": "swim"
+      }
+    },
+    {
       "name": "personalities-wch-link",
       "description": "WCH-Link personality",
       "hidden": true,
@@ -512,6 +520,14 @@
       ]
     },
     {
+      "name": "openmuppv1-swim",
+      "displayName": "OpenMUPP v1, ST-Link SWIM for STM8 (firmware image)",
+      "inherits": [
+        "board-openmuppv1",
+        "personalities-swim"
+      ]
+    },
+    {
       "name": "openmuppv1-debug",
       "displayName": "OpenMUPP v1, CMSIS-DAP, Debug (firmware image)",
       "inherits": [
@@ -674,6 +690,10 @@
     {
       "name": "openmuppv1-dual",
       "configurePreset": "openmuppv1-dual"
+    },
+    {
+      "name": "openmuppv1-swim",
+      "configurePreset": "openmuppv1-swim"
     },
     {
       "name": "openmuppv1-debug",
