@@ -1,0 +1,27 @@
+      -0.000 us  low 1316.65 us
+    1983.306 us  low 666.66 us
+    3316.624 us  low 666.66 us
+    4649.938 us  low 666.66 us
+    5983.254 us  low 666.66 us
+    6983.240 us  low 333.33 us
+    7649.896 us  low 333.33 us
+    8316.554 us  low 333.33 us
+    8983.212 us  low 333.33 us
+    9347.970 us  low 16.13 us
+   15685.636 us  LS WOTF ack=1 n=1 addr=0x007f80 data=b0
+   17750.302 us  HS ROTF ack=1 n=2 addr=0x007f98 data=00 00
+   19062.424 us  HS WOTF ack=1 n=1 addr=0x007f99 data=08
+   20296.712 us  HS ROTF ack=1 n=2 addr=0x007f98 data=00 08
+   21605.222 us  HS ROTF ack=1 n=11 addr=0x007f00 data=01 00 91 8a 01 05 00 00 03 f4 20
+   22911.622 us  HS ROTF ack=1 n=2 addr=0x007f98 data=00 08
+   24253.882 us  HS WOTF ack=1 n=1 addr=0x007f98 data=00
+   25489.558 us  HS ROTF ack=1 n=2 addr=0x007f98 data=00 08
+   26850.790 us  HS ROTF ack=1 n=16 addr=0x008000 data=82 00 81 93 82 00 8f eb 82 00 8f ec 82 00 8f ed
+   28292.244 us  HS WOTF ack=1 n=3 addr=0x007f90 data=ff ff ff
+   29527.810 us  HS WOTF ack=1 n=1 addr=0x007f96 data=28
+   30771.098 us  HS WOTF ack=1 n=3 addr=0x007f93 data=ff ff ff
+   32038.026 us  HS WOTF ack=1 n=1 addr=0x007f96 data=28
+   33301.788 us  HS WOTF ack=1 n=11 addr=0x007f00 data=01 00 91 8a 01 05 00 00 03 f4 20
+   34569.742 us  HS ROTF ack=1 n=2 addr=0x007f98 data=00 08
+   35901.808 us  HS WOTF ack=1 n=1 addr=0x007f99 data=09
+   37193.206 us  HS WOTF ack=1 n=1 addr=0x007f99 data=21

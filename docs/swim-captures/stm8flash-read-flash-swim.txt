@@ -1,0 +1,96 @@
+      -0.000 us  low 1316.65 us
+    1317.154 us  low 16.14 us
+    1983.306 us  low 666.66 us
+    2650.424 us  low 16.14 us
+    3316.622 us  low 666.66 us
+    3983.846 us  low 16.13 us
+    4649.938 us  low 666.66 us
+    5317.066 us  low 16.14 us
+    5983.252 us  low 666.66 us
+    6650.430 us  low 16.14 us
+    6983.240 us  low 333.33 us
+    7317.024 us  low 16.14 us
+    7649.898 us  low 333.33 us
+    7983.694 us  low 16.14 us
+    8316.556 us  low 333.33 us
+    8650.368 us  low 16.14 us
+    8983.214 us  low 333.33 us
+    9317.004 us  low 16.14 us
+   10234.016 us  LS WOTF ack=1 n=1 addr=0x007f80 data=a1
+   21651.838 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   32573.526 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   43542.214 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   54390.764 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   65291.786 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   76169.254 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   87016.388 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   97915.050 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  108772.628 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  119585.818 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  130494.396 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  140846.246 us  low 16.57 us
+  140863.364 us  low 16.13 us
+  141076.644 us  LS ROTF ack=1 n=128 addr=0x008000 data=(masked)
+  145589.084 us  LS ROTF ack=1 n=128 addr=0x008080 data=(masked)
+  150086.248 us  LS ROTF ack=1 n=128 addr=0x008100 data=(masked)
+  154582.272 us  LS ROTF ack=1 n=128 addr=0x008180 data=(masked)
+  159065.768 us  LS ROTF ack=1 n=128 addr=0x008200 data=(masked)
+  163513.264 us  LS ROTF ack=1 n=128 addr=0x008280 data=(masked)
+  167967.484 us  LS ROTF ack=1 n=128 addr=0x008300 data=(masked)
+  172444.314 us  LS ROTF ack=1 n=128 addr=0x008380 data=(masked)
+  176871.588 us  LS ROTF ack=1 n=128 addr=0x008400 data=(masked)
+  181292.030 us  LS ROTF ack=1 n=128 addr=0x008480 data=(masked)
+  185736.192 us  LS ROTF ack=1 n=128 addr=0x008500 data=(masked)
+  190169.440 us  LS ROTF ack=1 n=128 addr=0x008580 data=(masked)
+  194605.380 us  LS ROTF ack=1 n=128 addr=0x008600 data=(masked)
+  199082.404 us  LS ROTF ack=1 n=128 addr=0x008680 data=(masked)
+  203523.458 us  LS ROTF ack=1 n=128 addr=0x008700 data=(masked)
+  207975.204 us  LS ROTF ack=1 n=128 addr=0x008780 data=(masked)
+  212437.894 us  LS ROTF ack=1 n=128 addr=0x008800 data=(masked)
+  216881.614 us  LS ROTF ack=1 n=128 addr=0x008880 data=(masked)
+  221310.778 us  LS ROTF ack=1 n=128 addr=0x008900 data=(masked)
+  225797.050 us  LS ROTF ack=1 n=128 addr=0x008980 data=(masked)
+  230261.936 us  LS ROTF ack=1 n=128 addr=0x008a00 data=(masked)
+  234701.432 us  LS ROTF ack=1 n=128 addr=0x008a80 data=(masked)
+  239153.958 us  LS ROTF ack=1 n=128 addr=0x008b00 data=(masked)
+  243628.342 us  LS ROTF ack=1 n=128 addr=0x008b80 data=(masked)
+  248075.588 us  LS ROTF ack=1 n=128 addr=0x008c00 data=(masked)
+  252532.224 us  LS ROTF ack=1 n=128 addr=0x008c80 data=(masked)
+  256985.248 us  LS ROTF ack=1 n=128 addr=0x008d00 data=(masked)
+  261464.718 us  LS ROTF ack=1 n=128 addr=0x008d80 data=(masked)
+  265920.546 us  LS ROTF ack=1 n=128 addr=0x008e00 data=(masked)
+  270364.044 us  LS ROTF ack=1 n=128 addr=0x008e80 data=(masked)
+  274842.596 us  LS ROTF ack=1 n=128 addr=0x008f00 data=(masked)
+  279276.760 us  LS ROTF ack=1 n=128 addr=0x008f80 data=(masked)
+  283677.034 us  LS ROTF ack=1 n=128 addr=0x009000 data=(masked)
+  288112.114 us  LS ROTF ack=1 n=128 addr=0x009080 data=(masked)
+  292593.082 us  LS ROTF ack=1 n=128 addr=0x009100 data=(masked)
+  297053.746 us  LS ROTF ack=1 n=128 addr=0x009180 data=(masked)
+  301622.824 us  LS ROTF ack=1 n=128 addr=0x009200 data=(masked)
+  306226.180 us  LS ROTF ack=1 n=128 addr=0x009280 data=(masked)
+  310826.314 us  LS ROTF ack=1 n=128 addr=0x009300 data=(masked)
+  315429.446 us  LS ROTF ack=1 n=128 addr=0x009380 data=(masked)
+  320031.664 us  LS ROTF ack=1 n=128 addr=0x009400 data=(masked)
+  324637.464 us  LS ROTF ack=1 n=128 addr=0x009480 data=(masked)
+  329239.792 us  LS ROTF ack=1 n=128 addr=0x009500 data=(masked)
+  333843.230 us  LS ROTF ack=1 n=128 addr=0x009580 data=(masked)
+  338443.532 us  LS ROTF ack=1 n=128 addr=0x009600 data=(masked)
+  343043.860 us  LS ROTF ack=1 n=128 addr=0x009680 data=(masked)
+  347647.326 us  LS ROTF ack=1 n=128 addr=0x009700 data=(masked)
+  352249.904 us  LS ROTF ack=1 n=128 addr=0x009780 data=(masked)
+  371125.292 us  LS ROTF ack=1 n=128 addr=0x009800 data=(masked)
+  375741.842 us  LS ROTF ack=1 n=128 addr=0x009880 data=(masked)
+  380342.198 us  LS ROTF ack=1 n=128 addr=0x009900 data=(masked)
+  384942.748 us  LS ROTF ack=1 n=128 addr=0x009980 data=(masked)
+  389544.382 us  LS ROTF ack=1 n=128 addr=0x009a00 data=(masked)
+  394147.460 us  LS ROTF ack=1 n=128 addr=0x009a80 data=(masked)
+  398750.678 us  LS ROTF ack=1 n=128 addr=0x009b00 data=(masked)
+  403352.756 us  LS ROTF ack=1 n=128 addr=0x009b80 data=(masked)
+  407957.194 us  LS ROTF ack=1 n=128 addr=0x009c00 data=(masked)
+  412557.744 us  LS ROTF ack=1 n=128 addr=0x009c80 data=(masked)
+  417158.988 us  LS ROTF ack=1 n=128 addr=0x009d00 data=(masked)
+  421763.262 us  LS ROTF ack=1 n=128 addr=0x009d80 data=(masked)
+  426369.006 us  LS ROTF ack=1 n=128 addr=0x009e00 data=(masked)
+  430972.612 us  LS ROTF ack=1 n=128 addr=0x009e80 data=(masked)
+  435583.856 us  LS ROTF ack=1 n=128 addr=0x009f00 data=(masked)
+  440188.184 us  LS ROTF ack=1 n=128 addr=0x009f80 data=(masked)

@@ -1,0 +1,102 @@
+       0.000 us  low 1316.65 us
+    1983.308 us  low 666.66 us
+    3316.624 us  low 666.66 us
+    4649.938 us  low 666.66 us
+    5983.254 us  low 666.66 us
+    6983.242 us  low 333.33 us
+    7649.900 us  low 333.33 us
+    8316.556 us  low 333.33 us
+    8983.216 us  low 333.33 us
+    9342.214 us  low 16.13 us
+   10204.324 us  LS WOTF ack=1 n=1 addr=0x007f80 data=a1
+   21652.254 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   32461.972 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   43345.882 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   54233.904 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   65103.926 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   75973.420 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   86848.498 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+   97770.380 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  108639.068 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  119533.756 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  130408.918 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  140735.376 us  low 16.12 us
+  140751.982 us  low 16.13 us
+  151235.140 us  LS WOTF ack=1 n=1 addr=0x0050c6 data=00
+  161477.586 us  LS WOTF ack=1 n=1 addr=0x005062 data=56
+  171730.340 us  LS WOTF ack=1 n=1 addr=0x005062 data=ae
+  182058.980 us  LS ROTF ack=1 n=128 addr=0x008000 data=(masked)
+  186566.420 us  LS ROTF ack=1 n=128 addr=0x008080 data=(masked)
+  191063.470 us  LS ROTF ack=1 n=128 addr=0x008100 data=(masked)
+  195564.160 us  LS ROTF ack=1 n=128 addr=0x008180 data=(masked)
+  200045.600 us  LS ROTF ack=1 n=128 addr=0x008200 data=(masked)
+  204489.792 us  LS ROTF ack=1 n=128 addr=0x008280 data=(masked)
+  208942.456 us  LS ROTF ack=1 n=128 addr=0x008300 data=(masked)
+  213410.644 us  LS ROTF ack=1 n=128 addr=0x008380 data=(masked)
+  217835.530 us  LS ROTF ack=1 n=128 addr=0x008400 data=(masked)
+  222253.306 us  LS ROTF ack=1 n=128 addr=0x008480 data=(masked)
+  226696.608 us  LS ROTF ack=1 n=128 addr=0x008500 data=(masked)
+  231128.436 us  LS ROTF ack=1 n=128 addr=0x008580 data=(masked)
+  235564.684 us  LS ROTF ack=1 n=128 addr=0x008600 data=(masked)
+  240039.790 us  LS ROTF ack=1 n=128 addr=0x008680 data=(masked)
+  244480.592 us  LS ROTF ack=1 n=128 addr=0x008700 data=(masked)
+  248933.116 us  LS ROTF ack=1 n=128 addr=0x008780 data=(masked)
+  253395.752 us  LS ROTF ack=1 n=128 addr=0x008800 data=(masked)
+  257837.914 us  LS ROTF ack=1 n=128 addr=0x008880 data=(masked)
+  262266.356 us  LS ROTF ack=1 n=128 addr=0x008900 data=(masked)
+  266753.906 us  LS ROTF ack=1 n=128 addr=0x008980 data=(masked)
+  271212.902 us  LS ROTF ack=1 n=128 addr=0x008a00 data=(masked)
+  275645.732 us  LS ROTF ack=1 n=128 addr=0x008a80 data=(masked)
+  280095.618 us  LS ROTF ack=1 n=128 addr=0x008b00 data=(masked)
+  284578.252 us  LS ROTF ack=1 n=128 addr=0x008b80 data=(masked)
+  289028.972 us  LS ROTF ack=1 n=128 addr=0x008c00 data=(masked)
+  293483.718 us  LS ROTF ack=1 n=128 addr=0x008c80 data=(masked)
+  297934.686 us  LS ROTF ack=1 n=128 addr=0x008d00 data=(masked)
+  302417.208 us  LS ROTF ack=1 n=128 addr=0x008d80 data=(masked)
+  306875.066 us  LS ROTF ack=1 n=128 addr=0x008e00 data=(masked)
+  311318.480 us  LS ROTF ack=1 n=128 addr=0x008e80 data=(masked)
+  315798.282 us  LS ROTF ack=1 n=128 addr=0x008f00 data=(masked)
+  320235.804 us  LS ROTF ack=1 n=128 addr=0x008f80 data=(masked)
+  324635.330 us  LS ROTF ack=1 n=128 addr=0x009000 data=(masked)
+  329066.716 us  LS ROTF ack=1 n=128 addr=0x009080 data=(masked)
+  333545.906 us  LS ROTF ack=1 n=128 addr=0x009100 data=(masked)
+  337993.764 us  LS ROTF ack=1 n=128 addr=0x009180 data=(masked)
+  342563.370 us  LS ROTF ack=1 n=128 addr=0x009200 data=(masked)
+  347170.086 us  LS ROTF ack=1 n=128 addr=0x009280 data=(masked)
+  351771.108 us  LS ROTF ack=1 n=128 addr=0x009300 data=(masked)
+  356374.824 us  LS ROTF ack=1 n=128 addr=0x009380 data=(masked)
+  360979.680 us  LS ROTF ack=1 n=128 addr=0x009400 data=(masked)
+  365583.590 us  LS ROTF ack=1 n=128 addr=0x009480 data=(masked)
+  370185.334 us  LS ROTF ack=1 n=128 addr=0x009500 data=(masked)
+  374789.522 us  LS ROTF ack=1 n=128 addr=0x009580 data=(masked)
+  379395.100 us  LS ROTF ack=1 n=128 addr=0x009600 data=(masked)
+  383997.150 us  LS ROTF ack=1 n=128 addr=0x009680 data=(masked)
+  388599.256 us  LS ROTF ack=1 n=128 addr=0x009700 data=(masked)
+  393203.944 us  LS ROTF ack=1 n=128 addr=0x009780 data=(masked)
+  412144.970 us  LS ROTF ack=1 n=128 addr=0x009800 data=(masked)
+  416766.186 us  LS ROTF ack=1 n=128 addr=0x009880 data=(masked)
+  421369.792 us  LS ROTF ack=1 n=128 addr=0x009900 data=(masked)
+  425978.064 us  LS ROTF ack=1 n=128 addr=0x009980 data=(masked)
+  430582.892 us  LS ROTF ack=1 n=128 addr=0x009a00 data=(masked)
+  435191.358 us  LS ROTF ack=1 n=128 addr=0x009a80 data=(masked)
+  439796.796 us  LS ROTF ack=1 n=128 addr=0x009b00 data=(masked)
+  444400.540 us  LS ROTF ack=1 n=128 addr=0x009b80 data=(masked)
+  449005.034 us  LS ROTF ack=1 n=128 addr=0x009c00 data=(masked)
+  453615.556 us  LS ROTF ack=1 n=128 addr=0x009c80 data=(masked)
+  458220.246 us  LS ROTF ack=1 n=128 addr=0x009d00 data=(masked)
+  462822.850 us  LS ROTF ack=1 n=128 addr=0x009d80 data=(masked)
+  467438.622 us  LS ROTF ack=1 n=128 addr=0x009e00 data=(masked)
+  472043.088 us  LS ROTF ack=1 n=128 addr=0x009e80 data=(masked)
+  476651.610 us  LS ROTF ack=1 n=128 addr=0x009f00 data=(masked)
+  481255.160 us  LS ROTF ack=1 n=128 addr=0x009f80 data=(masked)
+  495668.302 us  LS ROTF ack=1 n=1 addr=0x007f99 data=00
+  506052.442 us  LS WOTF ack=1 n=1 addr=0x007f99 data=08
+  516291.222 us  LS WOTF ack=1 n=1 addr=0x00505b data=01
+  526527.474 us  LS WOTF ack=1 n=1 addr=0x00505c data=fe
+  536838.310 us  LS WOTF ack=1 n=64 addr=0x009fc0 data=00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ...
+  553210.286 us  LS ROTF ack=1 n=1 addr=0x00505f data=46
+  563545.036 us  LS ROTF ack=1 n=1 addr=0x00505f data=42
+  573945.398 us  LS WOTF ack=1 n=1 addr=0x00505f data=40
+  584253.206 us  LS ROTF ack=1 n=1 addr=0x007f80 data=a1
+  594570.846 us  LS WOTF ack=1 n=1 addr=0x007f80 data=a5
+  604842.432 us  LS SRST ack=1
