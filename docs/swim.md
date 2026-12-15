@@ -293,6 +293,7 @@ Equipment:
 
 - An OpenMUPP v1 and the pin header adapter (ID 8).
 - An STM8 target with an NRST pin, for example an STM8S003 board, with its own supply.
+  A target without an NRST pin, for example an STM8L050J3, also works. Then set the analyser trigger to the falling edge of channel 0.
 - A logic analyser.
 
 Procedure:
