@@ -109,10 +109,24 @@ def stall():
     return FakeUsbError("Pipe error", -9, errno.EPIPE)
 
 
-class FakeDevice:
-    """A dongle. ctrl_error and reply select how it answers."""
+class FakeInterface(list):
+    """An interface descriptor of pyusb: a list of endpoints."""
 
-    def __init__(self, vid, pid, product="", serial="SN1", ctrl_error=None, reply=None, manufacturer="OpenMUPP", claim_error=None, ctrl_reply=b""):
+    def __init__(self, number, endpoints):
+        super().__init__(types.SimpleNamespace(bEndpointAddress=address) for address in endpoints)
+        self.bInterfaceNumber = number
+
+
+# Interface 0 has the bulk endpoints of CMSIS-DAP v2 (or Versaloon)
+DAP_LAYOUT = ((0, (0x03, 0x82)),)
+# MUPP_CMSIS_DAP_SWIM: the ST-Link interface is interface 0, CMSIS-DAP v2 is interface 1 (docs/swim.md)
+SWIM_LAYOUT = ((0, (0x81, 0x02)), (1, (0x03, 0x82, 0x86)), (2, (0x87,)), (3, (0x04, 0x84)), (4, (0x05, 0x85)))
+
+
+class FakeDevice:
+    """A dongle. ctrl_error and reply select how it answers. interfaces is ((number, endpoints), ...)."""
+
+    def __init__(self, vid, pid, product="", serial="SN1", ctrl_error=None, reply=None, manufacturer="OpenMUPP", claim_error=None, ctrl_reply=b"", interfaces=DAP_LAYOUT):
         self.idVendor = vid
         self.idProduct = pid
         self.iManufacturer = 1
@@ -125,7 +139,9 @@ class FakeDevice:
         self.ctrl_reply = ctrl_reply
         self.reply = reply
         self.claim_error = claim_error
+        self.interfaces = interfaces
         self.interface_calls = []
+        self.claimed = []
         self.ctrl_transfers = []
         self.writes = []
         self.read_timeouts = []
@@ -135,6 +151,9 @@ class FakeDevice:
         if self.ctrl_error is not None:
             raise self.ctrl_error
         return self.ctrl_reply
+
+    def get_active_configuration(self):
+        return [FakeInterface(number, endpoints) for number, endpoints in self.interfaces]
 
     def is_kernel_driver_active(self, _interface):
         return False
@@ -159,8 +178,9 @@ def get_string(device, index):
     return value
 
 
-def fake_claim(device, _interface):
+def fake_claim(device, interface):
     device.interface_calls.append("claim")
+    device.claimed.append(interface)
     if device.claim_error is not None:
         raise device.claim_error
 
@@ -943,6 +963,12 @@ class PowerCommandTest(unittest.TestCase):
         device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=None)
         self.run_main(["on"], [device])
         self.assertEqual(device.interface_calls, ["claim", "release", "dispose"])
+
+    def test_claims_the_cmsis_dap_v2_interface(self):
+        for interfaces, number in ((DAP_LAYOUT, 0), (SWIM_LAYOUT, 1), (((0, (0x81,)),), 0)):
+            device = FakeDevice(0x1209, 0x0001, "OpenMUPP CMSIS-DAP", reply=[0x82, 0x00, 0xE4, 0x0C], interfaces=interfaces)
+            self.run_main(["on"], [device])
+            self.assertEqual(device.claimed, [number])
 
     def test_failed_claim_gives_the_udev_hint(self):
         denied = FakeUsbError("Access denied", -3, errno.EACCES)

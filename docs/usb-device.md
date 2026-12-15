@@ -291,7 +291,10 @@ Use `--serial` to select one dongle when more than one is connected.
 
 The tool sends the switch request on EP0 for each switch (see [Switch request on EP0](#switch-request-on-ep0)).
 A firmware from before the EP0 request stalls it.
-Thus, after a stall, the tool sends `SWITCH_PERSONALITY` or `ID_DAP_Vendor0` on interface 0.
+Thus, after a stall, the tool sends `SWITCH_PERSONALITY` or `ID_DAP_Vendor0` on the command interface.
+The command interface is the interface with the bulk OUT endpoint `0x03`. The tool finds it in the configuration descriptor.
+It is interface 0, or interface 1 in an image with `MUPP_CMSIS_DAP_SWIM` or `MUPP_AVR_USB_ID=medbg`.
+The vendor commands of the tool (for example `mupp power` and `mupp status`) also use the command interface.
 The reply of this command tells if the firmware refused the switch.
 In the WCH-Link personality, the tool has no other command, so a stall means that the firmware refused the switch.
 The dongle can disconnect before the status stage ends.

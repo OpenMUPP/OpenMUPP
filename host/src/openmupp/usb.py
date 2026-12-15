@@ -196,19 +196,36 @@ def send_ep0_request(usb, device, code):
     return True
 
 
+def interface_of(device, endpoint):
+    """The number of the interface with this endpoint address in the active configuration, or None."""
+    for interface in device.get_active_configuration():
+        if any(e.bEndpointAddress == endpoint for e in interface):
+            return interface.bInterfaceNumber
+    return None
+
+
 @contextlib.contextmanager
-def claimed_interface(usb, device):
-    """Claims interface 0 for the commands in the with block."""
+def claimed_interface(usb, device, interface=None):
+    """Claims an interface for the commands in the with block.
+
+    The default is the interface with OUT_ENDPOINT: CMSIS-DAP v2 is interface 1 when the ST-Link interface
+    (MUPP_CMSIS_DAP_SWIM) or the HID interface (MUPP_AVR_USB_ID=medbg) is interface 0. Without OUT_ENDPOINT,
+    it is interface 0.
+    """
+    if interface is None:
+        interface = interface_of(device, OUT_ENDPOINT)
+        if interface is None:
+            interface = 0
     try:
-        if device.is_kernel_driver_active(0):
-            device.detach_kernel_driver(0)
+        if device.is_kernel_driver_active(interface):
+            device.detach_kernel_driver(interface)
     except (NotImplementedError, usb.core.USBError):
         pass
     try:
-        usb.util.claim_interface(device, 0)
+        usb.util.claim_interface(device, interface)
         yield
     finally:
         try:
-            usb.util.release_interface(device, 0)
+            usb.util.release_interface(device, interface)
         except usb.core.USBError:
             pass

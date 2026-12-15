@@ -169,7 +169,7 @@ def download(usb, device, data, progress=None, sleep=time.sleep):
     if not data:
         raise DfuError("the image is empty")
     _configure(usb, device)
-    with usbio.claimed_interface(usb, device):
+    with usbio.claimed_interface(usb, device, interface=0):
         _start_in_idle(device)
         offsets = range(0, len(data), TRANSFER_SIZE)
         for block, offset in enumerate(offsets):

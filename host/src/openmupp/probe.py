@@ -458,7 +458,7 @@ def id_report_lines(reply):
 
 
 def send_command(usb, device, active, target):
-    """Sends the in-protocol switch command on interface 0.
+    """Sends the in-protocol switch command on the interface with OUT_ENDPOINT.
 
     Raises ProbeError when the firmware refuses the switch, and
     usb.core.USBError when the command does not go out.
@@ -479,7 +479,7 @@ STATUS_FIELDS = ("personality", "usb_id", "serial", "board", "image", "personali
 
 
 def dap_transfer(device, request):
-    """Sends a CMSIS-DAP command on the claimed interface 0 and returns the response."""
+    """Sends a CMSIS-DAP command on the claimed interface and returns the response."""
     device.write(OUT_ENDPOINT, request, TIMEOUT_MS)
     return bytes(device.read(IN_ENDPOINT, 64, TIMEOUT_MS))
 

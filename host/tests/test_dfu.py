@@ -29,6 +29,7 @@ class FakeDfuBootloader:
         self.flash = bytearray(b"\xff" * AREA)
         self.requests = []
         self.interface_calls = []
+        self.claimed = []
         self.claim_error = None
         self.work = False
         self.next_block = 0
@@ -151,6 +152,8 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(progress[-1], (len(data), len(data)))
         self.assertEqual(len(progress), -(-len(data) // dfu.TRANSFER_SIZE))
         self.assertEqual(device.interface_calls, ["claim", "release"])
+        # The DFU download claims interface 0, not the interface of OUT_ENDPOINT
+        self.assertEqual(device.claimed, [0])
         # bwPollTimeout of the device, in seconds
         self.assertEqual(set(self.sleeps), {0.005})
 
