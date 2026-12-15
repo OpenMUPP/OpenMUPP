@@ -4,7 +4,7 @@ This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the
 SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
-Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) and the ST-Link command processor (see [ST-Link processor](#st-link-processor)). It does not have the USB interface yet.
+Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -341,6 +341,84 @@ The status codes `04` and `05` are an OpenMUPP decision. No capture shows the co
 The host tests (`tests/TestStLinkSwim.cpp`) run the processor on the SWIM engine and the mock STM8 target.
 They check the replies, the status while a command runs, the read buffer, the write stream, the target pins and the errors.
 They also replay the [reference transcripts](#reference-transcripts) and the USB captures of the real probe.
+
+## USB interface of the probe
+
+The ST-Link interface of the probe is interface 0 with bulk IN `0x81` and bulk OUT `0x02`, as on the ST-Link/V2 (see [USB interface](#usb-interface)).
+Only a board with the SWIM wire has it. Today this is the OpenMUPP v1.
+The interface is in two images:
+
+- The `swim` personality (`MUPP_PERSONALITIES=swim`, preset `openmuppv1-swim`).
+- The `cmsis-dap` personality with `MUPP_CMSIS_DAP_SWIM=ON`. On the OpenMUPP v1, this option is on by default.
+
+[CMake](cmake.md#cmake-options) describes the options.
+
+### Layout of the `swim` personality
+
+The `swim` personality is a full-speed device with the USB ID `1209:0002`.
+
+| Interface | Function | Endpoints |
+|---|---|---|
+| 0 | ST-Link SWIM (vendor class `0xFF`) | bulk IN `0x81`, bulk OUT `0x02`, 64 bytes |
+| 1-2 | CDC-ACM serial port with IAD | notification `0x87`, OUT `0x04`, IN `0x84` |
+
+The notification endpoint of the serial port is `0x87`, because `0x81` is the ST-Link IN endpoint.
+The MS OS 2.0 descriptors give WinUSB to interface 0.
+
+With `MUPP_SWIM_ST_USB_ID=ON`, the device has the USB ID of the ST-Link/V2 (`0483:3748`) and only interface 0.
+It has no serial port and no BOS descriptor, as the ST-Link/V2.
+The ST Windows driver, stm8flash and `interface/stlink.cfg` of OpenOCD then find the probe.
+This image is for personal use only. Do not publish it.
+
+### Layout of the `cmsis-dap` personality with SWIM
+
+With `MUPP_CMSIS_DAP_SWIM=ON`, the ST-Link interface is interface 0. The other interfaces move up by one:
+
+| Interface | Function | Endpoints |
+|---|---|---|
+| 0 | ST-Link SWIM | bulk IN `0x81`, bulk OUT `0x02` |
+| 1 | CMSIS-DAP v2 | OUT `0x03`, IN `0x82`, SWO `0x86` |
+| 2-3 | CDC-ACM serial port with IAD | notification `0x87`, OUT `0x04`, IN `0x84` |
+| 4 | CMSIS-DAP v1 (HID) | OUT `0x05`, IN `0x85` |
+
+- The CMSIS-DAP endpoints do not change. IN `0x82` and the ST-Link OUT `0x02` use the two directions of the endpoint number 2.
+- OpenOCD and probe-rs find CMSIS-DAP v2 by the interface string. They read the endpoints from the descriptors.
+- The MS OS 2.0 descriptors give WinUSB to interface 0 and to interface 1.
+- At high speed, the bulk endpoints of the ST-Link interface have 512 bytes.
+- The CMSIS-DAP OUT endpoint has one buffer, not two. The USB packet memory of the CH32V307 has 4096 bytes, and the second buffer does not fit.
+- `MUPP_AVR_USB_ID=medbg` needs interface 0 for the HID interface. Thus CMake stops when this option and `MUPP_CMSIS_DAP_SWIM` are both on.
+
+The ST-Link interface and the CMSIS-DAP interfaces share the target pins (`protocol/TargetPinOwner.h`).
+The first interface that drives the pins owns them. `ENTER` gets the status `05` when another interface owns the pins.
+
+### USB function
+
+`src/usb/StLinkSwimFunction.h` connects the [ST-Link processor](#st-link-processor) to the endpoints:
+
+- Each OUT packet goes to `submit()`. The OUT endpoint sends NAK while the processor takes no packet.
+- The main loop runs one command or one frame, then delivers the USB events. Thus a `READSTATUS` gets its reply while a `READMEM` runs.
+- Each reply is one IN transfer, without a zero-length packet.
+- A USB reset or a deconfiguration calls `hostGone()`.
+
+### Host configuration
+
+| Image | VID:PID | OpenOCD config |
+|---|---|---|
+| `swim` | `1209:0002` | `etc/openocd/openmupp-swim.cfg` |
+| `cmsis-dap` with SWIM | `1209:0001` | `etc/openocd/openmupp-swim.cfg` |
+| `swim` with `MUPP_SWIM_ST_USB_ID=ON` | `0483:3748` | `interface/stlink.cfg` |
+
+Example:
+
+```sh
+openocd -f etc/openocd/openmupp-swim.cfg -f target/stm8s003.cfg
+```
+
+stm8flash finds only the USB IDs of ST. Use the image with `MUPP_SWIM_ST_USB_ID=ON` for stm8flash.
+
+The host tests (`tests/TestStLinkSwimUsb.cpp`, binary `mupp-swim-tests`) check the descriptors of both layouts.
+They also run OpenOCD sequences through the USB function on the fake USB controller of libArT.
+The CMSIS-DAP USB tests (`tests/TestCmsisDap.cpp`) run again in this binary, with the layout with SWIM.
 
 ## Wire protocol (UM0470)
 

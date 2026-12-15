@@ -89,9 +89,11 @@ With `MUPP_CMSIS_DAP_HID`, interface 3 is the CMSIS-DAP v1 interface: HID class 
 The v1 tools find it by the text `CMSIS-DAP` in the product string.
 It is after the other interfaces, so their numbers do not change.
 With `MUPP_AVR_USB_ID=medbg`, the HID interface is interface 0, CMSIS-DAP v2 is interface 1, and the serial port is interfaces 2 and 3 (see [avr.md](avr.md#bloom)).
+With `MUPP_CMSIS_DAP_SWIM` (OpenMUPP v1), the ST-Link interface is interface 0, CMSIS-DAP v2 is interface 1, the serial port is interfaces 2 and 3 with the notification endpoint `0x87`, and the HID interface is interface 4 (see [swim.md](swim.md#layout-of-the-cmsis-dap-personality-with-swim)).
 Windows and Linux bind their HID driver with no driver installation.
 It needs 6 endpoints and two more 64-byte buffers: 640 bytes in the STM32F1 count, more than its 512 bytes. Thus the STM32F1 boards do not have it (see [cmsis-dap.md](cmsis-dap.md#cmsis-dap-v1-hid)).
 The STM32H5 (2 KB packet memory) and the CH32V307 (4 KB USBHS packet pool, 3216 bytes used at high speed with HID and the SWO trace endpoint) have room.
+With `MUPP_CMSIS_DAP_SWIM`, the CH32V307 uses 3728 bytes: the ST-Link endpoints use 1024 bytes, and the CMSIS-DAP OUT endpoint has one buffer, not two.
 
 `usb::CmsisDapFunction` sends each OUT packet to the [CMSIS-DAP command processor](cmsis-dap.md).
 It sends each response as one IN packet.
@@ -155,6 +157,7 @@ The serial port keeps the CDC driver of Windows (`usbser.sys`), which binds with
 3. Windows reads the descriptor set with a vendor request: `bmRequestType` `0xC0`, `bRequest` `0x20`, `wIndex` `7`.
    `UsbStack` answers it with `msos20::DescriptorSetHandler`, in the Address and Configured states.
 4. The set has one function subset, for interface 0 (interface 1 with `MUPP_AVR_USB_ID=medbg`).
+   With `MUPP_CMSIS_DAP_SWIM`, the set has a second function subset, for the ST-Link interface. The CMSIS-DAP subset is then for interface 1.
    It has the compatible ID `WINUSB` and the device interface GUID `{CDB3B5AD-293B-4663-AA36-1AAE46463776}`.
    This is the GUID of the Arm CMSIS-DAP and DAPLink firmware.
    The device has one configuration, so the set has no configuration subset.
@@ -178,15 +181,16 @@ It is a list of one or more of these personalities, with `;` or `,` between them
 | `versaloon` | `0` | Versaloon vendor interface (`usb::VersaloonFunction`) | `0483:A038` | `usb/VersaloonFunction.cpp`, `protocol/versaloon/`, `boot/Bootloader.cpp` |
 | `cmsis-dap` (default) | `1` | CMSIS-DAP v2 (`usb::CmsisDapFunction`) | `1209:0001` | `protocol/cmsisdap/` |
 | `wch-link` | `2` | WCH-Link (`usb::WchLinkFunction`), no serial port | `1209:0001`, or `1A86:8010` with `MUPP_WCH_LINK_WCH_USB_ID` | `protocol/wchlink/`, `rvswd/` (see [WCH-Link personality](wch-link.md)) |
+| `swim` | `3` | ST-Link in SWIM mode (`usb::StLinkSwimFunction`), only on a board with the SWIM wire | `1209:0002`, or `0483:3748` with `MUPP_SWIM_ST_USB_ID` (no serial port) | `protocol/stlink/`, `swim/` (see [swim.md](swim.md#usb-interface-of-the-probe)) |
 
-For example, `-DMUPP_PERSONALITIES=versaloon,cmsis-dap,wch-link` builds an image with all three personalities.
+For example, `-DMUPP_PERSONALITIES=versaloon,cmsis-dap,wch-link` builds an image with these three personalities.
 The order in the list does not matter.
 An image with more than one personality is a multi image (see [Multi image](#multi-image)).
 It also has `personality/` and `board/SettingsFlashPage.cpp`.
 `MUPP_DEFAULT_PERSONALITY` selects the personality of a multi image when no personality is stored.
 `cmake/Personalities.cmake` has the table of the personalities (see [Add a personality](cmake.md#add-a-personality)).
 
-The option defines `MUPP_WITH_VERSALOON`, `MUPP_WITH_CMSIS_DAP` or `MUPP_WITH_WCH_LINK` for each personality in the image.
+The option defines `MUPP_WITH_VERSALOON`, `MUPP_WITH_CMSIS_DAP`, `MUPP_WITH_WCH_LINK` or `MUPP_WITH_SWIM` for each personality in the image.
 A multi image also gets `MUPP_MULTI_PERSONALITY` and `MUPP_DEFAULT_PERSONALITY=<code>`.
 `MUPP_MULTI_PERSONALITY` marks an image with more than one personality.
 `MUPP_DEFAULT_PERSONALITY` is the code of the personality when no personality is stored.

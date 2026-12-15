@@ -50,7 +50,7 @@ These targets are planned. None of them works yet.
 |---|---|---|
 | AVR | High-voltage programming, PDI, TPI, UPDI and aWire. High-voltage programming will use the VPP supply of the board. | Planned. ISP, debugWIRE and JTAG work today (see [docs/avr.md](docs/avr.md)). |
 | PIC | Programming. High-voltage programming will use the VPP supply of the board. | Planned. No design yet. |
-| STM8 | SWIM (single-wire debug and programming interface) | Planned. [docs/swim.md](docs/swim.md) describes the protocol (draft). |
+| STM8 | SWIM (single-wire debug and programming interface) | In progress, OpenMUPP v1 only. The ST-Link interface in SWIM mode is in the firmware. [docs/swim.md](docs/swim.md) describes the protocol (draft). |
 
 The planned protocols need the OpenMUPP v1 hardware: the level shifters, the split nRESET path and the VPP supply.
 An adapter maps the target connector to the pinout of each target. [Adapters](docs/boards.md#adapters) lists the current and the planned adapters.
@@ -119,8 +119,9 @@ Git ignores this file.
 
 These presets build OpenMUPP v1:
 
-- `openmuppv1-cmsis-dap`: the CMSIS-DAP personality with the CMSIS-DAP v1 (HID) interface and the AVR personality (`MUPP_CMSIS_DAP_HID`, `MUPP_CMSIS_DAP_AVR`).
-- `openmuppv1-dual`: the dual image with the CMSIS-DAP and the WCH-Link personality, with the CMSIS-DAP v1 (HID) interface and the AVR commands (`MUPP_CMSIS_DAP_HID`, `MUPP_CMSIS_DAP_AVR`).
+- `openmuppv1-cmsis-dap`: the CMSIS-DAP personality with the CMSIS-DAP v1 (HID) interface, the AVR personality and the ST-Link interface in SWIM mode (`MUPP_CMSIS_DAP_HID`, `MUPP_CMSIS_DAP_AVR`, `MUPP_CMSIS_DAP_SWIM`).
+- `openmuppv1-dual`: the dual image with the CMSIS-DAP and the WCH-Link personality, with the CMSIS-DAP v1 (HID) interface, the AVR commands and the ST-Link interface in SWIM mode (`MUPP_CMSIS_DAP_HID`, `MUPP_CMSIS_DAP_AVR`, `MUPP_CMSIS_DAP_SWIM`).
+- `openmuppv1-swim`: the `swim` personality, the ST-Link interface in SWIM mode for STM8 targets (see [docs/swim.md](docs/swim.md#usb-interface-of-the-probe)).
 - `openmuppv1-debug`: the same personalities as `openmuppv1-cmsis-dap`, as a Debug build with the debug log on the serial port and on UART5 (see [docs/debug-log.md](docs/debug-log.md)).
 
 All personalities build for OpenMUPP v1.
