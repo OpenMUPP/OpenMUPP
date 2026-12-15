@@ -4,7 +4,7 @@ This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the
 SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
-Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)). It does not have the board code and the ST-Link interface yet.
+Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)) and the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)). It does not have the ST-Link interface yet.
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -249,6 +249,26 @@ The host tests (`tests/TestSwimEngine.cpp`) check the entry timing, the frames a
 The mock target sends each bit at its own time. A transfer that starts after a target bit started loses the bits, and the test fails.
 The tests also check that a `READMEM` of 6144 bytes at low speed takes less than 250 ms, with a gap of 2 µs between two transfers of the board.
 The test result is 218 ms.
+
+### Wire of the OpenMUPP v1
+
+`src/board/BoardSwim.h` and `src/board/BoardSwimV30x.cpp` give the `Wire` type on the OpenMUPP v1 (CH32V307).
+The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https://github.com/OpenMUPP/openmupp-v1) repository.
+
+| Function | Hardware |
+|---|---|
+| Probe bits | TIM10_CH4 on the SWDIO pin (PC11), with a DMA burst for each bit on DMA2 channel 11 (TIM10_UP). This is the timer and the DMA channel of the RISC-V one-wire frame. |
+| Line drive | `DIR_SWDIO` (PC3) is a GPIO output. It is high while the probe sends, so the shifter drives the line push-pull and each rising edge is fast. |
+| Release | After the low time of the last sent bit, and half of its high time, `DIR_SWDIO` goes low and PC11 becomes an input. The 2.2 kΩ pull-up keeps the line high. |
+| Target bits | TIM2_CH2 on PA1 (R55 connects PA1 to the SWDIO net) in PWM input mode. A falling edge resets the counter. CC1 captures the counter at the rising edge, which is the low time. |
+| NRST | The SRST pin (PB12) through Q1 |
+
+- TIM10 and TIM2 run at the core clock (144 MHz). Thus all times of the `Wire` type are core cycles.
+- The CPU polls the captures of TIM2. TIM2 uses no DMA channel and no interrupt. Thus SWIM does not use DMA1 channels 5 and 7, and the SWO receiver keeps TIM5.
+- `TIM10_CH3` is not used, so its DMA request (DMA2 channel 9, UART7 RX) stays off.
+- A transfer and the measurement of the sync frame run with the interrupts off. The release must come before the ACK of the target, and the CPU must read each capture before the next one (1.25 µs at high speed).
+  A target that does not answer keeps the interrupts off for the time limit of the engine: 1 ms for each bit.
+- The SWIM wire uses the debug pins without the pin owner. The ST-Link interface (S4) adds the owner.
 
 ## Wire protocol (UM0470)
 
