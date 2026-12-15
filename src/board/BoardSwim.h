@@ -18,9 +18,9 @@
 //   and each rising edge. A DMA request at each rising edge reads both
 //   captures. The capture also sees the probe bits; transfer() drops them.
 // - All times are core cycles: TIM10 (APB2) and TIM2 (APB1) run at HCLK.
-// - The interrupts stay on: the timers and the DMA make all edges and
-//   captures. Only the release in drive() and releaseAndMeasure() is a
-//   short section with the interrupts off.
+// - The timers and the DMA make all edges and captures. The interrupts are
+//   off in transfer() up to the release request enable, and in the release
+//   in drive() and releaseAndMeasure().
 // - NRST is the SRST pin, with the polarity of DebugPins::srstActive.
 
 #include <cmsis_device.h>
