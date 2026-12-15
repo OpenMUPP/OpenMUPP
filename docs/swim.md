@@ -240,11 +240,15 @@ Rules of the engine:
 - The engine accepts a sync frame of 6 µs to 32 µs: a SWIM clock of 4 MHz to 21 MHz.
 - On a NACK, the engine sends the frame again for up to 10 ms. On a `ROTF` byte with a wrong parity, it sends NACK, and the target sends the byte again.
 - When no target bit starts in 1 ms, the result is `NoResponse`. The target can then be inside a frame, so the caller sends a communication reset.
-- `transfer()` of the `Wire` type sends the probe bits, then measures the target bits. The board measures the low times with hardware, because the ACK of the target can start directly after the last probe bit.
+- `transfer()` of the `Wire` type sends the probe bits, then measures the target bits. There is no gap between the two parts.
+  The target does not wait for the probe: it starts its ACK about 0.6 µs after the last probe bit, and its next `ROTF` byte about 1.9 µs after an ACK (capture `openocd-connect-warm`).
+  Thus the board measures the low times with hardware, and the engine sends an ACK and measures the next target byte in one call.
+  Each call sends bits first. The engine never expects target bits at the start of a call.
 
 The host tests (`tests/TestSwimEngine.cpp`) check the entry timing, the frames at both speeds and at SWIM clocks of 4.5 MHz to 20 MHz, the retries and the errors.
-They also check that a `READMEM` of 6144 bytes at low speed takes less than 250 ms, with a gap of 2 µs between two transfers of the board.
-The test result is 219 ms.
+The mock target sends each bit at its own time. A transfer that starts after a target bit started loses the bits, and the test fails.
+The tests also check that a `READMEM` of 6144 bytes at low speed takes less than 250 ms, with a gap of 2 µs between two transfers of the board.
+The test result is 218 ms.
 
 ## Wire protocol (UM0470)
 

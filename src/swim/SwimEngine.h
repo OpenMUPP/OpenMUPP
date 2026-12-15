@@ -46,25 +46,31 @@
 //                             a bit, and the low time of a 0 and of a 1
 //   uint32_t transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow,
 //                     uint32_t rxCount, uint32_t timeout);
-//                             sends txCount bits (0 to 10) of txBits, MSB
-//                             first, then measures rxCount bits (0 to 10)
+//                             sends txCount bits (1 to 10) of txBits, MSB
+//                             first, then measures rxCount bits (0 to 11)
 //                             of the target: rxLow[i] is the low time of
 //                             bit i. Each target bit must start within
 //                             timeout after the end of the bit before it.
 //                             Returns the count of measured bits: less
-//                             than rxCount on the time limit. The first
-//                             target bit can start directly after the last
-//                             sent bit (the ACK), so the board measures
-//                             with hardware, not with a poll.
+//                             than rxCount on the time limit. There is no
+//                             gap between the sent bits and the measured
+//                             bits: the target starts its ACK about 0.6 us
+//                             after the last sent bit, and its next byte
+//                             about 1.9 us after an ACK (capture). Thus the
+//                             board measures with hardware, armed before
+//                             the first sent bit, not with a poll. The
+//                             engine never expects target bits at the
+//                             start of a call: each call sends bits first.
 //
 // With a protocol::Background, the engine calls Background::service() in
 // the waits of the entry sequence and before each frame, at most once per
 // backgroundIntervalMs (protocol/Background.h). Not inside a frame: the
-// target waits for the ACK of each byte.
+// target sends its bits on its own time.
 
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <initializer_list>
 
 #include "protocol/Background.h"
 
@@ -229,11 +235,39 @@ class SwimEngine {
 
    // One ROTF frame: count (1 to 255) bytes from address
    [[nodiscard]] SwimStatus rotf(uint32_t address, uint8_t *data, uint32_t count) {
-      SwimStatus status = start(SwimCommand::Rotf, address, count);
-      for(uint32_t i = 0; i < count && status == SwimStatus::Ok; ++i) {
-         status = receiveByte(data[i]);
+      // The ACK of an address byte or of a data byte and the next target
+      // byte are in one transfer(): the target does not wait.
+      uint32_t low[11];
+      const SwimStatus status = start(SwimCommand::Rotf, address, count, low);
+      if(status != SwimStatus::Ok) {
+         return status;
       }
-      return status;
+      const uint32_t *byte = low + 1;
+      uint32_t retry = wire_.now();
+      for(uint32_t i = 0;;) {
+         // A wrong header or parity gets a NACK, and the target sends the
+         // byte again.
+         uint32_t bits = 0;
+         for(uint32_t b = 0; b < 10; ++b) {
+            bits = (bits << 1) | (isOne(byte[b]) ? 1u : 0u);
+         }
+         const uint32_t value = (bits >> 1) & 0xFFu;
+         const bool ok = (bits >> 9) == 1u && (bits & 1u) == parity(value);
+         if(ok) {
+            data[i++] = static_cast<uint8_t>(value);
+            retry = wire_.now();
+         } else if(wire_.now() - retry >= usCycles(swimNackTimeoutUs)) {
+            return SwimStatus::Nack;
+         }
+         if(i == count) {
+            wire_.transfer(1, 1, nullptr, 0, 0);
+            return SwimStatus::Ok;
+         }
+         if(wire_.transfer(ok ? 1u : 0u, 1, low, 10, usCycles(swimBitTimeoutUs)) != 10) {
+            return SwimStatus::NoResponse;
+         }
+         byte = low;
+      }
    }
 
    // One WOTF frame: count (1 to 255) bytes to address
@@ -352,8 +386,10 @@ class SwimEngine {
       return SwimStatus::Ok;
    }
 
-   // The command, the count and the address of a ROTF or WOTF frame
-   SwimStatus start(SwimCommand cmd, uint32_t address, uint32_t count) {
+   // The command, the count and the address of a ROTF or WOTF frame. With
+   // rxLow (ROTF), the transfer of the last address byte also measures the
+   // first data byte: rxLow[1] to rxLow[10].
+   SwimStatus start(SwimCommand cmd, uint32_t address, uint32_t count, uint32_t *rxLow = nullptr) {
       if(count == 0 || count > swimMaxFrameBytes || address > swimMaxAddress || count - 1u > swimMaxAddress - address) {
          return SwimStatus::InvalidArgument;
       }
@@ -362,13 +398,17 @@ class SwimEngine {
       }
       begin();
       SwimStatus status = command(cmd);
-      for(const uint32_t value : { count, address >> 16, address >> 8, address }) {
+      for(const uint32_t value : { count, address >> 16, address >> 8 }) {
          if(status != SwimStatus::Ok) {
-            break;
+            return status;
          }
          status = sendByte(static_cast<uint8_t>(value));
       }
-      return status;
+      if(status != SwimStatus::Ok) {
+         return status;
+      }
+      const auto low = static_cast<uint8_t>(address);
+      return rxLow == nullptr ? sendByte(low) : sendFrame((uint32_t{ low } << 1) | parity(low), 10, rxLow, 10);
    }
 
    SwimStatus command(SwimCommand cmd) {
@@ -384,42 +424,21 @@ class SwimEngine {
       return sendFrame((uint32_t{ value } << 1) | parity(value), 10);
    }
 
-   // Sends a frame until the target sends ACK.
-   SwimStatus sendFrame(uint32_t bits, uint32_t count) {
+   // Sends a frame until the target sends ACK. With rxLow, the same
+   // transfer also measures `after` target bits behind the ACK, into
+   // rxLow[1] and up.
+   SwimStatus sendFrame(uint32_t bits, uint32_t count, uint32_t *rxLow = nullptr, uint32_t after = 0) {
       const uint32_t start = wire_.now();
+      uint32_t ack = 0;
+      uint32_t *low = rxLow == nullptr ? &ack : rxLow;
       for(;;) {
-         uint32_t ack = 0;
-         if(wire_.transfer(bits, count, &ack, 1, usCycles(swimBitTimeoutUs)) != 1) {
+         const uint32_t got = wire_.transfer(bits, count, low, 1 + after, usCycles(swimBitTimeoutUs));
+         if(got == 0) {
             return SwimStatus::NoResponse;
          }
-         if(isOne(ack)) {
-            return SwimStatus::Ok;
-         }
-         if(wire_.now() - start >= usCycles(swimNackTimeoutUs)) {
-            return SwimStatus::Nack;
-         }
-      }
-   }
-
-   // Receives a byte frame of the target. A wrong header or parity gets a
-   // NACK, and the target sends the byte again.
-   SwimStatus receiveByte(uint8_t &value) {
-      const uint32_t start = wire_.now();
-      for(;;) {
-         uint32_t low[10];
-         if(wire_.transfer(0, 0, low, 10, usCycles(swimBitTimeoutUs)) != 10) {
-            return SwimStatus::NoResponse;
-         }
-         uint32_t bits = 0;
-         for(const uint32_t bit : low) {
-            bits = (bits << 1) | (isOne(bit) ? 1u : 0u);
-         }
-         const uint32_t data = (bits >> 1) & 0xFFu;
-         const bool ok = (bits >> 9) == 1u && (bits & 1u) == parity(data);
-         wire_.transfer(ok ? 1u : 0u, 1, nullptr, 0, 0);
-         if(ok) {
-            value = static_cast<uint8_t>(data);
-            return SwimStatus::Ok;
+         if(isOne(low[0])) {
+            // A target that sends ACK but not its data byte
+            return got == 1 + after ? SwimStatus::Ok : SwimStatus::NoResponse;
          }
          if(wire_.now() - start >= usCycles(swimNackTimeoutUs)) {
             return SwimStatus::Nack;

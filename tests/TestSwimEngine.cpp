@@ -310,7 +310,9 @@ TEST_CASE("SWIM: a target that stops to answer gives NoResponse") {
    REQUIRE(f.engine.commReset() == SwimStatus::Ok);
    f.target.frames.clear();
    // Mute after the first frame of 128 bytes
-   const int transfersPerFrame = 1 + 4 + 2 * 128;
+   // The command, 3 address bytes, the last with data byte 0, 127 ACKs with
+   // the next byte, the last ACK
+   const int transfersPerFrame = 1 + 3 + 1 + 127 + 1;
    const int start = f.target.transfers;
    struct Mute final : protocol::Background {
       MockSwimTarget *target;
