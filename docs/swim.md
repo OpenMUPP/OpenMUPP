@@ -4,7 +4,7 @@ This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the
 SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
-Status: draft. No firmware implements the protocol yet.
+Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)). It does not have the board code and the ST-Link interface yet.
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -217,6 +217,34 @@ A rule with the mark "(open)" has no capture.
 | `WRITEMEM` | The probe can send WOTF frames while the data packets come in. The OUT endpoint NAKs while a frame runs. The status after the last byte reports an error (open: no capture has a NACK). A buffer is not necessary. |
 | `READBUFSIZE` | Reply 6144 (`00 18`). |
 | Pin ownership | Take the target pins at `ENTER`. Give them back at `EXIT` and at USB reset. While another function has the pins, the status after `ENTER_SEQ` and after each later command is `05`. This is an OpenMUPP decision, not a behaviour of the real probe. |
+
+## SWIM engine
+
+`src/swim/SwimEngine.h` is the wire protocol part of the firmware. It does not use the hardware directly.
+A `Wire` type gives the access to the line, to NRST and to a cycle counter. The header comment lists its functions.
+The board code of each family gives the `Wire` type. The host tests give a mock STM8 target (`tests/MockSwimTarget.h`).
+
+| Function | Wire action |
+|---|---|
+| `enter()` | The entry sequence of the real probe, then the sync frame. The engine measures the SWIM clock from the sync frame. |
+| `commReset()` | The line low for 16.6 µs, then the sync frame. The bit format goes back to the low speed. |
+| `setSpeed()` | The bit format of the next frames. The engine does not write `SWIM_CSR`. |
+| `srst()`, `rotf()`, `wotf()` | One `SRST`, `ROTF` or `WOTF` frame of 1 to 255 bytes |
+| `read()`, `write()` | `ROTF` frames of 128 bytes, `WOTF` frames of up to 255 bytes. `bytesDone()` gives the bytes of the frames that ended. |
+| `setReset()` | NRST low or released |
+
+Rules of the engine:
+
+- The probe bits use the measured SWIM clock. Their low times are those of the real probe: 3 periods for a 1, 19 periods (low speed) or 7 periods (high speed) for a 0.
+- A target bit with a low time of less than 11 periods (low speed) or 5 periods (high speed) is a 1.
+- The engine accepts a sync frame of 6 µs to 32 µs: a SWIM clock of 4 MHz to 21 MHz.
+- On a NACK, the engine sends the frame again for up to 10 ms. On a `ROTF` byte with a wrong parity, it sends NACK, and the target sends the byte again.
+- When no target bit starts in 1 ms, the result is `NoResponse`. The target can then be inside a frame, so the caller sends a communication reset.
+- `transfer()` of the `Wire` type sends the probe bits, then measures the target bits. The board measures the low times with hardware, because the ACK of the target can start directly after the last probe bit.
+
+The host tests (`tests/TestSwimEngine.cpp`) check the entry timing, the frames at both speeds and at SWIM clocks of 4.5 MHz to 20 MHz, the retries and the errors.
+They also check that a `READMEM` of 6144 bytes at low speed takes less than 250 ms, with a gap of 2 µs between two transfers of the board.
+The test result is 219 ms.
 
 ## Wire protocol (UM0470)
 
