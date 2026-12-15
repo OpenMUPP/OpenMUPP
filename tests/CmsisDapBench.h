@@ -134,7 +134,7 @@ class DapBenchT {
       , processor(swd, gpio, platform, info_, nullptr, personalitySwitch, nullptr, bootloader)
       , function(processor)
       , device_(controller_, descriptors_)
-      , cdc_(usb::cdcControlInterface, 2) {
+      , cdc_(usb::dap::cdcControlInterface, 2) {
       const std::array<uint8_t, usb::uidBytes> uid{ 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC,
                                                     0xDE, 0xF0, 0x01, 0x02, 0x03, 0x04 };
       serial_.set(uid);
@@ -225,9 +225,15 @@ class DapBenchT {
    static constexpr auto highSpeedConfiguration_ =
    usb::dap::makeConfiguration<usb::dap::hasHid, withSwo>(usb::dap::highSpeedPacketSize, usb::dap::cdcNotificationHighSpeedInterval);
    const std::array<art::span<const uint8_t>, usb::dap::stringCount> strings_{
-      usb::desc::asSpan(usb::dap::languageDescriptor),   usb::desc::asSpan(usb::dap::manufacturerDescriptor),
-      usb::desc::asSpan(usb::dap::productDescriptor),    serial_.bytes(),
-      usb::desc::asSpan(usb::dap::serialPortDescriptor), usb::desc::asSpan(usb::dap::interfaceStringDescriptor),
+      usb::desc::asSpan(usb::dap::languageDescriptor),
+      usb::desc::asSpan(usb::dap::manufacturerDescriptor),
+      usb::desc::asSpan(usb::dap::productDescriptor),
+      serial_.bytes(),
+      usb::desc::asSpan(usb::dap::serialPortDescriptor),
+      usb::desc::asSpan(usb::dap::interfaceStringDescriptor),
+#if defined(MUPP_CMSIS_DAP_SWIM)
+      usb::desc::asSpan(usb::stlink::interfaceStringDescriptor),
+#endif
    };
    const art::usb::Descriptors descriptors_{
       .device = usb::desc::asSpan(usb::dap::deviceDescriptor),
