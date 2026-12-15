@@ -284,7 +284,14 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
 ### Bench test
 
 The CMake option `MUPP_SWIM_BENCH` gives a test of the wire without the ST-Link interface.
-Each second, the firmware sets NRST low, sends the entry sequence, reads `SWIM_CSR` with one `ROTF`, and releases NRST.
+Each second, the firmware does these steps:
+
+1. It sets NRST low and sends the entry sequence.
+2. It reads `SWIM_CSR` with one `ROTF` at low speed.
+3. It writes `b0` (`SAFE_MASK`, `SWIM_DM`, `HS`) to `SWIM_CSR` with one `WOTF` at low speed, as OpenOCD does.
+4. It sets the high-speed bit format and reads `SWIM_CSR` with one `ROTF` at high speed.
+5. It releases NRST.
+
 The debug log shows one line for each test.
 The option is for `Debug` builds of `BOARD=openmuppv1` only.
 The test uses the debug pins without the pin owner. Thus no host tool may use the probe during the test.
@@ -317,12 +324,17 @@ Expected result:
 |---|---|
 | Entry sequence | 1316.7 µs low, 4 periods at 750 Hz, 4 periods at 1500 Hz, as in [Activation](#activation) |
 | Sync frame | About 16 µs low (128 periods of the SWIM clock) |
-| `ROTF` | The decoder shows `LS ROTF ack=1 n=1 addr=0x007f80` and one data byte |
-| Probe bits | A 1 is about 0.38 µs low, a 0 is about 2.4 µs low (low speed) |
-| Gaps | The next probe bit falls one bit time (2.75 µs) or more after the falling edge of each target ACK. The line has no short pulse at the release of the probe. |
-| Debug log | `SWIM bench: enter 0, sync <cycles> cycles, ROTF 0, SWIM_CSR 0x<value>`. 0 is `Ok`. The sync is about 2300 cycles at 144 MHz. |
+| Frames | The decoder shows `LS ROTF ack=1 n=1 addr=0x007f80`, `LS WOTF ack=1 n=1 addr=0x007f80 data=b0` and `HS ROTF ack=1 n=1 addr=0x007f80`. The `HS ROTF` byte has `HS` (bit 4) set. |
+| Probe bits, low speed | A bit is 2.8 µs (22 periods). A 1 is about 0.38 µs low, a 0 is about 2.4 µs low. |
+| Probe bits, high speed | A bit is 1.27 µs (10 periods). A 1 is about 0.38 µs low (3 periods), a 0 is about 0.89 µs low (7 periods). |
+| Target bits, high speed | A bit is about 1.25 µs. A 1 is about 0.24 µs low (2 periods), a 0 is about 1.0 µs low (8 periods), as in [Bit format](#bit-format). |
+| Gaps | The next probe bit falls one bit time (2.75 µs at low speed, 1.27 µs at high speed) or more after the falling edge of each target ACK. The line has no short pulse at the release of the probe. |
+| Debug log | `SWIM bench: enter 0, sync <cycles> cycles, ROTF 0, SWIM_CSR 0x<value>, WOTF HS 0, HS ROTF 0, SWIM_CSR 0x<value>`. 0 is `Ok`. The sync is about 2300 cycles at 144 MHz. |
 
 The status numbers are those of `swim::SwimStatus`: 0 `Ok`, 1 `NoSync`, 2 `NoResponse`, 3 `Nack`, 4 `InvalidArgument`.
+
+On a target without an NRST pin, `SWIM_CSR` keeps its value from one test to the next.
+The entry sequence sets only `HS` to 0. Thus the low-speed `ROTF` reads `a2` on the STM8L050J3, and the high-speed `ROTF` reads `b2`.
 
 ## ST-Link processor
 
