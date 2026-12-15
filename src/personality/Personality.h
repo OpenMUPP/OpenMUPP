@@ -23,6 +23,8 @@ enum class Personality : uint8_t {
    Versaloon = 0,
    CmsisDap = 1,
    WchLink = 2,
+   // The ST-Link interface in SWIM mode (STM8)
+   Swim = 3,
 };
 
 // The code of a personality in the switch commands and in the settings page
@@ -39,6 +41,8 @@ constexpr const char *name(Personality personality) {
       return "CMSIS-DAP";
    case Personality::WchLink:
       return "WCH-Link";
+   case Personality::Swim:
+      return "ST-Link SWIM";
    }
    return "unknown";
 }
@@ -65,13 +69,20 @@ constexpr bool has(Personality personality) {
 #else
       return false;
 #endif
+   case Personality::Swim:
+#if defined(MUPP_WITH_SWIM)
+      return true;
+#else
+      return false;
+#endif
    }
    return false;
 }
 
 // Each personality, in code order. A new personality gets the next code,
 // one entry here and one MUPP_WITH_<P> define in has().
-inline constexpr std::array<Personality, 3> everyPersonality{ Personality::Versaloon, Personality::CmsisDap, Personality::WchLink };
+inline constexpr std::array<Personality, 4> everyPersonality{ Personality::Versaloon, Personality::CmsisDap,
+                                                              Personality::WchLink, Personality::Swim };
 
 // The number of personalities in the image
 constexpr std::size_t compiledInCount() {

@@ -155,7 +155,9 @@ target_include_directories(mupp-tests PRIVATE
         ../dependencies/libArT/tests/usb      # FakeDeviceController.h
         ../dependencies/system-stm32/src      # peripherals/UsbDeviceTypes.h
 )
-# All personalities, so the tests see the full personality list
+# All personalities except swim, so the tests see the personality list of
+# the images before SWIM. mupp-swim-tests has swim and the ST-Link interface
+# in cmsis-dap: they change the interface numbers of CMSIS-DAP.
 target_compile_definitions(mupp-tests PRIVATE UNIT_TESTING MUPP_WITH_VERSALOON MUPP_WITH_CMSIS_DAP MUPP_WITH_WCH_LINK
         MUPP_MULTI_PERSONALITY MUPP_REPLAY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/replay")
 target_link_libraries(mupp-tests PRIVATE doctest::doctest etl::etl)
@@ -248,6 +250,28 @@ mupp_personality_test(debug-cdc-multi-wch-link "set=versaloon,wch-link default=v
         -DMUPP_PERSONALITIES=versaloon,wch-link -DMUPP_DEBUG_CDC=ON)
 mupp_personality_test(default-not-in-set-hint "-UMUPP_DEFAULT_PERSONALITY"
         -DMUPP_PERSONALITIES=cmsis-dap -DMUPP_DEFAULT_PERSONALITY=versaloon)
+# SWIM: the swim personality and the ST-Link interface of cmsis-dap, only on
+# a board with the SWIM wire
+mupp_personality_test(swim "set=swim default=swim tag=\\[-swim\\] defines=MUPP_WITH_SWIM\n"
+        -DMUPP_PERSONALITIES=swim -DMUPP_BOARD_HAS_SWIM=ON)
+mupp_personality_test(swim-without-wire "need a board with the SWIM[ \n]+wire"
+        -DMUPP_PERSONALITIES=swim)
+mupp_personality_test(cmsis-dap-swim "tag=\\[-cmsis-dap\\] defines=MUPP_WITH_CMSIS_DAP,MUPP_CMSIS_DAP_RV_BRIDGE,MUPP_CMSIS_DAP_SWIM\n"
+        -DMUPP_PERSONALITIES=cmsis-dap -DMUPP_BOARD_HAS_SWIM=ON)
+mupp_personality_test(cmsis-dap-no-swim "tag=\\[-cmsis-dap-no-swim\\] defines=MUPP_WITH_CMSIS_DAP,MUPP_CMSIS_DAP_RV_BRIDGE\n"
+        -DMUPP_PERSONALITIES=cmsis-dap -DMUPP_BOARD_HAS_SWIM=ON -DMUPP_CMSIS_DAP_SWIM=OFF)
+mupp_personality_test(cmsis-dap-swim-without-wire "need a board with the SWIM[ \n]+wire"
+        -DMUPP_PERSONALITIES=cmsis-dap -DMUPP_CMSIS_DAP_SWIM=ON)
+mupp_personality_test(swim-multi "set=cmsis-dap,swim default=cmsis-dap tag=\\[-dap\\+swim\\] defines=MUPP_WITH_CMSIS_DAP,MUPP_WITH_SWIM,MUPP_MULTI_PERSONALITY,MUPP_DEFAULT_PERSONALITY=1,MUPP_CMSIS_DAP_RV_BRIDGE,MUPP_CMSIS_DAP_SWIM\n"
+        -DMUPP_PERSONALITIES=swim,cmsis-dap -DMUPP_BOARD_HAS_SWIM=ON)
+mupp_personality_test(swim-st-id "tag=\\[-swim-st-id\\] defines=MUPP_WITH_SWIM,MUPP_SWIM_ST_USB_ID\n"
+        -DMUPP_PERSONALITIES=swim -DMUPP_BOARD_HAS_SWIM=ON -DMUPP_SWIM_ST_USB_ID=ON)
+mupp_personality_test(swim-st-id-multi "MUPP_SWIM_ST_USB_ID needs MUPP_PERSONALITIES=swim alone"
+        -DMUPP_PERSONALITIES=swim,cmsis-dap -DMUPP_BOARD_HAS_SWIM=ON -DMUPP_SWIM_ST_USB_ID=ON)
+mupp_personality_test(swim-st-id-debug-cdc "MUPP_SWIM_ST_USB_ID has no CDC port"
+        -DMUPP_PERSONALITIES=swim -DMUPP_BOARD_HAS_SWIM=ON -DMUPP_SWIM_ST_USB_ID=ON -DMUPP_DEBUG_CDC=ON)
+mupp_personality_test(medbg-swim "MUPP_AVR_USB_ID=medbg needs MUPP_CMSIS_DAP_SWIM=OFF"
+        -DMUPP_PERSONALITIES=cmsis-dap -DMUPP_BOARD_HAS_SWIM=ON -DMUPP_CMSIS_DAP_HID=ON -DMUPP_CMSIS_DAP_AVR=ON -DMUPP_AVR_USB_ID=medbg)
 
 # The cache across configure runs: tests/cmake/fixture is configured in
 # one build directory again and again, in this order. Each step needs the
