@@ -41,19 +41,29 @@ def transfers(path, dev):
         elif p['ep'] == 0x81 and p['type'] == 'C':
             yield p['ts'], '<', p['data']
 
+def classify(xfers):
+    """Add is_cmd to each (time, dir, data): False for IN transfers and for the data phase of WRITEMEM.
+    The data phase has len - 8 bytes, so it can be 16 bytes long, as a command."""
+    pending = 0
+    for ts, d, data in xfers:
+        is_cmd = d == '>' and pending == 0
+        if is_cmd and data[:2] == b'\xf4\x0a':
+            pending = max(int.from_bytes(data[2:4], 'big') - 8, 0)
+        elif d == '>' and not is_cmd:
+            pending = max(pending - len(data), 0)
+        yield ts, d, data, is_cmd
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     path, dev = sys.argv[1], int(sys.argv[2])
     mode = sys.argv[3] if len(sys.argv) > 3 else ''
     t0, last_cmd = None, None
-    for ts, d, data in transfers(path, dev):
+    for ts, d, data, is_cmd in classify(transfers(path, dev)):
         t0 = ts if t0 is None else t0
         if mode == '--trace':
             print(f"{d} {data.hex(' ')}")
             continue
-        # The data phase of WRITEMEM is a second OUT transfer that is not 16 bytes long.
-        is_cmd = d == '>' and len(data) == 16
         if mode == '--commands':
             if is_cmd:
                 n = name(data)

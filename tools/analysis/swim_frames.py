@@ -93,7 +93,7 @@ def decode(b):
         data = [d for d in (byte_frame() for _ in range(n)) if d is not None]
         addr = a[0] << 16 | a[1] << 8 | a[2]
         shown = ' '.join(f'{d:02x}' for d in data[:16]) + (' ...' if len(data) > 16 else '')
-        out.append(f'{line} n={n} addr={addr:#08x} data={shown}')
+        out.append(f'{line} n={n} addr={addr:#08x} data={shown}' + (' (truncated)' if len(data) < n else ''))
     return out
 
 if __name__ == '__main__':
