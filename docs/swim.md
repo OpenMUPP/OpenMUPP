@@ -334,6 +334,15 @@ They come from the host sources, not from captures. A capture will replace them.
 | `stlink-swim-openocd-memory.trace` | OpenOCD read of 6144 bytes, write of 100 bytes, later speed change, reconnect |
 | `stlink-swim-stm8flash-write.trace` | stm8flash connect, one flash block write, close |
 
+## Decoders
+
+Two scripts decode the captures:
+
+| Script | Input | Output |
+|---|---|---|
+| [tools/analysis/usbpcap/stlink.py](../tools/analysis/usbpcap/stlink.py) | A `usbmon` pcapng and the USB device address | One line for each transfer with the command name. `--trace` prints the format of `tests/replay`. `--commands` prints only the commands, for a compare with a trace. |
+| [tools/analysis/swim_frames.py](../tools/analysis/swim_frames.py) | A Saleae Logic 2 digital CSV export of the SWIM line | The long low pulses and one line for each `SRST`, `ROTF` and `WOTF` command, with the count, the address and the data. `--selftest` runs a check on a synthetic frame. |
+
 ## Open questions
 
 A capture of OpenOCD and stm8flash with a real ST-Link/V2 on an STM8S003 must answer these questions:
