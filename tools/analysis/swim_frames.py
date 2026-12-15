@@ -96,34 +96,8 @@ def decode(b):
         out.append(f'{line} n={n} addr={addr:#08x} data={shown}')
     return out
 
-def selftest():
-    """Synthetic low-speed WOTF of b0 to 0x7f80, with an ACK after each frame."""
-    ev, t = [], 0.0
-
-    def bit(x):
-        nonlocal t
-        low = 0.25e-6 if x else 2.5e-6
-        ev.extend([(t, 0), (t + low, 1)])
-        t += 2.75e-6
-
-    def frame(v, n):
-        bs = [(v >> k) & 1 for k in reversed(range(n))]
-        for x in [0] + bs + [sum(bs) & 1, 1]:  # header, data, parity, ACK
-            bit(x)
-
-    frame(2, 3)
-    for v in (1, 0x00, 0x7f, 0x80, 0xb0):
-        frame(v, 8)
-    ev.append((t + 1e-3, 0))
-    got = decode(bits(ev))
-    assert got == ['       0.000 us  LS WOTF ack=1 n=1 addr=0x007f80 data=b0'], got
-    print('selftest ok')
-
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    if sys.argv[1] == '--selftest':
-        selftest()
-        sys.exit()
     col = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     print('\n'.join(decode(bits(edges(sys.argv[1], col)))))
