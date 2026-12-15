@@ -27,6 +27,11 @@ class PersonalityOfTest(unittest.TestCase):
     def test_legacy_cmsis_dap_id(self):
         self.assertEqual(usbio.personality_of(0x0403, 0x9B3C), "cmsis-dap")
 
+    def test_swim_ids(self):
+        self.assertEqual(usbio.personality_of(0x1209, 0x0002), "swim")
+        self.assertEqual(usbio.personality_of(0x0483, 0x3748), "swim")
+        self.assertEqual(usbio.PERSONALITIES["swim"][0], 3)
+
     def test_shared_id_is_unknown(self):
         self.assertIsNone(usbio.personality_of(0x1209, 0x0001))
 
@@ -48,6 +53,10 @@ class SwitchRequestTest(unittest.TestCase):
     def test_code_of_wch_link(self):
         self.assertEqual(probe.switch_request("versaloon", "wch-link"), bytes([0x0E, 0x02]))
         self.assertEqual(probe.switch_request("cmsis-dap", "wch-link"), bytes([0x80, 0x02]))
+
+    def test_code_of_swim(self):
+        self.assertEqual(probe.switch_request("versaloon", "swim"), bytes([0x0E, 0x03]))
+        self.assertEqual(probe.switch_request("cmsis-dap", "swim"), bytes([0x80, 0x03]))
 
     def test_bootloader_code(self):
         self.assertEqual(probe.switch_request("cmsis-dap", "bootloader"), bytes([0x80, 0xB0]))
@@ -216,6 +225,12 @@ class FindDevicesTest(unittest.TestCase):
             found,
             [("cmsis-dap", dap), ("wch-link", ours), ("wch-link", old), ("wch-link", ours_wch_id), ("wch-link", ours_probe_rs)],
         )
+
+    def test_swim_needs_the_product_string(self):
+        ours = FakeDevice(0x1209, 0x0002, "OpenMUPP ST-Link SWIM")
+        st_link = FakeDevice(0x0483, 0x3748, "STM32 STLink")
+        ours_st_id = FakeDevice(0x0483, 0x3748, "OpenMUPP ST-Link SWIM")
+        self.assertEqual(usbio.find_devices(fake_usb([ours, st_link, ours_st_id])), [("swim", ours), ("swim", ours_st_id)])
 
     def test_unreadable_product_string(self):
         for error in (FakeUsbError("Access denied", -3, errno.EACCES), NotImplementedError("not supported"), ValueError()):

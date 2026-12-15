@@ -21,6 +21,8 @@ PERSONALITIES = {
     # 0403:9b3c: firmware before the pid.codes ID
     "cmsis-dap": (1, ((0x1209, 0x0001), (0x0403, 0x9B3C))),
     "wch-link": (2, ((0x1209, 0x0001), (0x1A86, 0x8010))),
+    # 0483:3748 is the ST-Link/V2 ID (MUPP_SWIM_ST_USB_ID), shared with real probes: the product string tells them apart
+    "swim": (3, ((0x1209, 0x0002), (0x0483, 0x3748))),
     BOOTLOADER: (0xB0, ((0x0483, 0x5740), (0x1209, 0x0001), (0x0483, 0xDF11))),
 }
 
@@ -33,6 +35,8 @@ PRODUCT_STRINGS = {
     ("cmsis-dap", 0x1209, 0x0001): ("OpenMUPP CMSIS-DAP",),
     ("wch-link", 0x1209, 0x0001): ("OpenMUPP WCH-Link", "Versaloon WCH-Link"),
     ("wch-link", 0x1A86, 0x8010): ("OpenMUPP WCH-Link", "Versaloon WCH-Link", "WCH-Link"),
+    ("swim", 0x1209, 0x0002): ("OpenMUPP ST-Link SWIM",),
+    ("swim", 0x0483, 0x3748): ("OpenMUPP ST-Link SWIM",),
     (BOOTLOADER, 0x0483, 0x5740): ("Bootloader",),
     (BOOTLOADER, 0x1209, 0x0001): ("OpenMUPP Bootloader",),
 }

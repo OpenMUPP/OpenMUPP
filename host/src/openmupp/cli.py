@@ -22,10 +22,10 @@ switch command of the active personality on the command interface:
 The WCH-Link personality (1209:0001 or 1a86:8010) has no switch command, so
 a stall there means that the firmware refused the switch.
 
-The personality code is 0 for Versaloon, 1 for CMSIS-DAP and 2 for
-WCH-Link. After the request, the dongle resets and enumerates as the target
-device. The script then waits for the target device. See docs/usb-device.md,
-"Multi image".
+The personality code is 0 for Versaloon, 1 for CMSIS-DAP, 2 for
+WCH-Link and 3 for swim. After the request, the dongle resets and
+enumerates as the target device. The script then waits for the target
+device. See docs/usb-device.md, "Multi image".
 
 "switch bootloader" sends the bootloader code 0xB0 instead of a personality
 code. Each personality of an app-8k image or of an STM32H5 image accepts it,

@@ -252,7 +252,7 @@ To change the personality, use one of these methods:
   The key also works in the WCH-Link personality.
   The ST-Link/V2-1 has no key: use the switch request on EP0 to leave the WCH-Link personality.
 
-The personality code is `0` for Versaloon, `1` for CMSIS-DAP and `2` for WCH-Link.
+The personality code is `0` for Versaloon, `1` for CMSIS-DAP, `2` for WCH-Link and `3` for swim.
 The firmware refuses a switch to a code that is not in the image.
 The key cycle uses the code order and skips the personalities that are not in the image.
 The settings page has room for four personality codes (`0` to `3`).
@@ -286,6 +286,7 @@ For the ID `1209:0001`, it also compares the product string with `OpenMUPP CMSIS
 Other devices use the IDs `1209:0001` and `1a86:8010` too.
 The tool ignores a device with one of these IDs and a different product string.
 With the ID `1a86:8010`, the tool also accepts the product string `WCH-Link` of the WCH ID build (see [USB ID](wch-link.md#usb-id)).
+For the swim personality, the tool compares the product string with `OpenMUPP ST-Link SWIM` for `1209:0002` and for `0483:3748`, so it ignores a real ST-Link/V2.
 The real WCH-LinkE has the same product string, so the tool then also compares the manufacturer string with `OpenMUPP`.
 Use `--serial` to select one dongle when more than one is connected.
 
