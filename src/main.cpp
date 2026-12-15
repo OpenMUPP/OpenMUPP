@@ -907,7 +907,8 @@ void updateLeds(uint64_t nowMs, bool clockFromCrystal) {
 
 #if defined(MUPP_SWIM_BENCH)
 // The SWIM bench test (docs/swim.md, "Bench test"): each second NRST low,
-// the entry sequence, one ROTF of SWIM_CSR, NRST released. It uses the
+// the entry sequence, one ROTF of SWIM_CSR at low speed, HS set with a
+// WOTF, one ROTF of SWIM_CSR at high speed, NRST released. It uses the
 // debug pins without the pin owner: no host tool may use the probe.
 void swimBench(uint64_t nowMs) {
    static uint64_t nextMs = 2000;
@@ -920,11 +921,21 @@ void swimBench(uint64_t nowMs) {
    engine.connect();
    engine.setReset(true);
    const swim::SwimStatus entry = engine.enter();
+   constexpr uint32_t swimCsr = 0x7F80;
    uint8_t csr = 0;
-   const swim::SwimStatus read = entry == swim::SwimStatus::Ok ? engine.rotf(0x7F80, &csr, 1) : entry;
+   const swim::SwimStatus read = entry == swim::SwimStatus::Ok ? engine.rotf(swimCsr, &csr, 1) : entry;
+   // High speed: SAFE_MASK, SWIM_DM and HS at low speed (as OpenOCD), then
+   // the high-speed bit format for the second ROTF
+   constexpr uint8_t csrHighSpeed = 0xB0;
+   const swim::SwimStatus write = read == swim::SwimStatus::Ok ? engine.wotf(swimCsr, &csrHighSpeed, 1) : read;
+   engine.setSpeed(true);
+   uint8_t csrHs = 0;
+   const swim::SwimStatus readHs = write == swim::SwimStatus::Ok ? engine.rotf(swimCsr, &csrHs, 1) : write;
    engine.setReset(false);
-   LOG_INFO(debug::appLog, "SWIM bench: enter %u, sync %u cycles, ROTF %u, SWIM_CSR 0x%02x", static_cast<unsigned>(entry),
-            static_cast<unsigned>(engine.syncCycles()), static_cast<unsigned>(read), static_cast<unsigned>(csr));
+   LOG_INFO(debug::appLog, "SWIM bench: enter %u, sync %u cycles, ROTF %u, SWIM_CSR 0x%02x, WOTF HS %u, HS ROTF %u, SWIM_CSR 0x%02x",
+            static_cast<unsigned>(entry), static_cast<unsigned>(engine.syncCycles()), static_cast<unsigned>(read),
+            static_cast<unsigned>(csr), static_cast<unsigned>(write), static_cast<unsigned>(readHs),
+            static_cast<unsigned>(csrHs));
    engine.disconnect();
 }
 #endif

@@ -63,7 +63,7 @@ file(GLOB_RECURSE PROJECT_HEADERS
 # A bench test of the SWIM wire (docs/swim.md, "Bench test"): each second,
 # the firmware sends the SWIM entry sequence and one ROTF. Debug builds of
 # BOARD=openmuppv1 only.
-option(MUPP_SWIM_BENCH "Send the SWIM entry sequence and one ROTF each second, for a bench test (Debug, openmuppv1 only)" OFF)
+option(MUPP_SWIM_BENCH "Send the SWIM entry sequence and one ROTF at low and at high speed each second, for a bench test (Debug, openmuppv1 only)" OFF)
 
 # The images of the factory test rig (rig/), for the format target only
 file(GLOB_RECURSE RIG_SOURCES
