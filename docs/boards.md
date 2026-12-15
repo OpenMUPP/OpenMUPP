@@ -46,6 +46,7 @@ The board definition holds all board-specific data:
   - `targetSupply`: the enable pins of the 3.3 V and 5 V target switches, their fault inputs and the 5 V sense input.
   - `vpp`: the DAC pin, the enable, on and pull-down pins, and the two sense inputs of the VPP supply.
   - `idSense`: the adapter ID and the board ID inputs.
+  - `swimCapture`: the SWIM input, a timer input on the SWDIO line.
 
   The other boards do not have these blocks.
 - `debugUart`: the UART of the debug log. Only OpenMUPP v1 has it: UART5 on PC12 (TX) and PD2 (RX). See [Debug log](debug-log.md#debug-uart).

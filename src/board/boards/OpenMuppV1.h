@@ -87,6 +87,8 @@ inline constexpr Definition openMuppV1{
    .sense2{ Port::C, 1 },
    } },
    .idSense = IdSense{ .adapterId{ Port::B, 1 }, .boardId{ Port::C, 2 } },
+   // TIM2_CH2. R55 connects PA1 to the MCU side of the SWDIO shifter (PC11).
+   .swimCapture = Pin{ Port::A, 1 },
 };
 
 static_assert(isValid(openMuppV1));
