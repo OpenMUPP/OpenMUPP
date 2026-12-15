@@ -74,6 +74,7 @@ add_executable(mupp-tests
         TestSwdBlock.cpp
         TestSwdBitBang.cpp
         TestRvSwdEngine.cpp
+        TestSwimEngine.cpp
         TestDebugModule.cpp
         TestCmsisDap.cpp
         TestCmsisDapJtag.cpp
