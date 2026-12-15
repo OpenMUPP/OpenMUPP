@@ -7,21 +7,20 @@
 //
 // - Probe bits: TIM10_CH4 on the SWDIO pin (PC11) with a DMA burst for
 //   each bit, as the one-wire frame of the RISC-V debug wire
-//   (board/BoardRvSwdV30x.cpp). The pin drives push-pull through the SWDIO
-//   level shifter, with DIR_SWDIO high, so each rising edge is fast.
-// - Release: after the low time of the last sent bit, DIR_SWDIO goes low
-//   and the pin becomes an input. The 2.2 kOhm pull-up keeps the line high,
-//   and the shifter drives the MCU side from the target.
-// - Target bits: TIM2_CH2 on the capture pin (PA1) in PWM input mode. A
-//   falling edge resets the counter, and CC1 captures the counter at the
-//   rising edge: the low time. The capture pin also sees the probe bits;
-//   the release clears these captures.
+//   (board/BoardRvSwdV30x.cpp). TIM10_CH3 makes DIR_SWDIO (PC3): high while
+//   the probe sends, so the shifter drives the line push-pull and each
+//   rising edge is fast.
+// - Release: in the last sent bit, after its low time, DIR_SWDIO goes low
+//   (TIM10_CH3), and a DMA request of the TIM10_CH2 compare makes PC11 an
+//   input. The 2.2 kOhm pull-up keeps the line high, and the shifter drives
+//   the MCU side from the target.
+// - Target bits: TIM2 on the capture pin (PA1, TI2) captures each falling
+//   and each rising edge. A DMA request at each rising edge reads both
+//   captures. The capture also sees the probe bits; transfer() drops them.
 // - All times are core cycles: TIM10 (APB2) and TIM2 (APB1) run at HCLK.
-// - transfer() and releaseAndMeasure() run with the interrupts off: the
-//   release must come before the ACK of the target (0.6 us after the last
-//   bit), and the CPU reads each capture before the next one (1.25 us at
-//   high speed). A target that does not answer keeps the interrupts off for
-//   the time limit of the engine (1 ms for each bit).
+// - The interrupts stay on: the timers and the DMA make all edges and
+//   captures. Only the release in drive() and releaseAndMeasure() is a
+//   short section with the interrupts off.
 // - NRST is the SRST pin, with the polarity of DebugPins::srstActive.
 
 #include <cmsis_device.h>

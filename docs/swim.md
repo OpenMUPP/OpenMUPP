@@ -258,16 +258,20 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
 | Function | Hardware |
 |---|---|
 | Probe bits | TIM10_CH4 on the SWDIO pin (PC11), with a DMA burst for each bit on DMA2 channel 11 (TIM10_UP). This is the timer and the DMA channel of the RISC-V one-wire frame. |
-| Line drive | `DIR_SWDIO` (PC3) is a GPIO output. It is high while the probe sends, so the shifter drives the line push-pull and each rising edge is fast. |
-| Release | After the low time of the last sent bit, and half of its high time, `DIR_SWDIO` goes low and PC11 becomes an input. The 2.2 kΩ pull-up keeps the line high. |
-| Target bits | TIM2_CH2 on PA1 (R55 connects PA1 to the SWDIO net) in PWM input mode. A falling edge resets the counter. CC1 captures the counter at the rising edge, which is the low time. |
+| Line drive | TIM10_CH3 makes `DIR_SWDIO` (PC3). It is high while the probe sends, so the shifter drives the line push-pull and each rising edge is fast. |
+| Release | In the last sent bit, after its low time and half of its high time, `DIR_SWDIO` goes low. At the same time, the compare of TIM10_CH2 requests DMA2 channel 10, which writes `GPIOC_CFGHR`: PC11 becomes an input. The 2.2 kΩ pull-up keeps the line high. |
+| Target bits | TIM2 on PA1 (TI2, R55 connects PA1 to the SWDIO net). IC1 captures each falling edge, IC2 each rising edge. The request of CC2 on DMA1 channel 7 reads both captures with a DMA burst. The low time is the difference. |
 | NRST | The SRST pin (PB12) through Q1 |
 
 - TIM10 and TIM2 run at the core clock (144 MHz). Thus all times of the `Wire` type are core cycles.
-- The CPU polls the captures of TIM2. TIM2 uses no DMA channel and no interrupt. Thus SWIM does not use DMA1 channels 5 and 7, and the SWO receiver keeps TIM5.
-- `TIM10_CH3` is not used, so its DMA request (DMA2 channel 9, UART7 RX) stays off.
-- A transfer and the measurement of the sync frame run with the interrupts off. The release must come before the ACK of the target, and the CPU must read each capture before the next one (1.25 µs at high speed).
-  A target that does not answer keeps the interrupts off for the time limit of the engine: 1 ms for each bit.
+- The interrupts stay on during a transfer. The timers and the DMA make all edges and all captures, and the CPU only waits for the end.
+  The release in `drive()` and in the sync measurement is a section of some instructions with the interrupts off, because the target can start its sync frame 0.5 µs after the release.
+- The capture also sees the probe bits. A transfer starts the capture before its first bit and drops the first pairs.
+- DMA channels: DMA2 channels 10 and 11 are also the channels of the RISC-V one-wire frame, which does not run at the same time.
+  DMA1 channel 7 is also the channel of USART2 TX, I2C1 RX and TIM4_UP. The firmware does not use them: SWO uses only the receiver of USART2 (DMA1 channel 6).
+  The other DMA1 users are the JTAG fast path (channels 4 and 5).
+  `TIM10_CH3` makes no DMA request, so DMA2 channel 9 stays with UART7 RX. SWIM does not use TIM5, the SWO timer.
+- The release DMA writes the full `GPIOC_CFGHR` (PC8 to PC15). The other pins keep their configuration, because only the main loop changes it, and the main loop waits in the transfer.
 - The SWIM wire uses the debug pins without the pin owner. The ST-Link interface (S4) adds the owner.
 
 ### Bench test
