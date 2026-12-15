@@ -934,7 +934,8 @@ void swimBench(uint64_t nowMs) {
    engine.setReset(false);
    LOG_INFO(debug::appLog, "SWIM bench: enter %u, sync %u cycles, ROTF %u, SWIM_CSR 0x%02x, WOTF HS %u, HS ROTF %u, SWIM_CSR 0x%02x",
             static_cast<unsigned>(entry), static_cast<unsigned>(engine.syncCycles()), static_cast<unsigned>(read),
-            static_cast<unsigned>(csr), static_cast<unsigned>(write), static_cast<unsigned>(readHs), static_cast<unsigned>(csrHs));
+            static_cast<unsigned>(csr), static_cast<unsigned>(write), static_cast<unsigned>(readHs),
+            static_cast<unsigned>(csrHs));
    engine.disconnect();
 }
 #endif
