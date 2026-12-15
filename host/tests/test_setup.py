@@ -18,7 +18,7 @@ from test_mupp import IDENTITY_REPLY, FakeDevice, FakeNoBackendError, FakeUsbErr
 class RuleFilesTest(unittest.TestCase):
     def test_package_has_the_rules(self):
         names = [path.name for path in setup.rule_files()]
-        self.assertEqual(names, ["70-openmupp-avr.rules", "70-openmupp-bootloader.rules", "70-openmupp-cmsis-dap.rules", "70-openmupp-wch-link.rules"])
+        self.assertEqual(names, ["70-openmupp-avr.rules", "70-openmupp-bootloader.rules", "70-openmupp-cmsis-dap.rules", "70-openmupp-swim.rules", "70-openmupp-wch-link.rules"])
 
     def test_install_commands_quote_the_paths(self):
         commands = setup.install_commands(["/a b/70-x.rules"], "/etc/udev/rules.d")
@@ -44,7 +44,7 @@ class RulesProblemsTest(unittest.TestCase):
 
     def test_no_rules(self):
         problems = self.problems()
-        self.assertEqual(len(problems), 4)
+        self.assertEqual(len(problems), 5)
         self.assertIn("No udev rules 70-openmupp-avr.rules: run 'mupp setup'", problems)
 
     def test_installed_rules(self):
