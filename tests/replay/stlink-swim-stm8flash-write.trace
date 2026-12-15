@@ -7,8 +7,8 @@
 # The replies are those that OpenMUPP will send (docs/swim.md, Firmware behaviour). They are not captured.
 # Version reply: ST-Link V2, JTAG 0, SWIM 7, USB ID 1209:0002. Idle mode 00.
 # Each READSTATUS replies OK at once. A firmware that is still busy replies 01 first; the replay must then repeat READSTATUS.
-# The mock target reads 00 at all addresses, except SWIM_CSR (0x7f80) = a3 and FLASH_IAPSR (0x505f) = 04.
-# A write does not change what the mock target reads.
+# The target data is in the READBUF replies: the replay loads it into the mock target before the READMEM (tests/TestStLinkSwim.cpp).
+# SWIM_CSR (0x7f80) reads a3 at low speed, b3 (HS set) at high speed. FLASH_IAPSR (0x505f) reads 04.
 
 # GET_VERSION
 > f1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
@@ -104,13 +104,13 @@
 > f4 0a 00 01 00 00 50 5f 04 00 00 00 00 00 00 00
 > f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 < 00 *
-# Reset: SWIM_CSR |= RST, GEN_RST
+# Reset: SWIM_CSR |= RST (the read has HS, as the wire is at high speed), GEN_RST
 > f4 0b 00 01 00 00 7f 80 00 00 00 00 00 00 00 00
 > f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 < 00 *
 > f4 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-< a3
-> f4 0a 00 01 00 00 7f 80 a7 00 00 00 00 00 00 00
+< b3
+> f4 0a 00 01 00 00 7f 80 b7 00 00 00 00 00 00 00
 > f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 < 00 *
 > f4 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00
