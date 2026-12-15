@@ -93,6 +93,10 @@ constexpr uint32_t riseCycles = 16;
 // The longest transfer() has 10 probe bits and 11 target bits.
 constexpr uint32_t maxTxBits = 10;
 constexpr uint32_t maxRxBits = 11;
+// The time after the end of the lead in which TIM10 sets CC2IF (bench: 15
+// cycles or less). The release is 40 cycles or more into a bit (high speed,
+// SWIM clock 21 MHz).
+constexpr uint32_t leadFlagCycles = 32;
 // The time after the release point in which the release DMA must be done
 constexpr uint32_t releaseMarginUs = 100;
 
@@ -152,6 +156,7 @@ void fillEntry(uint16_t *entry, uint32_t period, uint32_t low, uint32_t dirHigh,
 void stopTx() {
    TIM_TypeDef &tim = txTimer();
    tim.CTLR1 &= ~TIM_CEN;
+   tim.DMAINTENR = 0;
    updateDma().disable();
    releaseDma().disable();
 }
@@ -188,7 +193,6 @@ void initTx() {
    // An advanced timer: the outputs need MOE.
    t.enableMainOutput();
    tim.DMACFGR = (burstWords - 1u) << dblShift | arrIndex;
-   tim.DMAINTENR = TIM_UDE | TIM_CC2DE;
 
    const Dma::Channel update = updateDma();
    update.disable();
@@ -396,7 +400,7 @@ uint32_t SwimWire::transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow, 
    releaseChannel.clearGlobalInterruptFlag();
    releaseChannel.enable();
    tim.INTFR = 0;
-   tim.DMAINTENR = TIM_UDE | TIM_CC2DE;
+   tim.DMAINTENR = TIM_UDE;
    const uint32_t armed = txCount + rxCount;
    armCapture(armed);
 
@@ -415,12 +419,27 @@ uint32_t SwimWire::transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow, 
    const uint32_t start = cycleCount();
    tim.CTLR1 |= TIM_CEN;
 
+   // TIM10 also sets CC2IF at update events, not only at the release
+   // compare (bench test: at the end of the lead, not at the start of the
+   // last bit of a longer frame). Thus the release request goes on in the
+   // middle of the bit before the last bit, or after the lead in a frame of
+   // one bit. An interrupt before that point can make the request too late:
+   // the transfer then fails.
+   const uint32_t lastStart = leadTicks + (txCount - 1u) * bit_;
+   const uint32_t releaseAt = lastStart + release;
+   while(cycleCount() - start < (txCount > 1u ? lastStart - bit_ / 2u : leadTicks + leadFlagCycles)) {
+   }
+   const uint32_t irq = lockIrq();
+   tim.INTFR = static_cast<uint16_t>(~TIM_CC2IF);
+   tim.DMAINTENR = TIM_UDE | TIM_CC2DE;
+   const bool inTime = cycleCount() - start < releaseAt;
+   unlockIrq(irq);
+
    // The release DMA ends the probe bits. An interrupt can make the wait
    // longer, not the bits.
-   const uint32_t releaseAt = leadTicks + (txCount - 1u) * bit_ + release;
    const uint32_t releaseLimit = releaseAt + SystemCoreClock / 1'000'000u * releaseMarginUs;
    bool released = false;
-   while(!(released = releaseChannel.getDataCount() == 0) && cycleCount() - start < releaseLimit) {
+   while(inTime && !(released = releaseChannel.getDataCount() == 0) && cycleCount() - start < releaseLimit) {
    }
    uint32_t got = 0;
    if(released) {
