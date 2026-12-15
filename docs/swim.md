@@ -471,7 +471,7 @@ Two scripts decode the captures:
 | Script | Input | Output |
 |---|---|---|
 | [tools/analysis/usbpcap/stlink.py](../tools/analysis/usbpcap/stlink.py) | A `usbmon` pcapng and the USB device address | One line for each transfer with the command name. `--trace` prints the format of `tests/replay`. `--commands` prints only the commands, for a compare with a trace. |
-| [tools/analysis/swim_frames.py](../tools/analysis/swim_frames.py) | A Saleae Logic 2 digital CSV export of the SWIM line | The long low pulses and one line for each `SRST`, `ROTF` and `WOTF` command, with the count, the address and the data. |
+| [tools/analysis/swim_frames.py](../tools/analysis/swim_frames.py) | A Saleae Logic 2 digital CSV export of the SWIM line | The long low pulses and one line for each `SRST`, `ROTF` and `WOTF` command, with the count, the address and the data. The decoder removes pulses shorter than 50 ns (ringing on the line). |
 
 ## Open questions
 

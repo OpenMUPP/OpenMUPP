@@ -8,6 +8,7 @@ COLUMN is the CSV column of the SWIM line (default 1: the first channel).
 Prints the long low pulses (entry sequence, communication reset, sync frame)
 and one line per SRST, ROTF or WOTF command with the count, the address and the data.
 
+Pulses shorter than 50 ns (ringing) are removed.
 The value of a bit comes from its low time: < 0.6 us is 1, 0.6 to 1.2 us is 0 at
 high speed, 1.8 to 5 us is 0 at low speed. Both sides use these widths, so the
 decoder needs no clock. Use a sample rate of at least 100 MS/s.
@@ -27,7 +28,18 @@ def edges(path, col):
         if r[col] != prev:
             ev.append((float(r[0]), int(r[col])))
             prev = r[col]
-    return ev
+    return deglitch(ev)
+
+def deglitch(ev, minimum=50e-9):
+    """Remove pulses shorter than minimum (ringing on a long wire), low or high."""
+    out = []
+    for t, v in ev:
+        if out and t - out[-1][0] < minimum:
+            out.pop()
+            if not out or out[-1][1] == v:
+                continue
+        out.append((t, v))
+    return out
 
 def bits(ev):
     """One entry per low pulse: (time, value or None, low time in us, speed)."""
