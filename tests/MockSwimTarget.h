@@ -7,7 +7,9 @@
 //
 // Time is a cycle counter at clockHz. Each now() call is one time step.
 // transfer() adds the time of its bits and overheadCycles, the gap of the
-// board and the software between two transfers.
+// board and the software between two transfers. The target sends each bit
+// at its own time: a transfer() that starts after the start of a pending
+// target bit misses the bits, and counts in protocolErrors.
 //
 // The target:
 // - is off until the probe sends a valid entry sequence: a low of 16 us or
@@ -28,6 +30,7 @@
 // Faults for the tests: no target, a mute target, NACK on commands and on
 // WOTF bytes, ROTF bytes with a wrong parity.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -136,9 +139,11 @@ class MockSwimTarget {
    uint32_t transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow, uint32_t rxCount, uint32_t timeout) {
       ++transfers;
       time += overheadCycles;
-      if(txCount != 0 && !out_.empty()) {
-         // The probe sends while the target has bits to send.
+      if(!out_.empty() && (txCount != 0 || time > out_.front().start)) {
+         // The probe sends while the target sends, or the call starts after
+         // the target bit started: the board misses the bits.
          ++protocolErrors;
+         out_.clear();
       }
       for(uint32_t i = 0; i < txCount; ++i) {
          const bool bit = ((txBits >> (txCount - 1u - i)) & 1u) != 0;
@@ -153,10 +158,10 @@ class MockSwimTarget {
       }
       uint32_t got = 0;
       while(got < rxCount && !out_.empty() && !mute) {
-         const bool bit = out_.front();
+         const TargetBit bit = out_.front();
          out_.pop_front();
-         rxLow[got++] = static_cast<uint32_t>(std::lround((bit ? 2.0 : (highSpeed ? 8.0 : 20.0)) * periodCycles));
-         time += static_cast<uint64_t>((highSpeed ? 10.0 : 22.0) * periodCycles);
+         rxLow[got++] = static_cast<uint32_t>(std::lround((bit.value ? 2.0 : (highSpeed ? 8.0 : 20.0)) * periodCycles));
+         time = std::max(time, bit.start) + targetBitCycles();
       }
       if(got < rxCount) {
          time += timeout;
@@ -184,6 +189,11 @@ class MockSwimTarget {
    uint64_t time{ 0 };
    uint64_t timeStep{ 10 };
    uint64_t overheadCycles{ 0 };
+   // The target starts its ACK this time after the last probe bit, and a
+   // ROTF byte this time after the ACK before it (capture
+   // openocd-connect-warm). The target does not wait for the probe.
+   uint64_t ackGapCycles{ static_cast<uint64_t>(0.6e-6 * clockHz) };
+   uint64_t byteGapCycles{ static_cast<uint64_t>(1.9e-6 * clockHz) };
 
    bool present{ true };
    bool active{ false };
@@ -267,8 +277,20 @@ class MockSwimTarget {
       return within(periods, slow) && within(periods + 4, fast) && slow / fast > 1.8 && slow / fast < 2.2;
    }
 
+   [[nodiscard]] uint64_t targetBitCycles() const {
+      return static_cast<uint64_t>((highSpeed ? 10.0 : 22.0) * periodCycles);
+   }
+
+   // A target bit that starts gap after the end of the bit before it, or
+   // after now when the target sends nothing
+   void push(bool value, uint64_t gap) {
+      const uint64_t start = (out_.empty() ? time : out_.back().start + targetBitCycles()) + gap;
+      out_.push_back({ value, start });
+   }
+
+   // The ACK starts ackGap after the last probe bit.
    void ack(bool ok) {
-      out_.push_back(ok);
+      push(ok, ackGapCycles);
    }
 
    void queueByte() {
@@ -278,11 +300,12 @@ class MockSwimTarget {
          --parityErrors;
          p ^= 1u;
       }
-      out_.push_back(true);
+      // The header starts byteGap after the ACK before it.
+      push(true, byteGapCycles);
       for(int i = 7; i >= 0; --i) {
-         out_.push_back(((value >> i) & 1u) != 0);
+         push(((value >> i) & 1u) != 0, 0);
       }
-      out_.push_back(p != 0);
+      push(p != 0, 0);
    }
 
    void hostBit(bool bit) {
@@ -382,7 +405,11 @@ class MockSwimTarget {
    State state_{ State::Idle };
    uint32_t in_{ 0 };
    uint32_t inCount_{ 0 };
-   std::deque<bool> out_;
+   struct TargetBit {
+      bool value;
+      uint64_t start;
+   };
+   std::deque<TargetBit> out_;
    Frame frame_{};
    uint32_t field_{ 0 };
    uint32_t index_{ 0 };

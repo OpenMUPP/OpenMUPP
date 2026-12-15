@@ -214,6 +214,8 @@ TEST_CASE("SWIM: a READMEM of 6144 bytes in ROTF frames of 128 bytes, in less th
    MESSAGE("6144 bytes at low speed: ", ms, " ms");
    CHECK(ms < 250.0);
    CHECK(f.engine.bytesDone() == 6144);
+   // No target bit lost in the gaps between the transfers
+   CHECK(f.target.protocolErrors == 0);
 
    REQUIRE(f.target.frames.size() == 48);
    for(std::size_t i = 0; i < 48; ++i) {
