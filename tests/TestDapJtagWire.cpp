@@ -108,7 +108,7 @@ struct Dap {
    FakePort cJtag;
    jtag::JtagModePort port{ fourWire, cJtag };
    FakeJtagWire wire{ port };
-   cmsisdap::Processor dap;
+   cmsisdap::BulkProcessor dap;
 };
 
 constexpr uint8_t vendor7 = 0x87;
@@ -213,13 +213,13 @@ TEST_CASE("JTAG wire: without a JtagWire the command is invalid") {
    mupptest::FakeDapGpio gpio;
    mupptest::FakeDapPlatform platform;
    const cmsisdap::DeviceInfo info = mupptest::dapTestInfo();
-   cmsisdap::Processor dap(swd, gpio, platform, info);
+   cmsisdap::BulkProcessor dap(swd, gpio, platform, info);
    CHECK(run(dap, { vendor7, readMode }) == Bytes{ 0xFF });
 }
 
 TEST_CASE("JTAG wire: no change while the other processor owns the pins") {
    Dap d;
-   cmsisdap::Processor hid(d.swd, d.gpio, d.platform, d.info, &d.port);
+   cmsisdap::HidProcessor hid(d.swd, d.gpio, d.platform, d.info, &d.port);
    protocol::TargetPinOwner owner;
    d.dap.sharePins(owner, protocol::PinClient::CmsisDapBulk);
    hid.sharePins(owner, protocol::PinClient::CmsisDapHid);

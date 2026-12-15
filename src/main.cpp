@@ -467,18 +467,17 @@ protocol::JtagPort *const dapJtag = &dapRvBridge;
 #else
 protocol::JtagPort *const dapJtag = &targetJtag;
 #endif
-cmsisdap::Processor dapProcessor{ dapSwd,
-                                  boardGpio,
-                                  dapPlatform,
-                                  dapInfo,
-                                  dapJtag,
+// The buffers are separate globals, not a BulkProcessor: a derived class
+// costs flash (a vtable and its constructor), and the STM32 app-8k image
+// is full.
+cmsisdap::PacketBuffers<cmsisdap::Processor::maxPacketSize> dapBuffers;
+cmsisdap::Processor dapProcessor{ dapBuffers.view(),  dapSwd,     boardGpio, dapPlatform, dapInfo, dapJtag,
 #if defined(MUPP_MULTI_PERSONALITY)
                                   &personalitySwitch,
 #else
                                   nullptr,
 #endif
-                                  uart::dapUart(),
-                                  bootloader,
+                                  uart::dapUart(),    bootloader,
 #if defined(MUPP_CMSIS_DAP_RV_BRIDGE)
                                   &dapRvBridge,
 #else
@@ -507,8 +506,11 @@ cmsisdap::Bridge *const dapHidBridge = &dapRvBridge;
 #else
 cmsisdap::Bridge *const dapHidBridge = nullptr;
 #endif
-cmsisdap::Processor dapHidProcessor{ dapSwd,  boardGpio, dapPlatform, dapInfo,     dapJtag,
-                                     nullptr, nullptr,   nullptr,     dapHidBridge };
+// A HID report is fullSpeedPacketSize bytes, also on a high-speed bus.
+cmsisdap::PacketBuffers<cmsisdap::Processor::fullSpeedPacketSize> dapHidBuffers;
+cmsisdap::Processor dapHidProcessor{
+   dapHidBuffers.view(), dapSwd, boardGpio, dapPlatform, dapInfo, dapJtag, nullptr, nullptr, nullptr, dapHidBridge
+};
 #endif
 #if defined(MUPP_CMSIS_DAP_AVR)
 // The AVR commands of avrdude and Bloom on the HID interface
