@@ -24,6 +24,9 @@
 #if defined(MUPP_WITH_WCH_LINK)
 #include "usb/WchLinkDescriptors.h"
 #endif
+#if defined(MUPP_USB_STLINK_SWIM)
+#include "usb/StLinkSwimDescriptors.h"
+#endif
 
 namespace usb {
 
@@ -45,12 +48,18 @@ static_assert(identityRequestCode != dap::msOs20VendorCode);
 // double-buffered in each.
 static_assert(dap::outEndpoint == versaloonOutEndpoint);
 #if defined(__riscv)
-// The USBHS packet pool at high speed: the double-buffered DAP OUT endpoint,
-// the DAP IN endpoint, the SWO trace endpoint and the CDC-ACM endpoints.
-static_assert(3 * dap::highSpeedPacketSize + (dap::hasSwo ? dap::highSpeedPacketSize : 0) + cdcNotificationPacketSize +
-              2 * dap::highSpeedPacketSize + (dap::hasHid ? 2 * dap::hidReportSize : 0) <=
+// The USBHS packet pool at high speed: the DAP OUT endpoint (double-buffered
+// without SWIM), the DAP IN endpoint, the SWO trace endpoint, the CDC-ACM
+// endpoints and the ST-Link endpoints.
+static_assert((dap::hasSwim ? 2 : 3) * dap::highSpeedPacketSize + (dap::hasSwo ? dap::highSpeedPacketSize : 0) +
+              cdcNotificationPacketSize + 2 * dap::highSpeedPacketSize + (dap::hasHid ? 2 * dap::hidReportSize : 0) +
+              (dap::hasSwim ? 2 * dap::highSpeedPacketSize : 0) <=
               hw::UsbDevice::PacketMemorySize);
 #endif
+#endif
+#if defined(MUPP_WITH_SWIM)
+static_assert(switchRequestCode != stlink::msOs20VendorCode);
+static_assert(identityRequestCode != stlink::msOs20VendorCode);
 #endif
 #if defined(MUPP_WITH_VERSALOON)
 // The packet memory: the buffer descriptor table, EP0 (64 bytes each way),
@@ -60,16 +69,55 @@ static_assert(endpointCount * 8 + 2 * 64 + 2 * versaloonPacketSize + versaloonPa
               hw::UsbDevice::PacketMemorySize);
 #endif
 
+#if defined(MUPP_CMSIS_DAP_SWIM)
+constexpr bool hasStLinkSwim = true;
+#else
+constexpr bool hasStLinkSwim = false;
+#endif
+
 // How long D+ stays low before a reset, so the host sees a disconnect
 constexpr uint32_t disconnectMs = 20;
 
 #if defined(MUPP_USB_SERIAL_PORT)
-constexpr art::usb::CdcAcmEndpoints serialPortEndpoints{
-   .notification = cdcNotificationEndpoint,
-   .notificationMaxPacketSize = cdcNotificationPacketSize,
-   .dataOut = cdcDataOutEndpoint,
-   .dataIn = cdcDataInEndpoint,
-};
+// The notification endpoint of the serial port: 0x87 with the ST-Link
+// interface, because 0x81 is the ST-Link IN endpoint
+constexpr uint8_t serialNotificationEndpointOf([[maybe_unused]] Personality personality) {
+#if defined(MUPP_WITH_SWIM)
+   if(personality == Personality::Swim) {
+      return stlink::cdcNotificationEndpoint;
+   }
+#endif
+#if defined(MUPP_WITH_CMSIS_DAP)
+   if(personality == Personality::CmsisDap) {
+      return dap::cdcNotificationEndpoint;
+   }
+#endif
+   return cdcNotificationEndpoint;
+}
+
+// The control interface of the serial port
+constexpr uint8_t serialInterfaceOf([[maybe_unused]] Personality personality) {
+#if defined(MUPP_WITH_SWIM)
+   if(personality == Personality::Swim) {
+      return stlink::cdcControlInterface;
+   }
+#endif
+#if defined(MUPP_WITH_CMSIS_DAP)
+   if(personality == Personality::CmsisDap) {
+      return dap::cdcControlInterface;
+   }
+#endif
+   return cdcControlInterface;
+}
+
+constexpr art::usb::CdcAcmEndpoints serialPortEndpointsOf(Personality personality) {
+   return art::usb::CdcAcmEndpoints{
+      .notification = serialNotificationEndpointOf(personality),
+      .notificationMaxPacketSize = cdcNotificationPacketSize,
+      .dataOut = cdcDataOutEndpoint,
+      .dataIn = cdcDataInEndpoint,
+   };
+}
 #endif
 
 SerialNumber serialNumber;
@@ -98,9 +146,15 @@ const art::usb::Descriptors versaloonDescriptors{
 
 #if defined(MUPP_WITH_CMSIS_DAP)
 const std::array<art::span<const uint8_t>, dap::stringCount> dapStrings{
-   desc::asSpan(dap::languageDescriptor),   desc::asSpan(dap::manufacturerDescriptor),
-   desc::asSpan(dap::productDescriptor),    serialNumber.bytes(),
-   desc::asSpan(dap::serialPortDescriptor), desc::asSpan(dap::interfaceStringDescriptor),
+   desc::asSpan(dap::languageDescriptor),
+   desc::asSpan(dap::manufacturerDescriptor),
+   desc::asSpan(dap::productDescriptor),
+   serialNumber.bytes(),
+   desc::asSpan(dap::serialPortDescriptor),
+   desc::asSpan(dap::interfaceStringDescriptor),
+#if defined(MUPP_CMSIS_DAP_SWIM)
+   desc::asSpan(stlink::interfaceStringDescriptor),
+#endif
 };
 
 const art::usb::Descriptors dapDescriptors{
@@ -135,9 +189,39 @@ const art::usb::Descriptors wchDescriptors{
 };
 #endif
 
+#if defined(MUPP_WITH_SWIM)
+const std::array<art::span<const uint8_t>, stlink::stringCount> swimStrings{
+   desc::asSpan(stlink::languageDescriptor),   desc::asSpan(stlink::manufacturerDescriptor),
+   desc::asSpan(stlink::productDescriptor),    serialNumber.bytes(),
+   desc::asSpan(stlink::serialPortDescriptor), desc::asSpan(stlink::interfaceStringDescriptor),
+};
+
+const art::usb::Descriptors swimDescriptors{
+   .device = desc::asSpan(stlink::deviceDescriptor),
+   .configuration = desc::asSpan(stlink::configurationDescriptor),
+   .strings = art::span<const art::span<const uint8_t>>(swimStrings.data(), swimStrings.size()),
+#if defined(MUPP_SWIM_ST_USB_ID)
+   // No BOS: the ST-Link/V2 is a USB 2.00 device.
+   .bos = {},
+#else
+   .bos = desc::asSpan(stlink::bosDescriptor),
+#endif
+};
+
+#if !defined(MUPP_SWIM_ST_USB_ID)
+// Answers the request of Windows for the MS OS 2.0 descriptor set
+art::usb::msos20::DescriptorSetHandler swimMsOs20Handler(stlink::msOs20VendorCode, desc::asSpan(stlink::msOs20DescriptorSet));
+#endif
+#endif
+
 // The descriptors of a personality of the image. The constructor of
 // UsbStack takes only a personality of the image.
 const art::usb::Descriptors &descriptorsOf([[maybe_unused]] Personality personality) {
+#if defined(MUPP_WITH_SWIM)
+   if(personality == Personality::Swim) {
+      return swimDescriptors;
+   }
+#endif
 #if defined(MUPP_WITH_WCH_LINK)
    if(personality == Personality::WchLink) {
       return wchDescriptors;
@@ -152,8 +236,10 @@ const art::usb::Descriptors &descriptorsOf([[maybe_unused]] Personality personal
    return versaloonDescriptors;
 #elif defined(MUPP_WITH_CMSIS_DAP)
    return dapDescriptors;
-#else
+#elif defined(MUPP_WITH_WCH_LINK)
    return wchDescriptors;
+#else
+   return swimDescriptors;
 #endif
 }
 
@@ -163,6 +249,11 @@ art::usb::VendorRequestHandler *nextVendorHandlerOf([[maybe_unused]] Personality
 #if defined(MUPP_WITH_CMSIS_DAP)
    if(personality == Personality::CmsisDap) {
       return &msOs20Handler;
+   }
+#endif
+#if defined(MUPP_WITH_SWIM) && !defined(MUPP_SWIM_ST_USB_ID)
+   if(personality == Personality::Swim) {
+      return &swimMsOs20Handler;
    }
 #endif
    return nullptr;
@@ -178,6 +269,11 @@ uint8_t endpointCountOf([[maybe_unused]] Personality personality) {
 #if defined(MUPP_WITH_CMSIS_DAP)
    if(personality == Personality::CmsisDap) {
       return dap::endpointCountOfImage;
+   }
+#endif
+#if defined(MUPP_WITH_SWIM)
+   if(personality == Personality::Swim) {
+      return stlink::endpointCount;
    }
 #endif
    return endpointCount;
@@ -197,6 +293,9 @@ constexpr hw::UsbDevice::Speed maxSpeedOf([[maybe_unused]] Personality personali
 }
 #if defined(MUPP_WITH_WCH_LINK)
 static_assert(maxSpeedOf(Personality::WchLink) == hw::UsbDevice::Speed::Full, "WCH-Link has full-speed descriptors only");
+#endif
+#if defined(MUPP_WITH_SWIM)
+static_assert(maxSpeedOf(Personality::Swim) == hw::UsbDevice::Speed::Full, "The swim personality has full-speed descriptors only");
 #endif
 #endif
 
@@ -247,14 +346,22 @@ UsbStack::UsbStack(Personality active, const Functions &functions)
 #if defined(MUPP_WITH_WCH_LINK)
    , wch_(*functions.wch)
 #endif
+#if defined(MUPP_USB_STLINK_SWIM)
+   , stlinkSwim_(*functions.stlinkSwim)
+#endif
 #if defined(MUPP_USB_SERIAL_PORT)
-   , serialPort_(dap::cdcControlInterface, serialPortEndpoints)
+   , serialPort_(serialInterfaceOf(active), serialPortEndpointsOf(active))
 #endif
    , switchRequest_(functions.personalitySwitch, functions.bootloader, nextVendorHandlerOf(active)) {
 #if defined(MUPP_USB_SERIAL_PORT)
-   if(hasSerialPort()) {
-      // Both bulk pairs of the WCH-Link personality are single-buffered
-      // (usb/WchLinkDescriptors.h).
+   events_.setNotificationEndpoint(serialNotificationEndpointOf(personality()));
+   // Both bulk pairs of the WCH-Link personality are single-buffered
+   // (usb/WchLinkDescriptors.h). The swim personality has no endpoint 0x03.
+   // The DAP OUT endpoint with SWIM (CH32V307 only) is single-buffered:
+   // the USBHS packet pool of 4096 bytes has no room for its second buffer
+   // at high speed. A larger pool (ch32v00x-system) would allow it again.
+   const bool doubleBuffered = personality() == Personality::Versaloon || (personality() == Personality::CmsisDap && !hasStLinkSwim);
+   if(doubleBuffered) {
       controller_.setDoubleBufferedOut(versaloonOutEndpoint);
    }
 #endif
@@ -268,6 +375,10 @@ UsbStack::UsbStack(Personality active, const Functions &functions)
 #endif
 #if defined(MUPP_WITH_CMSIS_DAP)
    case Personality::CmsisDap:
+#if defined(MUPP_CMSIS_DAP_SWIM)
+      // Interface 0
+      static_cast<void>(device_.addFunction(stlinkSwim_));
+#endif
       // DAP_TransferAbort during a command (usb/SerialEventQueue.h)
       events_.addCommandEndpoints(dap::outEndpoint, dap::inEndpoint);
 #if defined(MUPP_CMSIS_DAP_HID)
@@ -290,6 +401,11 @@ UsbStack::UsbStack(Personality active, const Functions &functions)
 #if defined(MUPP_WITH_WCH_LINK)
    case Personality::WchLink:
       static_cast<void>(device_.addFunction(wch_));
+      break;
+#endif
+#if defined(MUPP_WITH_SWIM)
+   case Personality::Swim:
+      static_cast<void>(device_.addFunction(stlinkSwim_));
       break;
 #endif
    default:
@@ -372,6 +488,15 @@ void UsbStack::poll() {
       }
    }
 #endif
+#if defined(MUPP_WITH_SWIM)
+   if(personality() == Personality::Swim) {
+      // As the CMSIS-DAP personality: one command or one SWIM frame, then
+      // the events that came during it (usb/StLinkSwimFunction.h)
+      while(stlinkSwim_.poll()) {
+         controller_.poll();
+      }
+   }
+#endif
 #if defined(MUPP_USB_SERIAL_PORT)
    // Without MUPP_DEBUG_CDC the UART bridge reads the serial port
    // (uart/SerialBridge.h).
@@ -385,14 +510,16 @@ void UsbStack::poll() {
 
 #if defined(MUPP_WITH_CMSIS_DAP)
 bool UsbStack::pollDap() {
+   // Each interface, so one interface does not starve the other
+   bool ran = dap_.poll();
 #if defined(MUPP_CMSIS_DAP_HID)
-   // Both, so one interface does not starve the other
-   const bool bulk = dap_.poll();
-   const bool hid = dapHid_.poll();
-   return bulk || hid;
-#else
-   return dap_.poll();
+   ran = dapHid_.poll() || ran;
 #endif
+#if defined(MUPP_CMSIS_DAP_SWIM)
+   // The ST-Link interface (interface 0): one command or one SWIM frame
+   ran = stlinkSwim_.poll() || ran;
+#endif
+   return ran;
 }
 #endif
 

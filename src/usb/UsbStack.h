@@ -20,6 +20,12 @@
 //               interface, on its own processor.
 //   wch-link    the WCH-Link interface, MUPP_WITH_WCH_LINK
 //               (usb/WchLinkDescriptors.h, usb/WchLinkFunction.h)
+//   swim        the ST-Link interface in SWIM mode, MUPP_WITH_SWIM
+//               (usb/StLinkSwimDescriptors.h, usb/StLinkSwimFunction.h)
+//
+// With MUPP_CMSIS_DAP_SWIM, the cmsis-dap personality has the ST-Link
+// interface too, at interface 0 (usb/CmsisDapDescriptors.h). Both use one
+// ST-Link function and one processor.
 //
 // The stack has the USB function of each personality in the image, so an
 // image with one personality has the RAM and flash of only that one. The
@@ -28,7 +34,10 @@
 // the other personalities are not used.
 //
 // The serial port is the same in each personality, except wch-link: its
-// two bulk pairs leave no packet memory for a serial port. hasSerialPort()
+// two bulk pairs leave no packet memory for a serial port. The swim
+// personality with MUPP_SWIM_ST_USB_ID has no serial port either. With the
+// ST-Link interface, the serial port has other interface numbers and the
+// notification endpoint 0x87. hasSerialPort()
 // tells if the active personality has one. The serial port function is in
 // the stack when a personality of the image has a serial port
 // (MUPP_USB_SERIAL_PORT). An image with only wch-link has no serial port, and
@@ -64,6 +73,11 @@
 #if defined(MUPP_WITH_WCH_LINK)
 #include "usb/WchLinkFunction.h"
 #endif
+#if defined(MUPP_WITH_SWIM) || defined(MUPP_CMSIS_DAP_SWIM)
+// The stack has the ST-Link function
+#define MUPP_USB_STLINK_SWIM 1
+#include "usb/StLinkSwimFunction.h"
+#endif
 
 #if defined(__riscv)
 #if !defined(ART_CH32_HAS_USB_DEVICE_CONTROLLER)
@@ -90,6 +104,9 @@ class UsbToXxxHandler;
 namespace wchlink {
 class Processor;
 }
+namespace stlink {
+class StLinkSwimProcessor;
+}
 
 namespace usb {
 
@@ -114,6 +131,10 @@ class UsbStack {
       cmsisdap::Processor *dapHid;
       // Runs the WCH-Link requests (see usb/WchLinkFunction.h)
       wchlink::Processor *wch;
+      // Runs the ST-Link commands (see usb/StLinkSwimFunction.h), in the
+      // swim personality and with MUPP_CMSIS_DAP_SWIM. It shares the target
+      // pins with `dap` (StLinkSwimProcessor::sharePins()).
+      ::stlink::StLinkSwimProcessor *stlinkSwim;
       // Takes SWITCH_PERSONALITY of the Versaloon protocol and the switch
       // request on EP0 (usb/SwitchRequest.h), nullptr in an image with one
       // personality. The CMSIS-DAP processor has its own pointer to it
@@ -176,12 +197,20 @@ class UsbStack {
          return versaloon_.commandCount();
 #endif
 #if defined(MUPP_WITH_CMSIS_DAP)
-      case personality::Personality::CmsisDap:
+      case personality::Personality::CmsisDap: {
+         uint32_t count = dap_.commandCount();
 #if defined(MUPP_CMSIS_DAP_HID)
-         return dap_.commandCount() + dapHid_.commandCount();
-#else
-         return dap_.commandCount();
+         count += dapHid_.commandCount();
 #endif
+#if defined(MUPP_CMSIS_DAP_SWIM)
+         count += stlinkSwim_.commandCount();
+#endif
+         return count;
+      }
+#endif
+#if defined(MUPP_WITH_SWIM)
+      case personality::Personality::Swim:
+         return stlinkSwim_.commandCount();
 #endif
 #if defined(MUPP_WITH_WCH_LINK)
       case personality::Personality::WchLink:
@@ -212,7 +241,15 @@ class UsbStack {
 
    // True when the active personality has the CDC-ACM serial port
    [[nodiscard]] bool hasSerialPort() const {
-      return !personality::has(personality::Personality::WchLink) || personality() != personality::Personality::WchLink;
+      if(personality::has(personality::Personality::WchLink) && personality() == personality::Personality::WchLink) {
+         return false;
+      }
+#if defined(MUPP_SWIM_ST_USB_ID)
+      // swim is the only personality of the image (cmake/Personalities.cmake)
+      return false;
+#else
+      return true;
+#endif
    }
 
 #if defined(MUPP_USB_SERIAL_PORT)
@@ -269,6 +306,9 @@ class UsbStack {
 #endif
 #if defined(MUPP_WITH_WCH_LINK)
    WchLinkFunction wch_;
+#endif
+#if defined(MUPP_USB_STLINK_SWIM)
+   StLinkSwimFunction stlinkSwim_;
 #endif
 #if defined(MUPP_USB_SERIAL_PORT)
    art::usb::CdcAcmFunction<serialRxSize, serialTxSize> serialPort_;
