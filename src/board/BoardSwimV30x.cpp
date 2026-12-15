@@ -157,6 +157,7 @@ void stopTx() {
 }
 
 void stopCapture() {
+   rxTimer().DMAINTENR = 0;
    captureDma().disable();
 }
 
@@ -217,7 +218,6 @@ void initRx() {
    tim.CCER = TIM_CC1E | TIM_CC1P | TIM_CC2E;
    // The CC2 request reads CH1CVR and CH2CVR.
    tim.DMACFGR = (2u - 1u) << dblShift | ch1cvrIndex;
-   tim.DMAINTENR = TIM_CC2DE;
    tim.SWEVGR = TIM_UG;
    tim.CTLR1 = TIM_CEN;
 
@@ -228,8 +228,9 @@ void initRx() {
    capture.setPriority(Dma::ChannelPriority::very_high);
 }
 
-// Captures the next bits (pairs) on the line. The request enable goes off
-// and on: a request of an older edge must not give a pair.
+// Captures the next bits (pairs) on the line. The request enable is on only
+// while the DMA channel is on: the CH32V307 keeps a request that comes while
+// the channel is off, and the channel then takes a pair of an older edge.
 void armCapture(uint32_t bits) {
    TIM_TypeDef &tim = rxTimer();
    tim.DMAINTENR = 0;

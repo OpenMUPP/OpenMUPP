@@ -267,6 +267,9 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
 - The interrupts stay on during a transfer. The timers and the DMA make all edges and all captures, and the CPU only waits for the end.
   The release in `drive()` and in the sync measurement is a section of some instructions with the interrupts off, because the target can start its sync frame 0.5 µs after the release.
 - The capture also sees the probe bits. A transfer starts the capture before its first bit and drops the first pairs.
+- A DMA request enable of a timer (`DMAINTENR`) is on only while its DMA channel is on.
+  The CH32V307 keeps a request that comes while the DMA channel is off. The channel then does the transfer when it is enabled.
+  Before this rule, the capture took a pair of an old edge of the entry sequence, and it did not see the sync frame (bench test).
 - A transfer starts its first probe bit one bit time or more after the last falling edge on the line (TIM2 `CNT` minus the last falling capture). Thus the probe does not send inside the last bit of the target, for example its ACK.
 - DMA channels: DMA2 channels 10 and 11 are also the channels of the RISC-V one-wire frame, which does not run at the same time.
   DMA1 channel 7 is also the channel of USART2 TX, I2C1 RX and TIM4_UP. The firmware does not use them: SWO uses only the receiver of USART2 (DMA1 channel 6).
