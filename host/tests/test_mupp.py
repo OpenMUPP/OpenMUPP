@@ -489,6 +489,14 @@ class CommandSwitchTest(unittest.TestCase):
         self.assertEqual(self.switch(device, "bootloader"), 1)
         self.assertIn("no bootloader entry", self.stderr)
 
+    def test_stall_in_swim_is_a_refusal(self):
+        device = FakeDevice(0x1209, 0x0002, "OpenMUPP ST-Link SWIM", ctrl_error=stall())
+        self.assertEqual(self.switch(device, "cmsis-dap"), 1)
+        self.assertEqual(device.writes, [])
+        self.assertEqual(self.waited, [])
+        self.assertIn("refused the switch", self.stderr)
+        self.assertNotIn("no switch command", self.stderr)
+
     def test_bootloader_not_found_gives_the_udev_hint(self):
         self.wait_result = False
         self.assertEqual(self.switch(FakeDevice(0x0483, 0xA038), "bootloader"), 1)

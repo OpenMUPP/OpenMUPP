@@ -19,8 +19,9 @@ switch command of the active personality on the command interface:
     CMSIS-DAP personality (1209:0001):  ID_DAP_Vendor0 [0x80][code]
                                         response [0x80][status], 0 = accepted
 
-The WCH-Link personality (1209:0001 or 1a86:8010) has no switch command, so
-a stall there means that the firmware refused the switch.
+The WCH-Link personality (1209:0001 or 1a86:8010) and the swim personality
+have no switch command, so a stall there means that the firmware refused the
+switch.
 
 The personality code is 0 for Versaloon, 1 for CMSIS-DAP, 2 for
 WCH-Link and 3 for swim. After the request, the dongle resets and
@@ -530,7 +531,7 @@ def command_switch(usb, args):
     serial = get_string(usb, device, device.iSerialNumber)
     try:
         if not send_ep0_request(usb, device, PERSONALITIES[args.personality][0]):
-            if active == "wch-link":
+            if active in ("wch-link", "swim"):
                 print("The firmware refused the switch: %s" % refusal(args.personality), file=sys.stderr)
                 return 1
             if active == UNKNOWN:
