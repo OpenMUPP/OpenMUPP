@@ -354,7 +354,9 @@ UsbStack::UsbStack(Personality active, const Functions &functions)
 #endif
    , switchRequest_(functions.personalitySwitch, functions.bootloader, nextVendorHandlerOf(active)) {
 #if defined(MUPP_USB_SERIAL_PORT)
+#if defined(MUPP_USB_STLINK_SWIM)
    events_.setNotificationEndpoint(serialNotificationEndpointOf(personality()));
+#endif
    // Both bulk pairs of the WCH-Link personality are single-buffered
    // (usb/WchLinkDescriptors.h). The swim personality has no endpoint 0x03.
    // The DAP OUT endpoint with SWIM (CH32V307 only) is single-buffered:

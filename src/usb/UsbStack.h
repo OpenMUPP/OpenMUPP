@@ -287,7 +287,11 @@ class UsbStack {
 #endif
 
    hw::UsbDevice hardware_;
+#if defined(MUPP_USB_STLINK_SWIM)
+   SerialEventQueue<16, true> events_;
+#else
    SerialEventQueue<16> events_;
+#endif
 #if defined(__riscv)
    Ch32UsbDeviceController controller_;
 #else

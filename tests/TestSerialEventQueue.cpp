@@ -47,7 +47,7 @@ TEST_CASE("SerialEventQueue: the serial port events are the packets of the CDC e
 }
 
 TEST_CASE("SerialEventQueue: the notification endpoint of the layout with the ST-Link interface") {
-   Queue queue;
+   usb::SerialEventQueue<16, true> queue;
    queue.setNotificationEndpoint(0x87);
    CHECK(queue.isSerialEvent(event(EventType::InComplete, 0x87)));
    CHECK(queue.isSerialEvent(event(EventType::Out, usb::cdcDataOutEndpoint)));

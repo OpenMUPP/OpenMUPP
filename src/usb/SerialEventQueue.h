@@ -36,18 +36,21 @@
 //
 // With the ST-Link interface (usb/StLinkSwimDescriptors.h), the notification
 // endpoint of the serial port is 0x87, and 0x81 is the ST-Link IN endpoint:
-// setNotificationEndpoint() tells the queue.
+// setNotificationEndpoint() tells the queue. Only a queue with
+// MovableNotification has it, so the other images keep a constant compare
+// (the STM32F1 debug image has no flash for more code).
 
 #include <cstddef>
 #include <cstdint>
 #include <peripherals/UsbDeviceTypes.h>
+#include <type_traits>
 #include <utils/RingBuffer.h>
 
 #include "usb/UsbDescriptors.h"
 
 namespace usb {
 
-template <std::size_t Size>
+template <std::size_t Size, bool MovableNotification = false>
 class SerialEventQueue final : public RingBufferBase<hw::usb::Event> {
    public:
    using Event = hw::usb::Event;
@@ -66,13 +69,15 @@ class SerialEventQueue final : public RingBufferBase<hw::usb::Event> {
 
    // The notification endpoint of the serial port, cdcNotificationEndpoint
    // if not set
-   void setNotificationEndpoint(uint8_t endpoint) {
-      notificationEndpoint_ = endpoint;
+   void setNotificationEndpoint(uint8_t endpoint)
+      requires MovableNotification
+   {
+      notificationEndpoint_.value = endpoint;
    }
 
    [[nodiscard]] bool isSerialEvent(const Event &event) const {
       return isPacketEvent(event) && (event.endpoint == cdcDataOutEndpoint || event.endpoint == cdcDataInEndpoint ||
-                                      event.endpoint == notificationEndpoint_);
+                                      event.endpoint == notificationEndpoint_.value);
    }
 
    // True: the serial-only mode gives this event.
@@ -131,7 +136,13 @@ class SerialEventQueue final : public RingBufferBase<hw::usb::Event> {
    RingBuffer<Event, Size> ring_;
    bool serialOnly_{ false };
    uint32_t commandEndpoints_{ 0 };
-   uint8_t notificationEndpoint_{ cdcNotificationEndpoint };
+   struct FixedEndpoint {
+      static constexpr uint8_t value = cdcNotificationEndpoint;
+   };
+   struct MovableEndpoint {
+      uint8_t value{ cdcNotificationEndpoint };
+   };
+   [[no_unique_address]] std::conditional_t<MovableNotification, MovableEndpoint, FixedEndpoint> notificationEndpoint_{};
 };
 
 } // namespace usb
