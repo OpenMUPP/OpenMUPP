@@ -33,6 +33,10 @@
 // MUPP_CMSIS_DAP_SWO, the SWO trace endpoint (bulk IN 0x86) is a command
 // endpoint too: its acknowledge comes during a command while the trace
 // streams.
+//
+// With the ST-Link interface (usb/StLinkSwimDescriptors.h), the notification
+// endpoint of the serial port is 0x87, and 0x81 is the ST-Link IN endpoint:
+// setNotificationEndpoint() tells the queue.
 
 #include <cstddef>
 #include <cstdint>
@@ -60,9 +64,15 @@ class SerialEventQueue final : public RingBufferBase<hw::usb::Event> {
       commandEndpoints_ |= endpointBit(outEndpoint) | endpointBit(inEndpoint);
    }
 
-   static constexpr bool isSerialEvent(const Event &event) {
+   // The notification endpoint of the serial port, cdcNotificationEndpoint
+   // if not set
+   void setNotificationEndpoint(uint8_t endpoint) {
+      notificationEndpoint_ = endpoint;
+   }
+
+   [[nodiscard]] bool isSerialEvent(const Event &event) const {
       return isPacketEvent(event) && (event.endpoint == cdcDataOutEndpoint || event.endpoint == cdcDataInEndpoint ||
-                                      event.endpoint == cdcNotificationEndpoint);
+                                      event.endpoint == notificationEndpoint_);
    }
 
    // True: the serial-only mode gives this event.
@@ -121,6 +131,7 @@ class SerialEventQueue final : public RingBufferBase<hw::usb::Event> {
    RingBuffer<Event, Size> ring_;
    bool serialOnly_{ false };
    uint32_t commandEndpoints_{ 0 };
+   uint8_t notificationEndpoint_{ cdcNotificationEndpoint };
 };
 
 } // namespace usb
