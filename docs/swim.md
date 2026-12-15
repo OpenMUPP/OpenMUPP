@@ -241,7 +241,7 @@ Rules of the engine:
 - On a NACK, the engine sends the frame again for up to 10 ms. On a `ROTF` byte with a wrong parity, it sends NACK, and the target sends the byte again.
 - When no target bit starts in 1 ms, the result is `NoResponse`. The target can then be inside a frame, so the caller sends a communication reset.
 - `transfer()` of the `Wire` type sends the probe bits, then measures the target bits. There is no gap between the two parts.
-  The target does not wait for the probe: it starts its ACK about 0.6 µs after the last probe bit, and its next `ROTF` byte about 1.9 µs after an ACK (capture `openocd-connect-warm`).
+  The target does not wait for the probe: it starts its ACK about 0.5 µs after the rising edge of a last probe bit 0 (about 3 µs after its falling edge at low speed, about 1.5 µs at high speed), and its next `ROTF` byte about 1.9 µs after an ACK (capture `openocd-connect-warm`).
   Thus the board measures the low times with hardware, and the engine sends an ACK and measures the next target byte in one call.
   Each call sends bits first. The engine never expects target bits at the start of a call.
 
@@ -267,6 +267,7 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
 - The interrupts stay on during a transfer. The timers and the DMA make all edges and all captures, and the CPU only waits for the end.
   The release in `drive()` and in the sync measurement is a section of some instructions with the interrupts off, because the target can start its sync frame 0.5 µs after the release.
 - The capture also sees the probe bits. A transfer starts the capture before its first bit and drops the first pairs.
+- A transfer starts its first probe bit one bit time or more after the last falling edge on the line (TIM2 `CNT` minus the last falling capture). Thus the probe does not send inside the last bit of the target, for example its ACK.
 - DMA channels: DMA2 channels 10 and 11 are also the channels of the RISC-V one-wire frame, which does not run at the same time.
   DMA1 channel 7 is also the channel of USART2 TX, I2C1 RX and TIM4_UP. The firmware does not use them: SWO uses only the receiver of USART2 (DMA1 channel 6).
   The other DMA1 users are the JTAG fast path (channels 4 and 5).
@@ -296,7 +297,7 @@ Procedure:
    cmake --build --preset openmuppv1-debug
    ```
 2. Connect the target to the 1 × 4 ST SWIM header of the adapter: VDD to the target supply, SWIM, GND and NRST.
-3. Connect analyser channel 0 to the SWIM line at the target, and channel 1 to NRST. Set the trigger to the falling edge of NRST.
+3. Connect analyser channel 0 to the SWIM line at the target, and channel 1 to NRST. Use a sample rate of 25 MS/s or more. Set the trigger to the falling edge of NRST.
 4. Open the debug log: the CDC port or the debug UART (see [debug-log.md](debug-log.md)).
 5. Record one test. Export the digital data as CSV, and decode it:
    ```sh
@@ -311,6 +312,7 @@ Expected result:
 | Sync frame | About 16 µs low (128 periods of the SWIM clock) |
 | `ROTF` | The decoder shows `LS ROTF ack=1 n=1 addr=0x007f80` and one data byte |
 | Probe bits | A 1 is about 0.38 µs low, a 0 is about 2.4 µs low (low speed) |
+| Gaps | The next probe bit falls one bit time (2.75 µs) or more after the falling edge of each target ACK. The line has no short pulse at the release of the probe. |
 | Debug log | `SWIM bench: enter 0, sync <cycles> cycles, ROTF 0, SWIM_CSR 0x<value>`. 0 is `Ok`. The sync is about 2300 cycles at 144 MHz. |
 
 The status numbers are those of `swim::SwimStatus`: 0 `Ok`, 1 `NoSync`, 2 `NoResponse`, 3 `Nack`, 4 `InvalidArgument`.

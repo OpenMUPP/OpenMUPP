@@ -66,10 +66,8 @@ using Dir = FastPinOf<current.shifters->dirSwdio>;
 using Capture = FastPinOf<*current.swimCapture>;
 
 constexpr Signal resetSignal{ current.debug.srst, current.debug.srstActive };
-// As debugWIRE (BoardDebugWireV30x.cpp): active low is open-drain, active
-// high drives a transistor (the v1).
-constexpr GpioPin::OutputType resetType =
-current.debug.srstActive == Active::Low ? GpioPin::OutputType::OpenDrain : GpioPin::OutputType::PushPull;
+// SRST drives the gate of Q1: high pulls NRST low.
+static_assert(current.debug.srstActive == Active::High, "SWIM on the OpenMUPP v1 drives NRST through a transistor");
 
 constexpr uint8_t afPushPull =
 hw::gpio_f1::pinConfig(GpioPin::Mode::Alternate, GpioPin::OutputType::PushPull, GpioPin::Pull::None, GpioPin::Speed::VeryHigh);
@@ -277,7 +275,7 @@ void SwimWire::init() {
    driven_ = false;
    Capture::setConfig<floatingInput>();
    pinsToGpio();
-   configureOutput(resetSignal, false, resetType);
+   configureOutput(resetSignal, false);
    initTx();
    initRx();
 }
@@ -291,10 +289,7 @@ void SwimWire::fini() {
    driven_ = false;
    // PA1 floats when SWIM does not run (docs/boards.md).
    Capture::setConfig<floatingInput>();
-   configureOutput(resetSignal, false, resetType);
-   if(current.debug.srstActive == Active::Low) {
-      gpioPin(resetSignal.pin).configure(GpioPin::Mode::Input, GpioPin::OutputType::PushPull, GpioPin::Pull::Up);
-   }
+   configureOutput(resetSignal, false);
 }
 
 void SwimWire::drive(bool low) {
@@ -404,6 +399,13 @@ uint32_t SwimWire::transfer(uint32_t txBits, uint32_t txCount, uint32_t *rxLow, 
    const uint32_t armed = txCount + rxCount;
    armCapture(armed);
 
+   // The first probe bit starts one bit time or more after the falling edge
+   // of the last bit on the line: the target receiver is ready after the
+   // end of its own bit (an ACK). CH1CVR holds the last falling edge. After
+   // a wrap of the counter (455 us), the wait is one bit time at most.
+   const TIM_TypeDef &rxTim = rxTimer();
+   while(static_cast<uint16_t>(rxTim.CNT - rxTim.CH1CVR) < bit_) {
+   }
    // The pins become the timer outputs: the line high, DIR_SWDIO high.
    driven_ = false;
    Line::set();
