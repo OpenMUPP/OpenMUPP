@@ -28,8 +28,16 @@
 > f4 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 > f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 < 00 *
-# Adapter init: adapter speed 800, so SPEED 01. OpenOCD does not write SWIM_CSR first.
+# Adapter init: adapter speed 800. stm8_speed writes SWIM_CSR = b0 (SAFE_MASK, SWIM_DM, HS), then SPEED 01.
+# Captured: docs/swim-captures/openocd-connect-cold.pcapng.
+> f4 0a 00 01 00 00 7f 80 b0 00 00 00 00 00 00 00
+> f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+< 00 *
 > f4 03 01 00 00 00 00 00 00 00 00 00 00 00 00 00
+> f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+< 00 *
+# DEASSERT_RESET (connect_deassert_srst)
+> f4 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 > f4 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 < 00 *
 # Read of 6144 bytes (STLINK_SWIM_DATA_SIZE) at 0x8000: READMEM, status, READBUF
