@@ -437,6 +437,20 @@ openocd -f etc/openocd/openmupp-swim.cfg -f target/stm8s003.cfg
 
 stm8flash finds only the USB IDs of ST. Use the image with `MUPP_SWIM_ST_USB_ID=ON` for stm8flash.
 
+The serial number of the probe is the chip UID as 24 hexadecimal characters, for example `DCC88CADF85060C739E339E3`.
+stm8flash does not compare `-S` with this text. It compares `-S` with the hexadecimal codes of the characters, in upper case.
+The reason is that the real ST-Link/V2 has binary bytes in its serial number, and stm8flash shows them as hexadecimal.
+Thus for the probe above, give the 48-character value:
+
+```sh
+stm8flash -L
+stm8flash -c stlinkv2 -S 444343383843414446383530363043373339453333394533 -p stm8l050j3 -r flash.bin
+```
+
+`stm8flash -L` shows the value to give with `-S`.
+stm8flash reads a maximum of 31 characters of the serial number, thus it reads all 24 characters of the probe serial number.
+OpenOCD compares `adapter serial` with the serial number text. Use `adapter serial DCC88CADF85060C739E339E3`.
+
 The host tests (`tests/TestStLinkSwimUsb.cpp`, binary `mupp-swim-tests`) check the descriptors of both layouts.
 They also run OpenOCD sequences through the USB function on the fake USB controller of libArT.
 The CMSIS-DAP USB tests (`tests/TestCmsisDap.cpp`) run again in this binary, with the layout with SWIM.
