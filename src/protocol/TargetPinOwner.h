@@ -3,9 +3,9 @@
 #pragma once
 
 // The owner of the target pins (SWD, JTAG and the AVR pins share them).
-// Two USB interfaces of one image can drive the pins: the CMSIS-DAP v2
-// bulk interface and the HID interface (CMSIS-DAP v1 and the AVR
-// commands). The first interface that drives the pins owns them. The other
+// More than one USB interface of one image can drive the pins: the
+// CMSIS-DAP v2 bulk interface, the HID interface (CMSIS-DAP v1 and the AVR
+// commands) and the ST-Link interface (SWIM). The first interface that drives the pins owns them. The other
 // gets "busy" until the owner releases them: DAP_Disconnect, or the host
 // of the owner goes away. A host tool that stops without DAP_Disconnect
 // (killed, crashed) keeps the pins until a bus reset or a replug: closing
@@ -23,6 +23,8 @@ enum class PinClient : uint8_t {
    None,
    CmsisDapBulk,
    CmsisDapHid,
+   // The ST-Link interface in SWIM mode (protocol/stlink/StLinkSwimProcessor.h)
+   StLinkSwim,
 };
 
 class TargetPinOwner {

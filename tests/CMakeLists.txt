@@ -75,6 +75,7 @@ add_executable(mupp-tests
         TestSwdBitBang.cpp
         TestRvSwdEngine.cpp
         TestSwimEngine.cpp
+        TestStLinkSwim.cpp
         TestDebugModule.cpp
         TestCmsisDap.cpp
         TestCmsisDapJtag.cpp
@@ -114,6 +115,7 @@ add_executable(mupp-tests
         ../src/protocol/cmsisdap/RvBridge.cpp
         ../src/protocol/wchlink/WchLinkFlash.cpp
         ../src/protocol/wchlink/WchLinkProcessor.cpp
+        ../src/protocol/stlink/StLinkSwimProcessor.cpp
         ../src/protocol/versaloon/GpioBlock.cpp
         ../src/protocol/versaloon/JtagRawBlock.cpp
         ../src/protocol/versaloon/PowerBlock.cpp

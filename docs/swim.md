@@ -4,7 +4,7 @@ This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the
 SWIM (single wire interface module) is the debug interface of the STM8.
 OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
 
-Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)) and the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)). It does not have the ST-Link interface yet.
+Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) and the ST-Link command processor (see [ST-Link processor](#st-link-processor)). It does not have the USB interface yet.
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -317,6 +317,31 @@ Expected result:
 
 The status numbers are those of `swim::SwimStatus`: 0 `Ok`, 1 `NoSync`, 2 `NoResponse`, 3 `Nack`, 4 `InvalidArgument`.
 
+## ST-Link processor
+
+`src/protocol/stlink/StLinkSwimProcessor.h` decodes the ST-Link commands of [Commands](#commands) and follows the rules of [Firmware behaviour](#firmware-behaviour).
+It does not use USB directly. The transport gives each OUT packet to `submit()` and sends the reply of `reply()`.
+The main loop calls `runNext()`. Each call runs one command, or one frame of a command that runs.
+Thus the processor replies to a `READSTATUS` between two frames, with the status `01` and the bytes done.
+The processor uses the SWIM engine through `SwimPort` (`src/protocol/stlink/SwimPort.h`). `EngineSwimPort` connects the two.
+
+| Item | Rule |
+|---|---|
+| `GET_VERSION` | V2, JTAG 0, SWIM 7, and the USB ID that the transport gives to the processor |
+| `READMEM` | `ROTF` frames of 128 bytes into the read buffer of 6144 bytes |
+| `WRITEMEM` | The data waits in the read buffer. A `WOTF` frame of up to 255 bytes starts when its data is in the buffer. Thus the frames start before the end of the data phase, and a write needs no other buffer. |
+| A new command | A command other than `READSTATUS` stops the command that runs. |
+| Status `04` | The target does not answer: no sync frame, no ACK, no data bit, or NACK until the time limit of the engine |
+| Status `05` | A command before `ENTER`, another function owns the target pins, or a length of more than 6144 bytes |
+| Unknown commands | No reply, no action. `GET_TARGET_VOLTAGE` is one of them, because the JTAG version is 0. |
+| USB reset | `hostGone()`: as `EXIT`. The command, the reply and the data phase are dropped. |
+
+The status codes `04` and `05` are an OpenMUPP decision. No capture shows the codes of the real probe for these cases (see [Open questions](#open-questions)).
+
+The host tests (`tests/TestStLinkSwim.cpp`) run the processor on the SWIM engine and the mock STM8 target.
+They check the replies, the status while a command runs, the read buffer, the write stream, the target pins and the errors.
+They also replay the [reference transcripts](#reference-transcripts) and the USB captures of the real probe.
+
 ## Wire protocol (UM0470)
 
 ### Line
@@ -451,12 +476,24 @@ The files `tests/replay/stlink-swim-*.trace` hold the USB transfers of the host 
 They come from the host sources. The replies are those that OpenMUPP will send, with a mock target.
 The connect part of the OpenOCD traces has the same commands as the capture `openocd-connect-cold`.
 The stm8flash trace takes `HSIT` = 1 and an erased block. Thus it has the high-speed path and fast block programming, which the captures do not have.
+At high speed, `SWIM_CSR` reads `b3` (`HS` set). Thus stm8flash writes `b7` for the reset at the end.
+
+The files `tests/replay/stlink-swim-capture-*.trace` hold the USB transfers of the [captures](swim-captures/README.md), from `tools/analysis/usbpcap/stlink.py --trace`.
+The replies in them are those of the real probe.
+
+The replay (`tests/TestStLinkSwim.cpp`) has these rules:
+
+- Before each `READMEM`, the replay loads the data of the `READBUF` reply into the mock target. Thus the trace gives the data of the target.
+- A `READSTATUS` with a busy reply (`01`) runs no frame before it. The replay checks byte 0 only, because the bytes done depend on the time.
+  Before a `READSTATUS` with another reply, the command that runs ends. The replay then checks all bytes.
+- `GET_CURRENT_MODE`: the replay checks the mode byte only. The mode `01` of the real probe matches `00` (see [Firmware behaviour](#firmware-behaviour)).
 
 | File | Content |
 |---|---|
 | `stlink-swim-openocd-connect.trace` | OpenOCD connect, one poll, shutdown |
 | `stlink-swim-openocd-memory.trace` | OpenOCD read of 6144 bytes, write of 100 bytes, later speed change, reconnect |
 | `stlink-swim-stm8flash-write.trace` | stm8flash connect, one flash block write, close |
+| `stlink-swim-capture-<name>.trace` | The USB transfers of the capture `<name>` |
 
 ## Decoders
 
