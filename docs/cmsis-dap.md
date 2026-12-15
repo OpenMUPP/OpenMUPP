@@ -77,6 +77,7 @@ On Windows 10 or later, the probe needs no driver installation and no Zadig.
 The device has MS OS 2.0 descriptors (see [MS OS 2.0 descriptors](usb-device.md#ms-os-20-descriptors)).
 Windows binds WinUSB to the CMSIS-DAP interface and its own CDC driver (`usbser.sys`) to the serial port.
 With `MUPP_AVR_USB_ID=medbg`, WinUSB binds interface 1: the HID interface is interface 0 (see [avr.md](avr.md#bloom)).
+With `MUPP_CMSIS_DAP_SWIM` (on by default on the OpenMUPP v1), CMSIS-DAP v2 is interface 1, and WinUSB binds interfaces 0 and 1: the ST-Link interface is interface 0 (see [swim.md](swim.md#layout-of-the-cmsis-dap-personality-with-swim)).
 Windows 8.1 binds WinUSB to the CMSIS-DAP interface too, but the serial port needs a driver setup file there.
 
 If you installed a driver for the probe before, for example with Zadig, Windows keeps that driver.
@@ -163,7 +164,7 @@ The build option `MUPP_CMSIS_DAP_HID` (default `OFF`) adds a CMSIS-DAP v1 interf
 The AVR tools (avrdude, Bloom) need it, because they use CMSIS-DAP v1 with the Microchip EDBG commands.
 The STM32F1 boards do not have it: their USB packet memory is full.
 
-- **Interface**: interface 3 (interface 0 with `MUPP_AVR_USB_ID=medbg`, see [avr.md](avr.md#bloom)), HID class, interrupt OUT `0x05` and interrupt IN `0x85` (see [usb-device.md](usb-device.md#cmsis-dap-personality)).
+- **Interface**: interface 3 (interface 0 with `MUPP_AVR_USB_ID=medbg`, see [avr.md](avr.md#bloom), interface 4 with `MUPP_CMSIS_DAP_SWIM`), HID class, interrupt OUT `0x05` and interrupt IN `0x85` (see [usb-device.md](usb-device.md#cmsis-dap-personality)).
 - **Packet size**: one command or response is one report of 64 bytes, also at high speed. `DAP_Info` on this interface reports the packet size 64. The host pads a command with zeros, and the probe pads each response with zeros.
 - **Processor**: the interface has its own `cmsisdap::Processor`, on the same SWD and JTAG engines as the v2 interface. It has the commands of the v2 interface except `ID_DAP_Vendor0`, `ID_DAP_Vendor2`, `ID_DAP_Vendor3`, `ID_DAP_Vendor4`, `ID_DAP_Vendor5`, `ID_DAP_Vendor6`, `ID_DAP_Vendor7`, the `DAP_UART_*` commands and the `DAP_SWO_*` commands: they reply `ID_DAP_Invalid`. It has the RISC-V bridge: `ID_DAP_Vendor1` sets its mode, and `DAP_SWJ_Pins` tells it that the pins changed. A HID report is 64 bytes, also on a high-speed bus. Thus its buffers are 64 bytes, and on the CH32V307 it uses approximately 3.5 KB less RAM than the v2 processor.
 - **Target pins**: the first interface that drives the target pins owns them (`protocol/TargetPinOwner.h`). `DAP_Connect`, `DAP_SWJ_Pins` with an output and `DAP_ResetTarget` take the pins. `DAP_Connect` takes the owner role and sets the port, but it does not change the pins: the pins change at the first transfer or sequence command (see `DAP_Connect` in the command table). While the other interface owns them, `DAP_Connect` replies port 0, `DAP_SWJ_Pins` only reads the pins, and `DAP_ResetTarget` replies `DAP_ERROR`. `DAP_Disconnect`, a bus reset or a suspend of the owner frees them. A host tool that stops without `DAP_Disconnect` (killed, crashed) keeps the pins until a bus reset or a replug. While the other interface owns the pins, `ID_DAP_Vendor1` replies `DAP_ERROR`, because the bridge is the JTAG port of both interfaces. The clock and transfer settings of an interface reach the engines only while it owns the pins, and `DAP_Connect` applies them.
@@ -2047,7 +2048,8 @@ Findings:
 ## UART hardware test
 
 `tools/hwtest/dap_uart_loopback_test.py` tests the `DAP_UART_*` commands on the dongle.
-pyOCD, OpenOCD and probe-rs do not use these commands, so the script sends them directly on interface 0.
+pyOCD, OpenOCD and probe-rs do not use these commands, so the script sends them directly on the CMSIS-DAP v2 interface.
+The script finds this interface by the endpoint `0x03`: interface 0, or interface 1 with `MUPP_CMSIS_DAP_SWIM` (see [swim.md](swim.md#layout-of-the-cmsis-dap-personality-with-swim)) or `MUPP_AVR_USB_ID=medbg`.
 It needs the pyusb Python package and Python 3.
 
 1. Write a `cmsis-dap` image or a multi image with `cmsis-dap`, and select the CMSIS-DAP personality.

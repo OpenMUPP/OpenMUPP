@@ -12,9 +12,11 @@ parity error. At the end it gives the UART back to the serial port.
 Each test also checks the owner switch: while the DAP commands own the UART,
 the serial port gets no data (use --serial-port to check this).
 
-The script talks to interface 0 (CMSIS-DAP v2, bulk endpoints 0x03 and
-0x82) of the dongle with VID:PID 1209:0001. See docs/cmsis-dap.md, "UART
-commands".
+The script talks to the CMSIS-DAP v2 interface (bulk endpoints 0x03 and
+0x82) of the dongle with VID:PID 1209:0001. It finds the interface by the
+endpoint 0x03: interface 0, or interface 1 in an image with the ST-Link
+interface (MUPP_CMSIS_DAP_SWIM, the default on the OpenMUPP v1). See
+docs/cmsis-dap.md, "UART commands".
 
 Usage:
     python3 dap_uart_loopback_test.py
@@ -22,7 +24,7 @@ Usage:
     python3 dap_uart_loopback_test.py --serial 0123456789AB --serial-port /dev/ttyACM0
 
 Needs pyusb (and libusb), and pyserial for --serial-port. On Windows,
-interface 0 uses WinUSB without a driver installation. The unit tests in
+the CMSIS-DAP v2 interface uses WinUSB without a driver installation. The unit tests in
 tools/tests/test_dap_uart_loopback.py need no pyusb and no hardware.
 """
 
@@ -32,7 +34,6 @@ import sys
 import time
 
 VID, PID = 0x1209, 0x0001
-INTERFACE = 0
 OUT_ENDPOINT = 0x03
 IN_ENDPOINT = 0x82
 PACKET_SIZE = 64
@@ -241,6 +242,14 @@ def run(uart, bauds, formats, size, repeat, serial_port=None, out=sys.stdout):
     return 0 if counts[FAIL] == 0 and counts[PASS] > 0 else 1
 
 
+def interface_with(config, endpoint):
+    """The number of the interface with this endpoint address in a pyusb configuration, or None."""
+    for interface in config:
+        if any(e.bEndpointAddress == endpoint for e in interface):
+            return interface.bInterfaceNumber
+    return None
+
+
 def open_link(serial):
     try:
         import usb.core
@@ -255,12 +264,15 @@ def open_link(serial):
     if len(devices) > 1:
         sys.exit("More than one dongle: select one with --serial")
     device = devices[0]
+    interface = interface_with(device.get_active_configuration(), OUT_ENDPOINT)
+    if interface is None:
+        sys.exit("The dongle has no CMSIS-DAP v2 interface (endpoint 0x%02x)" % OUT_ENDPOINT)
     try:
-        if device.is_kernel_driver_active(INTERFACE):
-            device.detach_kernel_driver(INTERFACE)
+        if device.is_kernel_driver_active(interface):
+            device.detach_kernel_driver(interface)
     except (NotImplementedError, usb.core.USBError):
         pass
-    usb.util.claim_interface(device, INTERFACE)
+    usb.util.claim_interface(device, interface)
 
     def link(request):
         device.write(OUT_ENDPOINT, request, TIMEOUT_MS)

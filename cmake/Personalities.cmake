@@ -49,6 +49,13 @@ set(MUPP_RV_WIRE_SOURCES "src/board/BoardRvSwd\\.cpp" "src/board/BoardDebugModul
 mupp_personality(wch-link CODE 2 SHORT wch DEFINE MUPP_WITH_WCH_LINK SOURCES
         "src/protocol/wchlink/WchLinkFlash\\.cpp" "src/protocol/wchlink/WchLinkProcessor\\.cpp"
         "src/usb/WchLinkFunction\\.cpp" ${MUPP_RV_WIRE_SOURCES})
+#   swim       the ST-Link/V2 interface in SWIM mode of OpenOCD and
+#              stm8flash (STM8), with the serial port. Only on a board with
+#              the SWIM wire (MUPP_BOARD_HAS_SWIM).
+# The ST-Link interface: the swim personality, and the ST-Link interface of
+# cmsis-dap (MUPP_CMSIS_DAP_SWIM)
+set(MUPP_SWIM_SOURCES "src/protocol/stlink/StLinkSwimProcessor\\.cpp" "src/usb/StLinkSwimFunction\\.cpp")
+mupp_personality(swim CODE 3 SHORT swim DEFINE MUPP_WITH_SWIM SOURCES ${MUPP_SWIM_SOURCES})
 
 # Declares the cache entries of the personality options. Both are empty by
 # default: empty MUPP_PERSONALITIES is cmsis-dap.
@@ -85,6 +92,13 @@ endfunction()
 #                             Xplained Mini. medbg needs MUPP_CMSIS_DAP_AVR and
 #                             the cmsis-dap personality alone.
 #   MUPP_DEBUG_CDC            the debug log on the CDC port
+#   MUPP_BOARD_HAS_SWIM       ON when the board has the SWIM wire
+#                             (board/BoardSwim.h)
+#   MUPP_CMSIS_DAP_SWIM       the ST-Link interface (SWIM) in the CMSIS-DAP
+#                             personality. Not defined: MUPP_BOARD_HAS_SWIM.
+#                             Ignored without cmsis-dap.
+#   MUPP_SWIM_ST_USB_ID       the ID 0483:3748 of the ST-Link/V2 for the swim
+#                             personality alone, without the serial port
 # Sets these variables in the caller:
 #   MUPP_PERSONALITY_SET         the personalities, in canonical order
 #   MUPP_PERSONALITY_COUNT       the number of personalities
@@ -96,6 +110,8 @@ endfunction()
 #   MUPP_RV_BRIDGE               ON when the image has the RISC-V bridge
 #   MUPP_HID                     ON when the image has the CMSIS-DAP v1 (HID) interface
 #   MUPP_AVR                     ON when the image has the AVR commands
+#   MUPP_CMSIS_SWIM              ON when the CMSIS-DAP personality has the
+#                                ST-Link interface
 function(mupp_resolve_personalities)
     set(_set "${MUPP_PERSONALITIES}")
     set(_default "${MUPP_DEFAULT_PERSONALITY}")
@@ -186,6 +202,31 @@ function(mupp_resolve_personalities)
     else ()
         set(_avr OFF)
     endif ()
+    # The ST-Link interface (SWIM). It is ON by default on a board with the
+    # SWIM wire, also in an image without cmsis-dap: such an image ignores it.
+    if (NOT DEFINED MUPP_CMSIS_DAP_SWIM)
+        set(_cmsis_swim_requested ${MUPP_BOARD_HAS_SWIM})
+    else ()
+        set(_cmsis_swim_requested ${MUPP_CMSIS_DAP_SWIM})
+    endif ()
+    if (_cmsis_swim_requested AND "cmsis-dap" IN_LIST _personalities)
+        set(_cmsis_swim ON)
+    else ()
+        set(_cmsis_swim OFF)
+    endif ()
+    if ((_cmsis_swim OR "swim" IN_LIST _personalities) AND NOT MUPP_BOARD_HAS_SWIM)
+        message(FATAL_ERROR "The swim personality and MUPP_CMSIS_DAP_SWIM need a board with the SWIM wire (board/BoardSwim.h). "
+                "Remove swim from MUPP_PERSONALITIES, and set -DMUPP_CMSIS_DAP_SWIM=OFF.")
+    endif ()
+    if (_cmsis_swim AND "${MUPP_AVR_USB_ID}" STREQUAL "medbg")
+        message(FATAL_ERROR "MUPP_AVR_USB_ID=medbg needs MUPP_CMSIS_DAP_SWIM=OFF: both need interface 0.")
+    endif ()
+    if (MUPP_SWIM_ST_USB_ID AND NOT _personalities STREQUAL "swim")
+        message(FATAL_ERROR "MUPP_SWIM_ST_USB_ID needs MUPP_PERSONALITIES=swim alone: the ST-Link/V2 is not a composite device.")
+    endif ()
+    if (MUPP_DEBUG_CDC AND MUPP_SWIM_ST_USB_ID)
+        message(FATAL_ERROR "The swim personality with MUPP_SWIM_ST_USB_ID has no CDC port for the debug log. Set -DMUPP_DEBUG_CDC=OFF.")
+    endif ()
     # The log goes to the CDC port. In a multi image the log is silent while
     # the WCH-Link personality is active.
     if (MUPP_DEBUG_CDC AND _personalities STREQUAL "wch-link")
@@ -223,6 +264,13 @@ function(mupp_resolve_personalities)
         list(APPEND _defines MUPP_CMSIS_DAP_RV_BRIDGE)
         list(REMOVE_ITEM _dropped ${MUPP_RV_WIRE_SOURCES})
     endif ()
+    if (_cmsis_swim)
+        list(APPEND _defines MUPP_CMSIS_DAP_SWIM)
+        list(REMOVE_ITEM _dropped ${MUPP_SWIM_SOURCES})
+    endif ()
+    if (MUPP_SWIM_ST_USB_ID)
+        list(APPEND _defines MUPP_SWIM_ST_USB_ID)
+    endif ()
 
     # Image tag (#79, decision Q2). A single image: "-vsl" for versaloon, else
     # "-<name>". A multi image: "-" and the short names joined by "+", the
@@ -245,8 +293,17 @@ function(mupp_resolve_personalities)
     if (MUPP_WCH_LINK_WCH_USB_ID)
         string(APPEND _tag "-wch-id")
     endif ()
+    # The name tells the image apart: it must not be a release artifact
+    if (MUPP_SWIM_ST_USB_ID)
+        string(APPEND _tag "-st-id")
+    endif ()
     # The bridge is the default: only an image without it has a tag
     string(APPEND _tag "${_bridge_off_tag}")
+    # SWIM in cmsis-dap is the default on a board with the SWIM wire: only an
+    # image without it has a tag
+    if (MUPP_BOARD_HAS_SWIM AND "cmsis-dap" IN_LIST _personalities AND NOT _cmsis_swim)
+        string(APPEND _tag "-no-swim")
+    endif ()
     # The HID interface is not the default yet: an image with it has a tag
     if (_hid)
         string(APPEND _tag "-hid")
@@ -269,4 +326,5 @@ function(mupp_resolve_personalities)
     set(MUPP_RV_BRIDGE ${_bridge} PARENT_SCOPE)
     set(MUPP_HID ${_hid} PARENT_SCOPE)
     set(MUPP_AVR ${_avr} PARENT_SCOPE)
+    set(MUPP_CMSIS_SWIM ${_cmsis_swim} PARENT_SCOPE)
 endfunction()

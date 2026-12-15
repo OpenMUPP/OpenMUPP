@@ -54,6 +54,9 @@ The UART bridge tests run the bridge with the CDC-ACM function of libArT, the fa
 Two of these tests run a long JTAG shift on mock pins, with and without the serial service of the engines.
 With the service, no UART data is lost.
 Other tests check the serial-only mode of the USB event queue, and the calls of the serial service in the JTAG and SWD engines.
+The binary `mupp-swim-tests` has the ST-Link interface (`MUPP_WITH_SWIM`, `MUPP_CMSIS_DAP_SWIM`).
+It checks the descriptors of the `swim` personality and of the `cmsis-dap` personality with SWIM, and runs the ST-Link function on the fake USB controller.
+It also runs the CMSIS-DAP USB tests again with the interface numbers of that layout (see [swim.md](swim.md#usb-interface-of-the-probe)).
 Use the `host-tests` presets.
 They configure without the toolchain file, in the Debug build type:
 
@@ -211,6 +214,7 @@ The jobs:
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.
   The CH32 jobs read the toolchain directory from `RISCV_GCC_TOOLCHAIN_PREFIX`.
 - `build-openmuppv1-dual`: build of the dual image (CMSIS-DAP and WCH-Link) of the same board with the `openmuppv1-dual` preset, plus the size check. This job keeps no artifacts.
+- `build-openmuppv1-swim`: build of the image with the `swim` personality of the same board with the `openmuppv1-swim` preset, plus the size check. This job keeps no artifacts.
 - `build-openmuppv1-debug`: build of the same board with the `openmuppv1-debug` preset, plus the size check.
   It builds the debug log on the CDC port and on UART5. This job keeps no artifacts.
 - `build-mini`: release build of all images of the Mini with the `mini-cmsis-dap` preset, plus the size check of each image in `mupp-images.txt`.

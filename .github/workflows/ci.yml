@@ -132,6 +132,7 @@ jobs:
           # The OpenMUPP v1 probe board (CH32V307): build and size check only
           - openmuppv1-cmsis-dap
           - openmuppv1-dual
+          - openmuppv1-swim
           # The debug log on the debug UART (UART5)
           - openmuppv1-debug
     steps:

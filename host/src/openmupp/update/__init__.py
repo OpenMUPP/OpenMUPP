@@ -83,7 +83,7 @@ def _board_of_firmware(usb, device, board):
 def _start_bootloader(usb, active, device):
     try:
         if not send_ep0_request(usb, device, PERSONALITIES[BOOTLOADER][0]):
-            # Firmware from before the EP0 request: the command on interface 0
+            # Firmware from before the EP0 request: the command on the command interface
             send_command(usb, device, active, BOOTLOADER)
     except ProbeError as error:
         raise UpdateError("the firmware refused the start of the bootloader: %s" % error)

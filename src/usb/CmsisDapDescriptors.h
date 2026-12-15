@@ -24,6 +24,16 @@
 // CMSIS-DAP v2 1, CDC 2-3. Bloom opens the HID interface of this ID by the
 // number 0. WinUSB then binds interface 1.
 //
+// With MUPP_CMSIS_DAP_SWIM the ST-Link interface (usb/StLinkSwimDescriptors.h)
+// is interface 0 with the endpoints 0x81 and 0x02, because OpenOCD and
+// stm8flash use these numbers without a look at the descriptors. The other
+// interfaces move up by one: CMSIS-DAP v2 1, CDC 2-3 (notification 0x87
+// instead of 0x81), HID 4. The CMSIS-DAP v2 tools find the interface by its
+// string, not by its number. WinUSB binds interfaces 0 and 1. The CMSIS-DAP
+// endpoints stay: IN 0x82 shares the number 2 with the ST-Link OUT 0x02.
+// 0x83 is not possible: a double-buffered OUT 0x03 takes both directions of
+// the number 3.
+//
 // Windows 8.1 and later bind WinUSB to interface 0 with no driver
 // installation: bcdUSB 2.01 makes Windows read the BOS, the BOS has the
 // MS OS 2.0 platform capability, and the MS OS 2.0 descriptor set gives
@@ -46,6 +56,9 @@
 // UID, in a CMSIS-DAP image.
 
 #include "usb/UsbDescriptors.h"
+#if defined(MUPP_CMSIS_DAP_SWIM)
+#include "usb/StLinkSwimDescriptors.h"
+#endif
 
 #include <cstdint>
 #include <usb/DescriptorBuilder.h>
@@ -64,6 +77,13 @@ inline constexpr uint8_t hidInterface = 0;
 inline constexpr uint8_t dapInterface = 1;
 inline constexpr uint8_t cdcControlInterface = 2;
 inline constexpr uint8_t cdcDataInterface = 3;
+#elif defined(MUPP_CMSIS_DAP_SWIM)
+inline constexpr uint16_t vendorId = 0x1209;
+inline constexpr uint16_t productId = 0x0001;
+inline constexpr uint8_t hidInterface = 4;
+inline constexpr uint8_t dapInterface = 1;
+inline constexpr uint8_t cdcControlInterface = 2;
+inline constexpr uint8_t cdcDataInterface = 3;
 #else
 inline constexpr uint16_t vendorId = 0x1209;
 inline constexpr uint16_t productId = 0x0001;
@@ -71,6 +91,14 @@ inline constexpr uint8_t hidInterface = 3;
 inline constexpr uint8_t dapInterface = 0;
 inline constexpr uint8_t cdcControlInterface = usb::cdcControlInterface;
 inline constexpr uint8_t cdcDataInterface = usb::cdcDataInterface;
+#endif
+// The ST-Link interface (MUPP_CMSIS_DAP_SWIM)
+#if defined(MUPP_CMSIS_DAP_SWIM)
+inline constexpr bool hasSwim = true;
+inline constexpr uint8_t cdcNotificationEndpoint = stlink::cdcNotificationEndpoint;
+#else
+inline constexpr bool hasSwim = false;
+inline constexpr uint8_t cdcNotificationEndpoint = usb::cdcNotificationEndpoint;
 #endif
 inline constexpr uint8_t outEndpoint = versaloonOutEndpoint;
 inline constexpr uint8_t inEndpoint = versaloonInEndpoint;
@@ -109,7 +137,12 @@ inline constexpr uint8_t hidEndpointCount = (hidInEndpoint & 0x0F) + 1;
 static_assert((hidOutEndpoint & 0x0F) == (hidInEndpoint & 0x0F) && (hidInEndpoint & 0x0F) == endpointCount);
 inline constexpr uint8_t swoEndpointCount = (swoEndpoint & 0x0F) + 1;
 static_assert((swoEndpoint & 0x0F) == hidEndpointCount);
-inline constexpr uint8_t endpointCountOfImage = hasSwo ? swoEndpointCount : hasHid ? hidEndpointCount : endpointCount;
+inline constexpr uint8_t swimEndpointCount = (cdcNotificationEndpoint & 0x0F) + 1;
+inline constexpr uint8_t endpointCountOfImage = hasSwim ? swimEndpointCount :
+                                                hasSwo  ? swoEndpointCount :
+                                                hasHid  ? hidEndpointCount :
+                                                          endpointCount;
+static_assert(!hasSwim || swimEndpointCount > swoEndpointCount);
 
 // String descriptor indexes. Index 0 is the LANGID table.
 enum StringIndex : uint8_t {
@@ -119,6 +152,10 @@ enum StringIndex : uint8_t {
    stringSerialNumber,
    stringSerialPort,
    stringInterface,
+#if defined(MUPP_CMSIS_DAP_SWIM)
+   // The ST-Link interface
+   stringStLinkInterface,
+#endif
    stringCount
 };
 
@@ -130,10 +167,10 @@ inline constexpr unsigned packetMemorySize = 512;
 // With the HID interface also its two report endpoints. CMake refuses the
 // HID interface on the STM32F1 (cmake/Personalities.cmake), and gives the
 // SWO trace endpoint to the CH32V307 only (CMakeLists.txt).
-inline constexpr unsigned packetMemoryUsed = endpointCountOfImage * 8 + 2 * 64 + 2 * packetSize + packetSize +
-                                             cdcNotificationPacketSize + 2 * cdcDataPacketSize +
-                                             (hasHid ? 2 * hidReportSize : 0) + (hasSwo ? packetSize : 0);
-static_assert(hasHid || hasSwo || packetMemoryUsed <= packetMemorySize);
+inline constexpr unsigned packetMemoryUsed =
+endpointCountOfImage * 8 + 2 * 64 + 2 * packetSize + packetSize + cdcNotificationPacketSize + 2 * cdcDataPacketSize +
+(hasHid ? 2 * hidReportSize : 0) + (hasSwo ? packetSize : 0) + (hasSwim ? 2 * packetSize : 0);
+static_assert(hasHid || hasSwo || hasSwim || packetMemoryUsed <= packetMemorySize);
 
 // USB 2.01: a USB 2.0 device with a BOS descriptor
 inline constexpr uint16_t bcdUsb = 0x0201;
@@ -197,12 +234,20 @@ constexpr auto makeConfiguration(uint16_t bulkPacketSize, uint8_t notificationIn
                                                                  desc::cdc::kSubclassAcm, 0, stringSerialPort },
                                           desc::cdcHeader(), desc::cdcCallManagement(0, cdcDataInterface),
                                           desc::cdcAcm(), desc::cdcUnion(cdcControlInterface, cdcDataInterface),
-                                          desc::endpoint(cdcNotificationEndpoint, art::usb::EndpointType::Interrupt,
+                                          desc::endpoint(dap::cdcNotificationEndpoint, art::usb::EndpointType::Interrupt,
                                                          cdcNotificationPacketSize, notificationInterval)),
                 desc::interfaceDescriptor(desc::InterfaceFields{ cdcDataInterface, 0, desc::classcode::kCdcData, 0, 0, 0 },
                                           desc::endpoint(cdcDataOutEndpoint, art::usb::EndpointType::Bulk, bulkPacketSize),
                                           desc::endpoint(cdcDataInEndpoint, art::usb::EndpointType::Bulk, bulkPacketSize)));
    const desc::ConfigurationFields fields{ .maxPowerMilliamps = maxPowerMilliamps };
+#if defined(MUPP_CMSIS_DAP_SWIM)
+   const auto stlinkInterface = stlink::makeInterface(bulkPacketSize, stringStLinkInterface);
+   if constexpr(withHid) {
+      return desc::configuration(fields, stlinkInterface, interfaces, hidInterfaceDescriptor);
+   } else {
+      return desc::configuration(fields, stlinkInterface, interfaces);
+   }
+#else
    if constexpr(withHid) {
 #if defined(MUPP_AVR_USB_ID_MEDBG)
       return desc::configuration(fields, hidInterfaceDescriptor, interfaces);
@@ -212,6 +257,7 @@ constexpr auto makeConfiguration(uint16_t bulkPacketSize, uint8_t notificationIn
    } else {
       return desc::configuration(fields, interfaces);
    }
+#endif
 }
 
 static_assert(packetSize == cdcDataPacketSize, "the DAP and CDC bulk endpoints have the same size");
@@ -228,14 +274,19 @@ inline constexpr auto serialPortDescriptor = desc::stringDescriptor(u"OpenMUPP s
 // string.
 inline constexpr auto interfaceStringDescriptor = desc::stringDescriptor(u"OpenMUPP CMSIS-DAP v2");
 
-// The MS OS 2.0 descriptor set: WinUSB for interface 0 only. The device
-// has one configuration, so the function subset follows the set header
-// directly.
+// The MS OS 2.0 descriptor set: WinUSB for the CMSIS-DAP v2 interface, and
+// for the ST-Link interface with MUPP_CMSIS_DAP_SWIM. The device has one
+// configuration, so the function subsets follow the set header directly.
+inline constexpr auto dapFunctionSubset =
+art::usb::msos20::functionSubset(dapInterface,
+                                 art::usb::msos20::compatibleId("WINUSB"),
+                                 art::usb::msos20::deviceInterfaceGuid(dapInterfaceGuid));
+#if defined(MUPP_CMSIS_DAP_SWIM)
 inline constexpr auto msOs20DescriptorSet =
-art::usb::msos20::descriptorSet(art::usb::msos20::kWindows81,
-                                art::usb::msos20::functionSubset(dapInterface,
-                                                                 art::usb::msos20::compatibleId("WINUSB"),
-                                                                 art::usb::msos20::deviceInterfaceGuid(dapInterfaceGuid)));
+art::usb::msos20::descriptorSet(art::usb::msos20::kWindows81, stlink::msOs20FunctionSubset, dapFunctionSubset);
+#else
+inline constexpr auto msOs20DescriptorSet = art::usb::msos20::descriptorSet(art::usb::msos20::kWindows81, dapFunctionSubset);
+#endif
 
 inline constexpr auto bosDescriptor = desc::bos(art::usb::msos20::platformCapability(msOs20VendorCode, msOs20DescriptorSet));
 

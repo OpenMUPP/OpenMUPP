@@ -9,6 +9,7 @@ import io
 import os
 import struct
 import sys
+import types
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hwtest"))
@@ -153,6 +154,20 @@ class RunTest(unittest.TestCase):
             dut.parse_args(["--address", "0x100", "--modes", "mask"])
         with self.assertRaises(SystemExit):
             dut.parse_args(["--address", "0x100", "--number", "1"])
+
+
+class HidInterfaceTest(unittest.TestCase):
+    def test_finds_the_hid_interface(self):
+        def config(*classes):
+            return [types.SimpleNamespace(bInterfaceNumber=n, bInterfaceClass=c) for n, c in enumerate(classes)]
+
+        vendor, cdc, data, hid = 0xFF, 0x02, 0x0A, 0x03
+        self.assertEqual(dut.hid_interface(config(vendor, cdc, data, hid)), 3)
+        # MUPP_CMSIS_DAP_SWIM: the ST-Link interface is interface 0
+        self.assertEqual(dut.hid_interface(config(vendor, vendor, cdc, data, hid)), 4)
+        # medbg
+        self.assertEqual(dut.hid_interface(config(hid, vendor, cdc, data)), 0)
+        self.assertIsNone(dut.hid_interface(config(vendor, cdc, data)))
 
 
 if __name__ == "__main__":

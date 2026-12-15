@@ -9,6 +9,7 @@ import io
 import os
 import struct
 import sys
+import types
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hwtest"))
@@ -181,6 +182,24 @@ class ExchangeTest(unittest.TestCase):
         received, status = dut.exchange(Silent(), b"\x01" * 10, 100, timeout_s=2.0, clock=clock)
         self.assertEqual(received, b"")
         self.assertEqual(status, 0)
+
+
+class Interface(list):
+    """A pyusb interface descriptor: a list of endpoints."""
+
+    def __init__(self, number, endpoints):
+        super().__init__(types.SimpleNamespace(bEndpointAddress=e) for e in endpoints)
+        self.bInterfaceNumber = number
+
+
+class InterfaceTest(unittest.TestCase):
+    def test_finds_the_interface_of_the_endpoint(self):
+        dap = [Interface(0, (0x03, 0x82)), Interface(1, (0x83,)), Interface(2, (0x02, 0x81))]
+        # MUPP_CMSIS_DAP_SWIM: the ST-Link interface is interface 0
+        swim = [Interface(0, (0x81, 0x02)), Interface(1, (0x03, 0x82, 0x86))]
+        self.assertEqual(dut.interface_with(dap, dut.OUT_ENDPOINT), 0)
+        self.assertEqual(dut.interface_with(swim, dut.OUT_ENDPOINT), 1)
+        self.assertIsNone(dut.interface_with(swim[:1], dut.OUT_ENDPOINT))
 
 
 if __name__ == "__main__":

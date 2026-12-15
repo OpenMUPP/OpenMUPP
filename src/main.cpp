@@ -35,8 +35,12 @@
 #include "protocol/TargetPower.h"
 #include "uart/SerialBridge.h"
 #include "usb/UsbStack.h"
-#if defined(MUPP_SWIM_BENCH)
+#if defined(MUPP_SWIM_BENCH) || defined(MUPP_USB_STLINK_SWIM)
 #include "board/BoardSwim.h"
+#endif
+#if defined(MUPP_USB_STLINK_SWIM)
+#include "protocol/stlink/StLinkSwimProcessor.h"
+#include "protocol/stlink/SwimPort.h"
 #endif
 
 #if defined(MUPP_WITH_WCH_LINK)
@@ -89,10 +93,7 @@ namespace {
 
 using personality::Personality;
 
-#if defined(MUPP_WITH_VERSALOON) || defined(MUPP_WITH_CMSIS_DAP)
-
-// The SWD and JTAG ports of the Versaloon and CMSIS-DAP personalities
-
+#if defined(MUPP_WITH_VERSALOON) || defined(MUPP_WITH_CMSIS_DAP) || defined(MUPP_USB_STLINK_SWIM)
 // The serial port during a long command. It runs only the serial port
 // events of the USB device (UsbStack::pollSerial()), so no command starts
 // and the host stays connected for the running command.
@@ -102,6 +103,11 @@ class SerialService final : public protocol::Background {
 };
 
 SerialService serialService;
+#endif
+
+#if defined(MUPP_WITH_VERSALOON) || defined(MUPP_WITH_CMSIS_DAP)
+
+// The SWD and JTAG ports of the Versaloon and CMSIS-DAP personalities
 
 board::BoardGpio boardGpio;
 board::SwdPins swdPins;
@@ -178,6 +184,29 @@ constexpr Personality activePersonality = personality::all[0];
 bool isActive(Personality personality) {
    return activePersonality == personality;
 }
+
+#if defined(MUPP_USB_STLINK_SWIM)
+// The ST-Link interface in SWIM mode (protocol/stlink/StLinkSwimProcessor.h),
+// in the swim personality and in the cmsis-dap personality with
+// MUPP_CMSIS_DAP_SWIM. GET_VERSION gives the USB ID of the device.
+struct UsbId {
+   uint16_t vendorId;
+   uint16_t productId;
+};
+UsbId stlinkUsbId() {
+#if defined(MUPP_CMSIS_DAP_SWIM)
+   if(isActive(Personality::CmsisDap)) {
+      return { usb::dap::vendorId, usb::dap::productId };
+   }
+#endif
+   return { usb::stlink::vendorId, usb::stlink::productId };
+}
+const UsbId stlinkId = stlinkUsbId();
+board::SwimWire swimWire;
+board::BoardSwim swimEngine{ swimWire, &serialService };
+stlink::EngineSwimPort<board::SwimWire> swimPort{ swimEngine };
+stlink::StLinkSwimProcessor stlinkSwimProcessor{ swimPort, stlinkId.vendorId, stlinkId.productId };
+#endif
 
 // The Vref sense and the target switch. The target power LED reads the
 // sense in every personality.
@@ -558,9 +587,15 @@ void startDap() {
    // The bulk interface has the SWO trace endpoint (usb/CmsisDapDescriptors.h).
    dapProcessor.setSwo(dapSwo, true);
 #endif
-#if defined(MUPP_CMSIS_DAP_HID)
+#if defined(MUPP_CMSIS_DAP_HID) || defined(MUPP_CMSIS_DAP_SWIM)
    dapProcessor.sharePins(dapPinOwner, protocol::PinClient::CmsisDapBulk);
+#endif
+#if defined(MUPP_CMSIS_DAP_HID)
    dapHidProcessor.sharePins(dapPinOwner, protocol::PinClient::CmsisDapHid);
+#endif
+#if defined(MUPP_CMSIS_DAP_SWIM)
+   // The ST-Link interface (interface 0)
+   stlinkSwimProcessor.sharePins(dapPinOwner, protocol::PinClient::StLinkSwim);
 #endif
 #if defined(MUPP_CMSIS_DAP_AVR)
    dapHidProcessor.setVendorCommands(edbgTransport);
@@ -652,6 +687,11 @@ usb::UsbStack usbStack{ activePersonality, usb::UsbStack::Functions{
 #else
                                            .wch = nullptr,
 #endif
+#if defined(MUPP_USB_STLINK_SWIM)
+                                           .stlinkSwim = &stlinkSwimProcessor,
+#else
+                                           .stlinkSwim = nullptr,
+#endif
 #if defined(MUPP_MULTI_PERSONALITY)
                                            .personalitySwitch = &personalitySwitch,
 #else
@@ -661,9 +701,9 @@ usb::UsbStack usbStack{ activePersonality, usb::UsbStack::Functions{
                                            .identity = art::span<uint8_t>(identity.data(), identity.size()),
                                            } };
 
-#if defined(MUPP_WITH_VERSALOON) || defined(MUPP_WITH_CMSIS_DAP)
+#if defined(MUPP_WITH_VERSALOON) || defined(MUPP_WITH_CMSIS_DAP) || defined(MUPP_USB_STLINK_SWIM)
 // A command runs only after usbStack.start(), so the USB device and the
-// bridge run. Only the Versaloon and CMSIS-DAP engines call it. As in the
+// bridge run. Only the Versaloon, CMSIS-DAP and SWIM engines call it. As in the
 // main loop, the bridge runs only with the serial port, and the log sends to
 // the CDC port only with the serial port.
 void SerialService::service() {

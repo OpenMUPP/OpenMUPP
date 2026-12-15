@@ -12,7 +12,7 @@ EP0, the control endpoint (bmRequestType 0x40, bRequest 0x0E, wValue code,
 wIndex 0, wLength 0). Each personality of a multi image accepts it.
 
 Firmware from before the EP0 request stalls it. Then the script sends the
-switch command of the active personality on interface 0:
+switch command of the active personality on the command interface:
 
     Versaloon personality (0483:a038):  SWITCH_PERSONALITY [0x0E][code]
                                         reply [status], 0 = accepted
@@ -39,7 +39,7 @@ docs/firmware-update.md, "Bootloader code".
 
 "bridge" sets the mode of the RISC-V bridge of the CMSIS-DAP personality. An
 image with MUPP_CMSIS_DAP_RV_BRIDGE (the default) has the bridge. The script
-sends the vendor command ID_DAP_Vendor1 on interface 0:
+sends the vendor command ID_DAP_Vendor1 on the command interface:
 
     [0x81][0] off, [0x81][1] on, [0x81][2] auto, [0x81][3] the stored mode
     -> response [0x81][status], 0 = done
@@ -63,7 +63,7 @@ docs/cmsis-dap.md, "Bridge switch".
 
 "jtag-mode" sets the JTAG wire mode of the CMSIS-DAP personality: 4-wire
 JTAG, cJTAG (IEEE 1149.7 OScan1, on TCK and TMS/SWDIO only) or auto. The
-script sends the vendor command ID_DAP_Vendor7 on interface 0:
+script sends the vendor command ID_DAP_Vendor7 on the command interface:
 
     [0x87][0] 4-wire, [0x87][1] cJTAG, [0x87][2] auto,
     [0x87][3] the stored mode, [0x87][0x7F] only read
@@ -79,7 +79,7 @@ docs/cmsis-dap.md, "cJTAG".
 
 "power" switches the 3.3 V supply of the target and reads the target voltage.
 The script sends the vendor command ID_DAP_Vendor2 of the CMSIS-DAP personality
-on interface 0:
+on the command interface:
 
     [0x82][0] off, [0x82][1] on, [0x82][2] only read the voltage
     -> response [0x82][status][mV u16], 0 = done, 1 = refused,
@@ -93,7 +93,7 @@ The supply stays on after the script ends. See docs/cmsis-dap.md,
 
 "vpp" sets VPP on J4 pin 19 of OpenMUPP v1 for the hardware test, switches
 it off, or reads the VPP senses. The script sends the vendor command
-ID_DAP_Vendor5 of the CMSIS-DAP personality on interface 0:
+ID_DAP_Vendor5 of the CMSIS-DAP personality on the command interface:
 
     [0x85][0] off, [0x85][1][mV u16] on at mV, [0x85][2] only read
     -> response [0x85][status][level mV u16][sense mV u16][sense2 mV u16],
@@ -109,7 +109,7 @@ See docs/cmsis-dap.md, "VPP control".
 "vpp-setting" stores the setting "VPP without an adapter" on or off, or reads
 it. When it is on, "vpp" works with no adapter on J4 (pin 16 open), up to
 14700 mV. It never allows VPP for an adapter fault or an unknown adapter. The
-script sends ID_DAP_Vendor3 on interface 0:
+script sends ID_DAP_Vendor3 on the command interface:
 
     [0x83][0] store off, [0x83][1] store on, [0x83][2] only read
     -> response [0x83][status][setting], 0 = done, 0xFF = failed store
@@ -127,7 +127,7 @@ address. While the key of the dongle is down, the reset waits. See docs/usb-devi
 
 "adapter" shows the firmware version (DAP_Info 0x09), the board revision
 (board ID) and the target adapter on J4 (adapter ID) of the CMSIS-DAP
-personality. It sends ID_DAP_Vendor4 on interface 0:
+personality. It sends ID_DAP_Vendor4 on the command interface:
 
     [0x84] -> response [0x84][status][board kind][board slot]
               [adapter kind][adapter slot][allowed]
@@ -180,7 +180,7 @@ gives only a note: it can be a probe without access, or another device with
 the same ID (0483:5740, 1209:0001).
 
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
-ID_DAP_Vendor6 on interface 0:
+ID_DAP_Vendor6 on the command interface:
 
     [0x86][0] normal (two wires), [0x86][1] single wire, [0x86][2] only read
     -> response [0x86][status][mode], 0 = done
@@ -266,7 +266,10 @@ and "bridge", "jtag-mode", "power", "uart", "adapter", "vpp" and "vpp-setting" d
 The wait after a switch looks for the standard IDs of the target.
 
 Needs pyusb and libusb. The package libusb-package has libusb for Windows.
-On Windows, interface 0 needs the WinUSB driver.
+The command interface is the interface with the bulk OUT endpoint 0x03:
+interface 0, or interface 1 in an image with the ST-Link interface
+(MUPP_CMSIS_DAP_SWIM) or with MUPP_AVR_USB_ID=medbg. On Windows, it needs the
+WinUSB driver.
 The unit tests in host/tests need no pyusb and no hardware.
 """
 

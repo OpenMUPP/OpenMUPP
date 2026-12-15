@@ -155,6 +155,25 @@ option(MUPP_CMSIS_DAP_AVR "Add the AVR commands (EDBG) to the CMSIS-DAP v1 (HID)
 set(MUPP_AVR_USB_ID "own" CACHE STRING "USB ID of an image with the AVR commands: own or medbg (personal use only)")
 set_property(CACHE MUPP_AVR_USB_ID PROPERTY STRINGS own medbg)
 
+# The boards with the SWIM wire (board/BoardSwim.h). Only they can have the
+# swim personality and the ST-Link interface in the cmsis-dap personality.
+if (BOARD STREQUAL "openmuppv1")
+    set(MUPP_BOARD_HAS_SWIM ON)
+else ()
+    set(MUPP_BOARD_HAS_SWIM OFF)
+endif ()
+
+# The ST-Link interface (SWIM, docs/swim.md) in the cmsis-dap personality, at
+# interface 0: CMSIS-DAP v2 moves to interface 1. ON on each board with the
+# SWIM wire. An image without cmsis-dap ignores it.
+option(MUPP_CMSIS_DAP_SWIM "Add the ST-Link interface (SWIM) to the cmsis-dap personality" ${MUPP_BOARD_HAS_SWIM})
+
+# The swim personality uses the USB ID of the ST-Link/V2 (0483:3748), with
+# one interface and no serial port. stm8flash and the ST tools find the
+# probe by this ID. The vendor ID belongs to STMicroelectronics: use it for
+# personal use only. CI does not publish this image.
+option(MUPP_SWIM_ST_USB_ID "Use the USB ID of the ST-Link/V2 (0483:3748) in the swim personality, for personal use only" OFF)
+
 # The images of the factory test rig (rig/): the rig firmware for the
 # YD-CH32V307VCT6 board (docs/rig-firmware.md) and the DUT test image for
 # OpenMUPP v1 (docs/rig-dut-image.md). ON builds only the image of BOARD,

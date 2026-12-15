@@ -34,8 +34,10 @@ Usage:
     python3 avr_data_break_test.py --medbg --address 0x0100
 
 The data address is a data space address (SRAM starts at 0x0100 on the
-ATmega32U4). Needs pyusb (and libusb). On Linux the script detaches the
-usbhid driver from the interface. The unit tests in
+ATmega32U4). The script finds the HID interface by its class: interface 3,
+interface 4 with the ST-Link interface (MUPP_CMSIS_DAP_SWIM), or interface 0
+in the medbg build. Needs pyusb (and libusb). On Linux the script detaches
+the usbhid driver from the interface. The unit tests in
 tools/tests/test_avr_data_break_test.py need no pyusb and no hardware.
 """
 
@@ -45,10 +47,9 @@ import sys
 import time
 
 DEFAULT_ID = (0x1209, 0x0001)
-DEFAULT_INTERFACE = 3
 # MUPP_AVR_USB_ID=medbg (docs/avr.md, "The medbg build")
 MEDBG_ID = (0x03EB, 0x2145)
-MEDBG_INTERFACE = 0
+HID_CLASS = 0x03
 REPORT_SIZE = 64
 TIMEOUT_MS = 2000
 
@@ -232,7 +233,15 @@ def run(edbg, args, out=sys.stdout):
     return failures
 
 
-def open_link(vid, pid, interface):
+def hid_interface(config):
+    """The number of the HID interface (CMSIS-DAP v1) in a pyusb configuration, or None."""
+    for interface in config:
+        if interface.bInterfaceClass == HID_CLASS:
+            return interface.bInterfaceNumber
+    return None
+
+
+def open_link(vid, pid):
     try:
         import usb.core
         import usb.util
@@ -241,6 +250,9 @@ def open_link(vid, pid, interface):
     device = usb.core.find(idVendor=vid, idProduct=pid)
     if device is None:
         sys.exit("no probe with VID:PID %04x:%04x" % (vid, pid))
+    interface = hid_interface(device.get_active_configuration())
+    if interface is None:
+        sys.exit("the probe has no HID interface: build the image with MUPP_CMSIS_DAP_AVR")
     try:
         if device.is_kernel_driver_active(interface):
             device.detach_kernel_driver(interface)
@@ -276,7 +288,7 @@ def parse_args(argv):
     parser.add_argument("--timeout", type=float, default=3.0, help="seconds to wait for each break (default 3)")
     parser.add_argument("--clock-khz", type=int, default=200, help="TCK in kHz (default 200)")
     parser.add_argument("--ocd-revision", type=int, default=3, help="OCD revision (default 3, ATmega32U4)")
-    parser.add_argument("--medbg", action="store_true", help="the medbg build (03eb:2145, interface 0)")
+    parser.add_argument("--medbg", action="store_true", help="the medbg build (03eb:2145)")
     args = parser.parse_args(argv)
     if not 0 <= args.address <= 0xFFFF:
         parser.error("--address must be below 0x10000")
@@ -286,7 +298,7 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv)
     vid, pid = MEDBG_ID if args.medbg else DEFAULT_ID
-    edbg = Edbg(open_link(vid, pid, MEDBG_INTERFACE if args.medbg else DEFAULT_INTERFACE))
+    edbg = Edbg(open_link(vid, pid))
     try:
         failures = run(edbg, args)
     except EdbgError as error:

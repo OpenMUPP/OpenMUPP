@@ -32,17 +32,27 @@ std::vector<Event> popAll(Queue &queue) {
 } // namespace
 
 TEST_CASE("SerialEventQueue: the serial port events are the packets of the CDC endpoints") {
-   CHECK(Queue::isSerialEvent(event(EventType::InComplete, usb::cdcDataInEndpoint)));
-   CHECK(Queue::isSerialEvent(event(EventType::Out, usb::cdcDataOutEndpoint)));
-   CHECK(Queue::isSerialEvent(event(EventType::InComplete, usb::cdcNotificationEndpoint)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::Out, usb::versaloonOutEndpoint)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::InComplete, usb::versaloonInEndpoint)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::InComplete, 0x80)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::Out, 0x00)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::Setup)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::Reset)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::Suspend)));
-   CHECK_FALSE(Queue::isSerialEvent(event(EventType::Resume)));
+   const Queue queue;
+   CHECK(queue.isSerialEvent(event(EventType::InComplete, usb::cdcDataInEndpoint)));
+   CHECK(queue.isSerialEvent(event(EventType::Out, usb::cdcDataOutEndpoint)));
+   CHECK(queue.isSerialEvent(event(EventType::InComplete, usb::cdcNotificationEndpoint)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::Out, usb::versaloonOutEndpoint)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::InComplete, usb::versaloonInEndpoint)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::InComplete, 0x80)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::Out, 0x00)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::Setup)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::Reset)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::Suspend)));
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::Resume)));
+}
+
+TEST_CASE("SerialEventQueue: the notification endpoint of the layout with the ST-Link interface") {
+   usb::SerialEventQueue<16, true> queue;
+   queue.setNotificationEndpoint(0x87);
+   CHECK(queue.isSerialEvent(event(EventType::InComplete, 0x87)));
+   CHECK(queue.isSerialEvent(event(EventType::Out, usb::cdcDataOutEndpoint)));
+   // 0x81 is the ST-Link IN endpoint now
+   CHECK_FALSE(queue.isSerialEvent(event(EventType::InComplete, 0x81)));
 }
 
 TEST_CASE("SerialEventQueue: without the serial-only mode, all events come out in order") {
