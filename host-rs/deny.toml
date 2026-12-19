@@ -34,12 +34,15 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
-# TLS comes from the operating system (native-tls). Do not bundle a TLS library.
+# TLS and the root certificates come from the operating system (native-tls). Do not bundle a TLS library or a
+# root certificate list.
 deny = [
     { crate = "rustls" },
     { crate = "ring" },
     { crate = "aws-lc-sys" },
     { crate = "openssl-src" },
+    { crate = "webpki-roots" },
+    { crate = "webpki-root-certs" },
 ]
 
 [sources]
