@@ -286,8 +286,7 @@ It does these steps:
    On a tag, the job fails when the package version is not the tag.
 5. The job `linux-packages` runs the workflow `linux-packages.yml` (see [Linux packages](#linux-packages)). On a tag, it fails when the package version is not the tag.
    The draft release also gets the `.deb` and the `.rpm` package.
-   The job `windows-installer` runs the workflow `windows-installer.yml` (see [Windows installer](#windows-installer)).
-   It also fails on a tag when the installer version is not the tag, and the draft release gets the installer.
+   The release has no Windows installer for v0.16.0. The workflow `windows-installer.yml` still runs in pull requests (see [Windows installer](#windows-installer)).
 6. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
    It uses PyPI trusted publishing: PyPI accepts a short-lived token from GitHub, so the repository keeps no PyPI token.
    The job runs in the GitHub environment `pypi`.
@@ -317,7 +316,6 @@ A manual run of the workflow, or a pull request that changes the release files, 
 It keeps the files and the manifest as the artifact `release` for 30 days.
 It keeps the sdist and the wheel as the artifact `python-dist` for 30 days.
 It keeps the `.deb` and the `.rpm` package as the artifact `linux-packages` for 30 days.
-It keeps the Windows installer as the artifact `windows-installer` for 30 days.
 To make the manifest on your computer, build the release presets and run `python3 tools/make_release_manifest.py --out <dir> build/<preset> ...`.
 
 ### Linux packages
