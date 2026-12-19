@@ -28,6 +28,13 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# TLS comes from the operating system (native-tls). Do not bundle a TLS library.
+deny = [
+    { crate = "rustls" },
+    { crate = "ring" },
+    { crate = "aws-lc-sys" },
+    { crate = "openssl-src" },
+]
 
 [sources]
 unknown-registry = "deny"
