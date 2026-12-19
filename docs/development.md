@@ -291,8 +291,10 @@ It does these steps:
    It uses PyPI trusted publishing: PyPI accepts a short-lived token from GitHub, so the repository keeps no PyPI token.
    The job runs in the GitHub environment `pypi`.
 
-PyPI does not accept the same version two times.
-If the job `pypi` fails after the upload of one file, a new run of the job also fails. Then make a new tag with a new version.
+PyPI does not accept the same file two times.
+If the job `pypi` fails after the upload of one file, run the job again.
+The job skips the files that PyPI already has (`skip-existing`) and uploads the rest.
+Do not run the full workflow again, because new builds of the files can differ from the uploaded files.
 
 The files keep the names of the build (see [Image names](cmake.md#image-names)), for example `openmupp-mini-cmsis-dap-app-8k-Release-v0.16.0.bin`.
 The manifest has all other data, so a tool must not read it from the file name.
