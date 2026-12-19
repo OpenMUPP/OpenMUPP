@@ -161,7 +161,8 @@ pub fn usb_ports() -> serialport::Result<Vec<PortInfo>> {
                 vid: usb.vid,
                 pid: usb.pid,
                 serial_number: usb.serial_number,
-                product: usb.product,
+                // On Windows, serialport puts the friendly name here ("USB Serial Device (COM5)"), not the USB product
+                product: if cfg!(windows) { None } else { usb.product },
             }),
             _ => None,
         })
