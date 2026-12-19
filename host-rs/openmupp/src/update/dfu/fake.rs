@@ -20,6 +20,8 @@ pub struct Bootloader {
     pub work: bool,
     /// The main loop does no flash work: the device stays busy.
     pub stuck: bool,
+    /// The check of the image fails: the manifestation gives errVERIFY.
+    pub refuse: bool,
     pub next_block: usize,
     pub block: Vec<u8>,
     pub manifested: bool,
@@ -105,7 +107,9 @@ impl Bootloader {
             self.state = STATE_DNLOAD_IDLE;
         } else if self.state == STATE_MANIFEST {
             // ApplicationImage::isValid of the bootloader
-            if image::header_errors(&self.flash, START, AREA, Arch::RiscV).is_empty() {
+            if !self.refuse
+                && image::header_errors(&self.flash, START, AREA, Arch::RiscV).is_empty()
+            {
                 self.state = STATE_IDLE;
                 self.manifested = true;
             } else {
@@ -150,6 +154,7 @@ impl FakeDfuBootloader {
             flash: vec![0xFF; AREA],
             work: false,
             stuck: false,
+            refuse: false,
             next_block: 0,
             block: Vec::new(),
             manifested: false,
