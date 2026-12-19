@@ -45,9 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup update stable && rustup default stable && rustup component add clippy
-      # Link the system libusb, as the Linux packages do
+      # Link the system libusb and the system OpenSSL (native-tls), as the Linux packages do
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev libssl-dev pkg-config
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo run --locked -p mupp -- --version

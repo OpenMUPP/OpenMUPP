@@ -22,7 +22,7 @@ The Cargo workspace has these crates:
 
 You need a Rust toolchain with `rustfmt` and `clippy` (for example from [rustup](https://rustup.rs)).
 
-On Linux, the tools use the libusb of the system. Install its development files and `pkg-config` (on Debian and Ubuntu: the packages `libusb-1.0-0-dev` and `pkg-config`). Without them, the build compiles the libusb source of the `libusb1-sys` crate. On Windows, the build always links libusb statically.
+On Linux, the tools use the libusb and the OpenSSL of the system. Install their development files and `pkg-config` (on Debian and Ubuntu: the packages `libusb-1.0-0-dev`, `libssl-dev` and `pkg-config`). Without the libusb files, the build compiles the libusb source of the `libusb1-sys` crate. Without the OpenSSL files, the build fails. On Windows, the build always links libusb statically, and HTTPS uses the TLS of Windows (SChannel).
 
 ```sh
 cd host-rs

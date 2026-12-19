@@ -143,7 +143,7 @@ pub struct Header {
 
 /// The text as Python `repr()` shows it. Limit: other control characters stay as they are, Python shows them as
 /// escapes. That is sufficient for a board name; write a full port if a message needs exact escapes.
-fn py_repr(text: &str) -> String {
+pub(crate) fn py_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
     } else {
