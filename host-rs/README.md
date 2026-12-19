@@ -1,0 +1,31 @@
+# OpenMUPP host tools in Rust
+
+This directory holds the Rust version of the host tools. The Python host tools in [`../host`](../host) stay the supported tools until the Rust tools replace them.
+
+The Cargo workspace has these crates:
+
+- `openmupp`: the library that the tools use.
+- `mupp`: the command line tool.
+- `mupp-gui`: the graphical tool. It is a stub now.
+
+## Build and test
+
+You need a Rust toolchain with `rustfmt` and `clippy` (for example from [rustup](https://rustup.rs)).
+
+```sh
+cd host-rs
+cargo build
+cargo test --workspace
+cargo run -p mupp -- --version
+```
+
+CI also runs these checks:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo audit
+cargo deny check
+```
+
+`cargo audit` and `cargo deny` are separate tools. Install them with `cargo install cargo-audit cargo-deny`.

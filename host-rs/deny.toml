@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Configuration of cargo-deny (https://embarkstudios.github.io/cargo-deny/).
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+all-features = true
+
+[advisories]
+# A yanked crate fails the check, an unmaintained crate fails only when the workspace uses it directly.
+yanked = "deny"
+unmaintained = "workspace"
+
+[licenses]
+# Licenses that are compatible with GPL-3.0-or-later. Add a license here only after you check it.
+allow = [
+    "Apache-2.0",
+    "GPL-3.0-or-later",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The crates of this workspace have `publish = false`.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+# TLS comes from the operating system (native-tls). Do not bundle a TLS library.
+deny = [
+    { crate = "rustls" },
+    { crate = "ring" },
+    { crate = "aws-lc-sys" },
+    { crate = "openssl-src" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
