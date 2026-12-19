@@ -90,8 +90,8 @@ jobs:
           path: src
           persist-credentials: false
       # apt and dnf install the recommended PySide6 package where the distribution has it.
-      # apt 3 (solver3) does not upgrade installed packages for a recommend,
-      # so first upgrade the image like a user's system (#245).
+      # apt 3 (solver3) and dnf 5 do not upgrade installed packages for a recommend,
+      # so first upgrade the image like a user's system (#245, #276).
       - name: Install the package
         run: |
           if command -v apt-get >/dev/null; then
@@ -99,6 +99,7 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
             DEBIAN_FRONTEND=noninteractive apt-get install -y ./packages/*.deb
           else
+            dnf upgrade -y
             dnf install -y desktop-file-utils ./packages/*.rpm
           fi
       - run: src/packaging/linux/smoke-test.sh
