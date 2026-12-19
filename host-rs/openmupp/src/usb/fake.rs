@@ -410,15 +410,27 @@ impl UsbDevice for FakeDevice {
 
 /// A fake USB host with the given devices.
 pub struct FakeUsb {
-    devices: Vec<FakeDevice>,
+    devices: Arc<Mutex<Vec<FakeDevice>>>,
     error: Option<UsbError>,
+}
+
+/// A handle to the device list of a [`FakeUsb`]. A device handler can own a clone of it and change the list, for
+/// example to enumerate the dongle again after a switch.
+#[derive(Clone)]
+pub struct FakeUsbHandle(Arc<Mutex<Vec<FakeDevice>>>);
+
+impl FakeUsbHandle {
+    /// The host lists these devices from now on.
+    pub fn set_devices(&self, devices: &[FakeDevice]) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = devices.to_vec();
+    }
 }
 
 impl FakeUsb {
     /// The host shares the state of the devices with the given clones.
     pub fn new(devices: &[FakeDevice]) -> FakeUsb {
         FakeUsb {
-            devices: devices.to_vec(),
+            devices: Arc::new(Mutex::new(devices.to_vec())),
             error: None,
         }
     }
@@ -430,6 +442,10 @@ impl FakeUsb {
             ..self
         }
     }
+
+    pub fn handle(&self) -> FakeUsbHandle {
+        FakeUsbHandle(Arc::clone(&self.devices))
+    }
 }
 
 impl Usb for FakeUsb {
@@ -438,7 +454,11 @@ impl Usb for FakeUsb {
     fn devices(&self) -> Result<Vec<FakeDevice>, UsbError> {
         match self.error {
             Some(error) => Err(error),
-            None => Ok(self.devices.clone()),
+            None => Ok(self
+                .devices
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()),
         }
     }
 }
