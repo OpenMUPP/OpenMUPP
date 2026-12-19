@@ -170,6 +170,13 @@ pub fn stage_rules() -> io::Result<(PathBuf, Vec<PathBuf>)> {
     // create fails for an existing path, so a planted directory or link is never used
     for attempt in 0..100 {
         let directory = base.join(format!("mupp-setup-{pid}-{attempt}"));
+        // the script for the shell is text, so a path that is not UTF-8 would name another file
+        if directory.to_str().is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the temporary directory is not valid UTF-8",
+            ));
+        }
         match fs::DirBuilder::new().mode(0o700).create(&directory) {
             Ok(()) => {
                 let mut sources = Vec::new();
@@ -290,16 +297,15 @@ mod tests {
     #[test]
     fn package_has_the_rules() {
         let names: Vec<&str> = RULE_FILES.iter().map(|(name, _)| *name).collect();
-        assert_eq!(
-            names,
-            [
-                "70-openmupp-avr.rules",
-                "70-openmupp-bootloader.rules",
-                "70-openmupp-cmsis-dap.rules",
-                "70-openmupp-swim.rules",
-                "70-openmupp-wch-link.rules"
-            ]
-        );
+        // the Python tool installs each 70-openmupp-*.rules file of the data directory
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/src/openmupp/data");
+        let mut files: Vec<String> = fs::read_dir(data)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with("70-openmupp-") && name.ends_with(".rules"))
+            .collect();
+        files.sort();
+        assert_eq!(names, files);
         assert!(RULE_FILES.iter().all(|(_, content)| !content.is_empty()));
     }
 
