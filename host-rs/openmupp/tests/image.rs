@@ -7,29 +7,27 @@ use openmupp::image::{
     self, APP_8K, CRC_OFFSET, FLASH_BASE, HEADER_END, Header, Image, LENGTH_OFFSET, MAGIC_OFFSET,
 };
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
 
-/// Unpack the real image host/tests/data/<name>.gz into a temporary directory, return its path.
-fn real_file(name: &str) -> PathBuf {
+/// Load the real image host/tests/data/<name>.gz: unpack it into a temporary file, load it, remove the file.
+fn load_real(name: &str) -> Image {
     let mut data = Vec::new();
     GzDecoder::new(std::fs::File::open(Path::new(DATA).join(format!("{name}.gz"))).unwrap())
         .read_to_end(&mut data)
         .unwrap();
-    let directory =
-        std::env::temp_dir().join(format!("openmupp-image-test-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join(name);
+    let path =
+        std::env::temp_dir().join(format!("openmupp-image-test-{}-{name}", std::process::id()));
     std::fs::write(&path, data).unwrap();
-    path
+    let loaded = image::load(&path);
+    std::fs::remove_file(&path).unwrap();
+    loaded.unwrap()
 }
 
-static MINI: LazyLock<Image> =
-    LazyLock::new(|| image::load(&real_file("mini-cmsis-dap-app-8k.hex")).unwrap());
-static V1: LazyLock<Image> =
-    LazyLock::new(|| image::load(&real_file("openmuppv1-cmsis-dap-app-8k.bin")).unwrap());
+static MINI: LazyLock<Image> = LazyLock::new(|| load_real("mini-cmsis-dap-app-8k.hex"));
+static V1: LazyLock<Image> = LazyLock::new(|| load_real("openmuppv1-cmsis-dap-app-8k.bin"));
 
 /// Intel HEX text of data at start, as objcopy writes it.
 fn to_hex(data: &[u8], start: u64) -> String {
