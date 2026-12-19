@@ -209,12 +209,12 @@ The jobs:
 - `host-package` (GitHub only): runs `pytest` on the package `openmupp` on Linux and on Windows, with Python 3.9 and the latest Python 3. It also builds the wheel.
 - The workflow `.github/workflows/linux-packages.yml` (GitHub only) builds and tests the Linux packages. See [Linux packages](#linux-packages).
 - The workflow `.github/workflows/windows-installer.yml` (GitHub only) builds and tests the Windows installer. See [Windows installer](#windows-installer).
-- The workflow `.github/workflows/host-rs.yml` (GitHub only) checks the Rust host tools in `host-rs/` (see [host-rs/README.md](../host-rs/README.md)). It runs on each push and pull request, and each week to find new advisories:
+- The workflow `.github/workflows/host-rs.yml` (GitHub only) checks the Rust host tools in `host-rs/` (see [host-rs/README.md](../host-rs/README.md)). It runs on pushes to `dev`, on tags and on pull requests, and each week to find new advisories:
   - `fmt`: `cargo fmt --check`.
   - `test`: `cargo clippy` with `-D warnings`, `cargo test` and `mupp --version`, on Linux and on Windows.
   - `audit`: `cargo audit` fails on an advisory for a dependency.
   - `deny`: `cargo deny check` fails on an advisory, a license that `host-rs/deny.toml` does not allow, or an unknown crate source.
-  Dependabot (`.github/dependabot.yml`) opens a pull request to `dev` each week for new versions of the Cargo dependencies.
+- Dependabot (`.github/dependabot.yml`) opens a pull request to `dev` each week for new versions of the Cargo dependencies.
 - `build-openmuppv1-cmsis-dap`: build of the firmware image of the OpenMUPP v1 probe board with the `openmuppv1-cmsis-dap` preset, plus the size check.
   It builds the UART7 remap (PA6, PA7). This job keeps no artifacts.
   The build jobs configure with `-DMUPP_STRICT_SIZE=ON`: a build job fails when an image does not fit.
