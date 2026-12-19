@@ -2,6 +2,7 @@
 //! Host library for OpenMUPP probes.
 
 pub mod probe;
+pub mod setup;
 pub mod usb;
 
 /// The version of the host tools, from the workspace `Cargo.toml`.
