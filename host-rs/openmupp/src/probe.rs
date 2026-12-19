@@ -117,7 +117,7 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 /// The bytes as ASCII text, with U+FFFD for each byte above 0x7F.
-fn ascii_text(bytes: &[u8]) -> String {
+pub(crate) fn ascii_text(bytes: &[u8]) -> String {
     bytes
         .iter()
         .map(|&b| {
