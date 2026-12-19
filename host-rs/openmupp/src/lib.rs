@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Host library for OpenMUPP probes.
 
+pub mod probe;
 pub mod usb;
 
 /// The version of the host tools, from the workspace `Cargo.toml`.
