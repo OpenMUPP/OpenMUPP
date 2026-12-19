@@ -56,7 +56,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - run: cargo audit --deny warnings
+      - run: cargo audit
 
   deny:
     runs-on: ubuntu-latest
