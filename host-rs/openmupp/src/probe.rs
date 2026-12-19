@@ -12,10 +12,44 @@ use std::fmt;
 
 pub const DAP_INFO: u8 = 0x00;
 pub const DAP_INFO_FIRMWARE_VERSION: u8 = 0x09;
+pub const DAP_VENDOR0: u8 = 0x80;
 pub const DAP_VENDOR1: u8 = 0x81;
 pub const DAP_VENDOR2: u8 = 0x82;
 pub const DAP_VENDOR4: u8 = 0x84;
 pub const DAP_VENDOR6: u8 = 0x86;
+pub const DAP_VENDOR7: u8 = 0x87;
+/// The switch command of the Versaloon personality.
+pub const SWITCH_PERSONALITY: u8 = 0x0E;
+/// The firmware update command of the Versaloon personality, and its key.
+pub const FW_UPDATE: u8 = 0x0F;
+pub const FW_UPDATE_KEY: u8 = 0xAA;
+/// The modes of ID_DAP_Vendor1 by name. "status" only reads the modes.
+pub const BRIDGE_MODES: &[(&str, u8)] = &[
+    ("off", 0),
+    ("on", 1),
+    ("auto", 2),
+    ("stored", 3),
+    ("status", 4),
+];
+/// The operations of ID_DAP_Vendor2 by name.
+pub const POWER_OPS: &[(&str, u8)] = &[("off", 0), ("on", 1), ("status", 2)];
+/// The operations of ID_DAP_Vendor6 by name.
+pub const UART_OPS: &[(&str, u8)] = &[("normal", 0), ("single", 1), ("status", 2)];
+/// The modes of ID_DAP_Vendor7 by name. "status" only reads the mode.
+pub const JTAG_MODES: &[(&str, u8)] = &[
+    ("4-wire", 0),
+    ("cjtag", 1),
+    ("auto", 2),
+    ("stored", 3),
+    ("status", 0x7F),
+];
+const JTAG_AUTO: u8 = 2;
+/// This bit of a bridge or JTAG mode also stores the mode.
+const STORE_FLAG: u8 = 0x80;
+const POWER_REFUSED: u8 = 1;
+const POWER_NOT_SUPPORTED: u8 = 0xFF;
+/// The wire byte of "auto" before the first port start.
+const JTAG_WIRE_UNKNOWN: u8 = 0xFF;
 pub const DAP_INVALID: u8 = 0xFF;
 /// The mode of ID_DAP_Vendor1 that only reads the modes.
 pub const BRIDGE_STATUS: u8 = 4;
@@ -330,6 +364,253 @@ pub fn check_uart_reply(reply: &[u8]) -> Result<(), ProbeError> {
         return Err(unexpected_response(reply));
     }
     Ok(())
+}
+
+/// The code of a mode or operation in one of the tables above.
+pub fn table_code(table: &[(&str, u8)], name: &str) -> Option<u8> {
+    table
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|&(_, code)| code)
+}
+
+/// The names of a table, for the command line.
+pub fn table_names(table: &[(&'static str, u8)]) -> Vec<&'static str> {
+    table.iter().map(|&(name, _)| name).collect()
+}
+
+/// The in-protocol command that switches from the active personality to target. Only Versaloon and CMSIS-DAP have
+/// one.
+pub fn switch_request(active: Personality, target: Personality) -> Result<Vec<u8>, ProbeError> {
+    match active {
+        Personality::Versaloon if target == Personality::Bootloader => {
+            Ok(vec![FW_UPDATE, FW_UPDATE_KEY])
+        }
+        Personality::Versaloon => Ok(vec![SWITCH_PERSONALITY, target.code()]),
+        Personality::CmsisDap => Ok(vec![DAP_VENDOR0, target.code()]),
+        _ => Err(ProbeError(format!(
+            "the {active} personality has no switch command"
+        ))),
+    }
+}
+
+/// The reason why the firmware refuses a switch to target.
+pub fn refusal(target: Personality) -> String {
+    if target == Personality::Bootloader {
+        "the image has no bootloader entry (only the app-8k image and the STM32H5 images have one)"
+            .to_owned()
+    } else {
+        format!("the image has one personality, or it does not have the {target} personality")
+    }
+}
+
+/// Checks the reply to the in-protocol switch command.
+pub fn check_reply(
+    active: Personality,
+    reply: &[u8],
+    target: Personality,
+) -> Result<(), ProbeError> {
+    if active == Personality::Versaloon {
+        if reply.len() != 1 {
+            return Err(unexpected_reply(reply));
+        }
+        if reply[0] != 0 {
+            return Err(ProbeError(format!(
+                "the firmware refused the switch: {}",
+                refusal(target)
+            )));
+        }
+        return Ok(());
+    }
+    if reply.first() == Some(&DAP_INVALID) {
+        // Only an image with one personality and no bootloader entry
+        return Err(ProbeError(
+            "the firmware does not know ID_DAP_Vendor0: the image has one personality and no bootloader entry".to_owned(),
+        ));
+    }
+    if reply.len() < 2 || reply[0] != DAP_VENDOR0 {
+        return Err(unexpected_response(reply));
+    }
+    if reply[1] != 0 {
+        return Err(ProbeError(format!(
+            "the firmware refused the switch (status {}): {}",
+            reply[1],
+            refusal(target)
+        )));
+    }
+    Ok(())
+}
+
+fn unexpected_reply(reply: &[u8]) -> ProbeError {
+    ProbeError(format!("unexpected reply {}", hex(reply)))
+}
+
+/// Sends the in-protocol switch command on the interface with [`OUT_ENDPOINT`].
+///
+/// Returns the error of the read when the dongle sent no reply: the command went out, so the switch can be in
+/// progress. A refusal is an [`Error::Probe`], and a command that does not go out is an [`Error::Usb`].
+pub fn send_command<D: UsbDevice>(
+    device: &mut D,
+    active: Personality,
+    target: Personality,
+) -> Result<Option<UsbError>, Error> {
+    let request = switch_request(active, target)?;
+    with_claimed_interface(device, None, |device| {
+        device.write(OUT_ENDPOINT, &request, TIMEOUT_MS)?;
+        match device.read(IN_ENDPOINT, 64, TIMEOUT_MS) {
+            Ok(reply) => check_reply(active, &reply, target)
+                .map(|()| None)
+                .map_err(Error::from),
+            Err(error) => Ok(Some(error)),
+        }
+    })
+}
+
+/// The request that sets a bridge mode.
+pub fn bridge_request(mode: u8, store: bool) -> Vec<u8> {
+    vec![DAP_VENDOR1, mode | if store { STORE_FLAG } else { 0 }]
+}
+
+/// Checks a response that confirms the bridge mode.
+pub fn check_bridge_reply(reply: &[u8]) -> Result<(), ProbeError> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return Err(ProbeError(
+            "the firmware does not know ID_DAP_Vendor1: the image has no RISC-V bridge (MUPP_CMSIS_DAP_RV_BRIDGE)".to_owned(),
+        ));
+    }
+    if reply.len() < 2 || reply[0] != DAP_VENDOR1 {
+        return Err(unexpected_response(reply));
+    }
+    if reply[1] != 0 {
+        return Err(ProbeError(format!(
+            "the firmware refused the mode (status {}): a mode that it does not know, or a failed store. A firmware without the stored mode refuses --store",
+            reply[1]
+        )));
+    }
+    Ok(())
+}
+
+/// The bridge mode in a response that [`check_bridge_status_reply`] accepted.
+pub fn bridge_status_text(reply: &[u8]) -> String {
+    if reply.first() == Some(&DAP_INVALID) {
+        return "none (the image has no RISC-V bridge)".to_owned();
+    }
+    if reply[1] != 0 {
+        return "unknown (the firmware cannot read the mode: update it)".to_owned();
+    }
+    let port = if reply[4] != 0 {
+        "emulated TAP"
+    } else {
+        "board JTAG port"
+    };
+    let name = |code: u8| bridge_mode_name(code).unwrap_or("unknown");
+    format!("{} ({port}), stored {}", name(reply[2]), name(reply[3]))
+}
+
+/// The state of the target supply in a response to [0x82][2], or None when the firmware sends no state.
+pub fn supply_text(reply: &[u8]) -> Option<String> {
+    let state = *reply.get(4)?;
+    let supply = state & 0x03;
+    let mut text = match supply {
+        0 => "off".to_owned(),
+        1 => "on at 3.3 V".to_owned(),
+        2 => "on at 5 V".to_owned(),
+        _ => format!("unknown state {supply}"),
+    };
+    if state & POWER_STATE_FAULT != 0 {
+        text.push_str(SUPPLY_FAULT_TEXT);
+    }
+    Some(text)
+}
+
+/// Checks a response that confirms the power operation.
+pub fn check_power_reply(reply: &[u8]) -> Result<(), ProbeError> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return Err(ProbeError(
+            "the firmware does not know ID_DAP_Vendor2: update it to v0.13.0 or later".to_owned(),
+        ));
+    }
+    if reply.len() < 4 || reply[0] != DAP_VENDOR2 {
+        return Err(unexpected_response(reply));
+    }
+    let millivolts = power_millivolts(reply);
+    // The firmware sends the one-shot fault report in the reply of each operation, also on and off
+    if reply.len() >= 5 && reply[4] & POWER_STATE_FAULT != 0 {
+        return Err(ProbeError(format!(
+            "the target supply is {} (target voltage {millivolts} mV): a short circuit or an overload",
+            supply_text(reply).unwrap_or_default()
+        )));
+    }
+    match reply[1] {
+        0 => Ok(()),
+        POWER_REFUSED => Err(ProbeError(format!(
+            "the firmware refused the switch-on, the target voltage is {millivolts} mV. Causes: the target has its own supply (above 1.0 V before the switch-on), the rail did not discharge yet, a short circuit, an overload or a failed measurement"
+        ))),
+        POWER_NOT_SUPPORTED => Err(ProbeError(
+            "the firmware refused the operation: the board has no power switch".to_owned(),
+        )),
+        _ => Err(unexpected_response(reply)),
+    }
+}
+
+/// The name of a UART mode for the "uart" command.
+pub fn uart_mode_text(code: u8) -> Option<&'static str> {
+    ["normal (two wires)", "single wire"]
+        .get(usize::from(code))
+        .copied()
+}
+
+/// The request that sets a JTAG wire mode.
+pub fn jtag_mode_request(mode: u8, store: bool) -> Vec<u8> {
+    vec![DAP_VENDOR7, mode | if store { STORE_FLAG } else { 0 }]
+}
+
+fn jtag_name(code: u8) -> Option<&'static str> {
+    ["4-wire", "cJTAG", "auto"].get(usize::from(code)).copied()
+}
+
+fn jtag_reply_is_valid(reply: &[u8]) -> bool {
+    reply.len() >= 4
+        && reply[0] == DAP_VENDOR7
+        && jtag_name(reply[2]).is_some()
+        && matches!(reply[3], 0 | 1 | JTAG_WIRE_UNKNOWN)
+}
+
+/// Checks a response that confirms the JTAG wire mode.
+pub fn check_jtag_mode_reply(reply: &[u8]) -> Result<(), ProbeError> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return Err(ProbeError(
+            "the firmware does not know ID_DAP_Vendor7: only OpenMUPP v1 has cJTAG, or the firmware is too old".to_owned(),
+        ));
+    }
+    if !jtag_reply_is_valid(reply) {
+        return Err(unexpected_response(reply));
+    }
+    if reply[1] != 0 {
+        return Err(ProbeError(format!(
+            "the firmware refused the mode (status {}): a mode that it does not know, a failed store, or the other CMSIS-DAP interface uses the target pins. The mode is now {}",
+            reply[1],
+            jtag_mode_text(reply)
+        )));
+    }
+    Ok(())
+}
+
+/// The JTAG wire mode of a valid ID_DAP_Vendor7 response.
+pub fn jtag_mode_text(reply: &[u8]) -> String {
+    let mut text = jtag_name(reply[2]).unwrap_or("unknown").to_owned();
+    if reply[2] == JTAG_AUTO {
+        let wire = if reply[3] == JTAG_WIRE_UNKNOWN {
+            "no port start yet".to_owned()
+        } else {
+            format!(
+                "{} at the last port start",
+                jtag_name(reply[3]).unwrap_or("unknown")
+            )
+        };
+        text.push_str(&format!(" ({wire})"));
+    }
+    text
 }
 
 /// Sends a CMSIS-DAP command on the claimed interface and returns the response.
@@ -1010,5 +1291,183 @@ mod tests {
 ]"#
         );
         assert_eq!(status_json(&[]), "[]");
+    }
+
+    fn error_text<T>(result: Result<T, ProbeError>) -> String {
+        result.err().expect("an error").0
+    }
+
+    #[test]
+    fn switch_requests() {
+        use Personality::*;
+        assert_eq!(switch_request(Versaloon, WchLink), Ok(vec![0x0E, 2]));
+        assert_eq!(switch_request(Versaloon, Swim), Ok(vec![0x0E, 3]));
+        assert_eq!(switch_request(Versaloon, Bootloader), Ok(vec![0x0F, 0xAA]));
+        assert_eq!(switch_request(CmsisDap, Versaloon), Ok(vec![0x80, 0]));
+        assert_eq!(switch_request(CmsisDap, Bootloader), Ok(vec![0x80, 0xB0]));
+        assert!(switch_request(Swim, CmsisDap).is_err());
+        assert!(switch_request(WchLink, CmsisDap).is_err());
+    }
+
+    #[test]
+    fn switch_replies() {
+        use Personality::*;
+        assert_eq!(check_reply(Versaloon, &[0], CmsisDap), Ok(()));
+        assert!(error_text(check_reply(Versaloon, &[1], CmsisDap)).contains("refused the switch"));
+        assert!(
+            error_text(check_reply(Versaloon, &[0, 0], CmsisDap)).contains("unexpected reply 0000")
+        );
+        assert_eq!(check_reply(CmsisDap, &[0x80, 0], Versaloon), Ok(()));
+        assert!(
+            error_text(check_reply(CmsisDap, &[0xFF], Bootloader)).contains("no bootloader entry")
+        );
+        assert!(error_text(check_reply(CmsisDap, &[0x80, 1], Bootloader)).contains("status 1"));
+        assert!(
+            error_text(check_reply(CmsisDap, &[0x80, 1], Swim))
+                .contains("does not have the swim personality")
+        );
+        assert!(
+            error_text(check_reply(CmsisDap, &[0x00, 0], Swim)).contains("unexpected response")
+        );
+    }
+
+    #[test]
+    fn bridge_requests() {
+        let code = |mode| table_code(BRIDGE_MODES, mode).unwrap();
+        assert_eq!(bridge_request(code("on"), false), [0x81, 1]);
+        assert_eq!(bridge_request(code("stored"), false), [0x81, 3]);
+        assert_eq!(bridge_request(code("status"), false), [0x81, 4]);
+        assert_eq!(bridge_request(code("off"), true), [0x81, 0x80]);
+        assert_eq!(bridge_request(code("auto"), true), [0x81, 0x82]);
+    }
+
+    #[test]
+    fn bridge_replies() {
+        assert_eq!(check_bridge_reply(&[0x81, 0]), Ok(()));
+        assert!(error_text(check_bridge_reply(&[0xFF])).contains("no RISC-V bridge"));
+        assert!(error_text(check_bridge_reply(&[0x81, 0xFF])).contains("status 255"));
+        for reply in [&[][..], &[0x80, 0], &[0x81]] {
+            assert!(check_bridge_reply(reply).is_err(), "{reply:02x?}");
+        }
+        assert_eq!(
+            bridge_status_text(&[0x81, 0, 2, 0, 1]),
+            "auto (emulated TAP), stored off"
+        );
+        assert_eq!(
+            bridge_status_text(&[0x81, 0, 1, 2, 0]),
+            "on (board JTAG port), stored auto"
+        );
+        assert!(bridge_status_text(&[0x81, 0xFF]).starts_with("unknown"));
+        assert!(bridge_status_text(&[0xFF]).starts_with("none"));
+    }
+
+    #[test]
+    fn power_replies() {
+        assert_eq!(check_power_reply(&[0x82, 0, 0xE4, 0x0C]), Ok(()));
+        assert!(error_text(check_power_reply(&[0xFF])).contains("v0.13.0"));
+        let refused = error_text(check_power_reply(&[0x82, 1, 0xE4, 0x0C]));
+        assert!(
+            refused.contains("refused the switch-on, the target voltage is 3300 mV"),
+            "{refused}"
+        );
+        assert!(error_text(check_power_reply(&[0x82, 0xFF, 0, 0])).contains("no power switch"));
+        for reply in [&[][..], &[0x81, 0, 0, 0], &[0x82, 0], &[0x82, 2, 0, 0]] {
+            assert!(check_power_reply(reply).is_err(), "{reply:02x?}");
+        }
+    }
+
+    /// The rule of the reviews: a supply fault in any reply is an error, also in the reply of "on" and "off".
+    #[test]
+    fn power_fault_is_an_error() {
+        for status in [0, 1] {
+            let text = error_text(check_power_reply(&[0x82, status, 0, 0, 0x80]));
+            assert_eq!(
+                text,
+                "the target supply is off, a fault switched it off (target voltage 0 mV): a short circuit or an overload"
+            );
+        }
+        assert_eq!(
+            supply_text(&[0x82, 0, 0, 0, 0x02]).as_deref(),
+            Some("on at 5 V")
+        );
+        assert_eq!(
+            supply_text(&[0x82, 0, 0, 0, 0x03]).as_deref(),
+            Some("unknown state 3")
+        );
+        assert_eq!(supply_text(&[0x82, 0, 0, 0]), None);
+    }
+
+    #[test]
+    fn uart_modes() {
+        assert_eq!(uart_mode_text(0), Some("normal (two wires)"));
+        assert_eq!(uart_mode_text(1), Some("single wire"));
+        assert_eq!(uart_mode_text(2), None);
+    }
+
+    #[test]
+    fn jtag_requests() {
+        let code = |mode| table_code(JTAG_MODES, mode).unwrap();
+        for (mode, byte) in [
+            ("4-wire", 0),
+            ("cjtag", 1),
+            ("auto", 2),
+            ("stored", 3),
+            ("status", 0x7F),
+        ] {
+            assert_eq!(jtag_mode_request(code(mode), false), [0x87, byte]);
+        }
+        assert_eq!(jtag_mode_request(code("cjtag"), true), [0x87, 0x81]);
+        assert_eq!(jtag_mode_request(code("auto"), true), [0x87, 0x82]);
+    }
+
+    #[test]
+    fn jtag_replies() {
+        assert_eq!(check_jtag_mode_reply(&[0x87, 0, 1, 1]), Ok(()));
+        assert_eq!(check_jtag_mode_reply(&[0x87, 0, 2, 0xFF]), Ok(()));
+        assert!(error_text(check_jtag_mode_reply(&[0xFF])).contains("ID_DAP_Vendor7"));
+        let refused = error_text(check_jtag_mode_reply(&[0x87, 0xFF, 1, 1]));
+        assert!(
+            refused.contains("status 255") && refused.ends_with("now cJTAG"),
+            "{refused}"
+        );
+        for reply in [
+            &[][..],
+            &[0x86, 0, 0, 0],
+            &[0x87, 0, 0],
+            &[0x87, 0, 3, 0],
+            &[0x87, 0, 2, 2],
+        ] {
+            assert!(check_jtag_mode_reply(reply).is_err(), "{reply:02x?}");
+        }
+        assert_eq!(jtag_mode_text(&[0x87, 0, 0, 0]), "4-wire");
+        assert_eq!(
+            jtag_mode_text(&[0x87, 0, 2, 0xFF]),
+            "auto (no port start yet)"
+        );
+        assert_eq!(
+            jtag_mode_text(&[0x87, 0, 2, 0]),
+            "auto (4-wire at the last port start)"
+        );
+    }
+
+    #[test]
+    fn send_command_of_each_personality() {
+        use Personality::*;
+        let mut device = FakeDevice::new(0x0483, 0xA038).reply(&[0]);
+        assert_eq!(send_command(&mut device, Versaloon, CmsisDap), Ok(None));
+        assert_eq!(device.writes(), [vec![0x0E, 1]]);
+        let mut device = FakeDevice::new(0x1209, 0x0001).reply(&[0x80, 0]);
+        assert_eq!(send_command(&mut device, CmsisDap, Versaloon), Ok(None));
+        let mut refused = FakeDevice::new(0x0483, 0xA038).reply(&[1]);
+        assert!(matches!(
+            send_command(&mut refused, Versaloon, CmsisDap),
+            Err(Error::Probe(_))
+        ));
+        // No reply: the command went out, the switch can be in progress
+        let mut silent = FakeDevice::new(0x0483, 0xA038);
+        assert_eq!(
+            send_command(&mut silent, Versaloon, CmsisDap),
+            Ok(Some(UsbError::Timeout))
+        );
     }
 }
