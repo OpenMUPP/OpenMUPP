@@ -4,7 +4,7 @@ This directory holds the Rust version of the host tools. The Python host tools i
 
 The Cargo workspace has these crates:
 
-- `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files) and the host setup (the udev rules, built into the program). Its tests use a fake USB device and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware.
+- `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader and the host setup (the udev rules, built into the program). Its tests use a fake USB device and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware.
 - `mupp`: the command line tool. It has the commands `show`, `status` and `setup`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools).
 - `mupp-gui`: the graphical tool. It is a stub now.
 
