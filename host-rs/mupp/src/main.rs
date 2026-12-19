@@ -225,7 +225,7 @@ fn main() -> ExitCode {
     }
     let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
     match run(
-        &LibUsb,
+        &LibUsb::new(),
         &cli,
         &mut Output {
             out: &mut out,

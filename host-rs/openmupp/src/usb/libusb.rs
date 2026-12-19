@@ -29,16 +29,28 @@ fn timeout(timeout_ms: u32) -> Duration {
     Duration::from_millis(timeout_ms.into())
 }
 
-/// The USB host of the system.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct LibUsb;
+/// The USB host of the system. It keeps one libusb context for all device lists, as pyusb keeps one backend.
+pub struct LibUsb(Result<Context, UsbError>);
+
+impl LibUsb {
+    /// An init error of libusb shows on each [`Usb::devices`] call, so that the commands report it as before.
+    pub fn new() -> LibUsb {
+        // rusb::GlobalContext panics when libusb cannot start, for example without /dev/bus/usb
+        LibUsb(Context::new().map_err(UsbError::from))
+    }
+}
+
+impl Default for LibUsb {
+    fn default() -> LibUsb {
+        LibUsb::new()
+    }
+}
 
 impl Usb for LibUsb {
     type Device = LibUsbDevice;
 
     fn devices(&self) -> Result<Vec<LibUsbDevice>, UsbError> {
-        // rusb::GlobalContext panics when libusb cannot start, for example without /dev/bus/usb
-        let devices = Context::new()?.devices()?;
+        let devices = self.0.as_ref().map_err(|error| *error)?.devices()?;
         // A device without a readable device descriptor cannot be a dongle
         Ok(devices
             .iter()
@@ -57,6 +69,7 @@ impl Usb for LibUsb {
                     device,
                     info,
                     handle: None,
+                    language: None,
                 })
             })
             .collect())
@@ -68,6 +81,8 @@ pub struct LibUsbDevice {
     device: rusb::Device<Context>,
     info: DeviceInfo,
     handle: Option<DeviceHandle<Context>>,
+    /// The first language of the string descriptors, read once for each open.
+    language: Option<rusb::Language>,
 }
 
 impl LibUsbDevice {
@@ -98,10 +113,19 @@ impl UsbDevice for LibUsbDevice {
     }
 
     fn read_string(&mut self, index: u8) -> Result<String, UsbError> {
+        let cached = self.language;
         let handle = self.handle()?;
-        let languages = handle.read_languages(timeout(super::TIMEOUT_MS))?;
-        let language = languages.first().ok_or(UsbError::Other)?;
-        Ok(handle.read_string_descriptor(*language, index, timeout(super::TIMEOUT_MS))?)
+        let language = match cached {
+            Some(language) => language,
+            None => *handle
+                .read_languages(timeout(super::TIMEOUT_MS))?
+                .first()
+                .ok_or(UsbError::Other)?,
+        };
+        self.language = Some(language);
+        Ok(self
+            .handle()?
+            .read_string_descriptor(language, index, timeout(super::TIMEOUT_MS))?)
     }
 
     fn control_in(
@@ -199,5 +223,6 @@ impl UsbDevice for LibUsbDevice {
 
     fn close(&mut self) {
         self.handle = None;
+        self.language = None;
     }
 }
