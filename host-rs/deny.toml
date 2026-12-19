@@ -20,6 +20,12 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+[[licenses.exceptions]]
+# MPL-2.0 section 3.3 permits the combination with the GPL. serialport has no Exhibit B ("Incompatible With
+# Secondary Licenses") notice. Check each other MPL-2.0 crate for that notice before you add it.
+crate = "serialport"
+allow = ["MPL-2.0"]
+
 [licenses.private]
 # The crates of this workspace have `publish = false`.
 ignore = true
