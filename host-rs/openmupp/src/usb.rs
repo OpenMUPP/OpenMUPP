@@ -844,7 +844,12 @@ mod tests {
     fn other_waits_check_the_serial() {
         let device = FakeDevice::new(0x0483, 0xA038).serial("ROM");
         let usb = FakeUsb::new(&[device]);
-        assert!(!wait_for(&usb, Versaloon, Some("SN1"), Duration::ZERO));
+        assert!(!wait_for(
+            &usb,
+            Versaloon,
+            Some("SN1"),
+            Duration::from_millis(300)
+        ));
         // The wait without time does not look at all
         let device = FakeDevice::new(0x0483, 0xA038);
         let usb = FakeUsb::new(&[device]);
