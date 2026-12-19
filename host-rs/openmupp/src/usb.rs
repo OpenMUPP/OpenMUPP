@@ -12,6 +12,8 @@ pub mod fake;
 pub use libusb::{LibUsb, LibUsbDevice};
 
 use std::fmt;
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// A personality of the firmware, or the bootloader.
 ///
@@ -148,7 +150,8 @@ pub const RESET_CODE: u16 = 0xB1;
 pub const OUT_ENDPOINT: u8 = 0x03;
 pub const IN_ENDPOINT: u8 = 0x82;
 pub const TIMEOUT_MS: u32 = 1000;
-pub const ENUMERATION_TIMEOUT_S: f64 = 10.0;
+pub const ENUMERATION_TIMEOUT: Duration = Duration::from_secs(10);
+const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 /// An error of a USB operation. The variants are the errors of libusb.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,6 +376,94 @@ pub fn find_devices<U: Usb>(usb: &U, selection: &Selection) -> Result<Found<U::D
         }
     }
     Ok(found)
+}
+
+/// Waits until a dongle with this personality and serial number shows up. False after the timeout.
+///
+/// A failed device list counts as no dongle yet: the host can list the devices again after the next poll.
+pub fn wait_for<U: Usb>(
+    usb: &U,
+    target: Personality,
+    serial: Option<&str>,
+    timeout: Duration,
+) -> bool {
+    let any_serial_ids = if target == Personality::Bootloader {
+        NO_SERIAL_IDS
+    } else {
+        &[]
+    };
+    let selection = Selection {
+        serial,
+        any_serial_ids,
+        usb_id: None,
+    };
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Ok(found) = find_devices(usb, &selection)
+            && found.devices.iter().any(|(p, _)| *p == Some(target))
+        {
+            return true;
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+    false
+}
+
+/// The personality of the dongle with this serial number at a USB address other than location (bus, address), or
+/// None after the timeout. The personality is None for an unknown ID, so the result is a nested option.
+pub fn wait_for_reset<U: Usb>(
+    usb: &U,
+    serial: Option<&str>,
+    usb_id: Option<(u16, u16)>,
+    location: (u8, u8),
+    timeout: Duration,
+) -> Option<Option<Personality>> {
+    let selection = Selection {
+        serial,
+        any_serial_ids: &[],
+        usb_id,
+    };
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Ok(found) = find_devices(usb, &selection) {
+            for (personality, device) in found.devices {
+                let info = device.info();
+                if (info.bus, info.address) != location {
+                    return Some(personality);
+                }
+            }
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+    None
+}
+
+/// The result of [`send_ep0_request`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ep0Result {
+    /// The firmware accepted the request.
+    Accepted,
+    /// The request can have gone out, but the status stage failed: the switch can be in progress.
+    InProgress(UsbError),
+    /// The firmware stalled the request: it refused it, or it is from before the request.
+    Stalled,
+}
+
+/// Sends the switch request on EP0 with this code in wValue. An error means that the request did not go out.
+pub fn send_ep0_request<D: UsbDevice>(device: &mut D, code: u16) -> Result<Ep0Result, UsbError> {
+    match device.control_out(
+        SWITCH_REQUEST_TYPE,
+        SWITCH_REQUEST,
+        code,
+        0,
+        &[],
+        TIMEOUT_MS,
+    ) {
+        Ok(_) => Ok(Ep0Result::Accepted),
+        Err(UsbError::Pipe) => Ok(Ep0Result::Stalled),
+        Err(error) if error.can_be_in_progress() => Ok(Ep0Result::InProgress(error)),
+        Err(error) => Err(error),
+    }
 }
 
 /// Runs body with an interface claimed and releases it after body.
@@ -735,5 +826,86 @@ mod tests {
         assert_eq!(device.read(0x82, 1, 100), Ok(vec![1]));
         assert_eq!(device.calls().len(), 3);
         assert!(matches!(device.calls()[0], Call::ControlIn { .. }));
+    }
+
+    #[test]
+    fn bootloader_wait_skips_the_serial_of_the_rom_dfu() {
+        let dfu = FakeDevice::new(0x0483, 0xDF11).serial("ROM");
+        let usb = FakeUsb::new(&[dfu]);
+        assert!(wait_for(
+            &usb,
+            Bootloader,
+            Some("SN1"),
+            Duration::from_secs(1)
+        ));
+    }
+
+    #[test]
+    fn other_waits_check_the_serial() {
+        let device = FakeDevice::new(0x0483, 0xA038).serial("ROM");
+        let usb = FakeUsb::new(&[device]);
+        assert!(!wait_for(&usb, Versaloon, Some("SN1"), Duration::ZERO));
+        // The wait without time does not look at all
+        let device = FakeDevice::new(0x0483, 0xA038);
+        let usb = FakeUsb::new(&[device]);
+        assert!(!wait_for(&usb, Versaloon, Some("SN1"), Duration::ZERO));
+        assert!(wait_for(
+            &usb,
+            Versaloon,
+            Some("SN1"),
+            Duration::from_secs(1)
+        ));
+    }
+
+    #[test]
+    fn reset_wait_needs_a_new_address() {
+        let device = FakeDevice::new(0x1209, 0x0001).product("OpenMUPP CMSIS-DAP");
+        let usb = FakeUsb::new(std::slice::from_ref(&device));
+        let wait = |timeout| wait_for_reset(&usb, Some("SN1"), None, (1, 7), timeout);
+        assert_eq!(wait(Duration::ZERO), None);
+        assert_eq!(wait(Duration::from_millis(300)), None);
+        let moved = device.clone().location(1, 8);
+        let usb = FakeUsb::new(&[moved]);
+        let found = wait_for_reset(&usb, Some("SN1"), None, (1, 7), Duration::from_secs(1));
+        assert_eq!(found, Some(Some(CmsisDap)));
+    }
+
+    #[test]
+    fn reset_wait_checks_the_serial() {
+        let device = FakeDevice::new(0x1209, 0x0001)
+            .product("OpenMUPP CMSIS-DAP")
+            .serial("SN2")
+            .location(1, 8);
+        let usb = FakeUsb::new(&[device]);
+        assert_eq!(
+            wait_for_reset(&usb, Some("SN1"), None, (1, 7), Duration::from_millis(300)),
+            None
+        );
+    }
+
+    #[test]
+    fn ep0_request_results() {
+        let results = [
+            (None, Ok(Ep0Result::Accepted)),
+            (Some(UsbError::Pipe), Ok(Ep0Result::Stalled)),
+            (
+                Some(UsbError::NoDevice),
+                Ok(Ep0Result::InProgress(UsbError::NoDevice)),
+            ),
+            (
+                Some(UsbError::Timeout),
+                Ok(Ep0Result::InProgress(UsbError::Timeout)),
+            ),
+            (Some(UsbError::Io), Ok(Ep0Result::InProgress(UsbError::Io))),
+            (Some(UsbError::Access), Err(UsbError::Access)),
+            (Some(UsbError::Busy), Err(UsbError::Busy)),
+        ];
+        for (error, expected) in results {
+            let mut device = FakeDevice::new(0x0483, 0xA038);
+            if let Some(error) = error {
+                device = device.control_error(error);
+            }
+            assert_eq!(send_ep0_request(&mut device, 2), expected, "{error:?}");
+        }
     }
 }
