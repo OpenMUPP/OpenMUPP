@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Host library for OpenMUPP probes.
 
+pub mod image;
 pub mod probe;
 pub mod setup;
 pub mod usb;
