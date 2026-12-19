@@ -396,7 +396,9 @@ name = "mupp"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "flate2",
  "openmupp",
+ "serde_json",
 ]
 
 [[package]]

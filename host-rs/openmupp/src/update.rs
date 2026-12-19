@@ -41,13 +41,14 @@ pub enum Step {
 /// A failed update.
 ///
 /// in_bootloader: the probe is (or can be) in the bootloader now. retry: the failure came in or after the write, so
-/// the same update again can complete it; board is then the board of the probe.
+/// the same update again can complete it; board and serial are then the board and the serial number of the probe.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateError {
     pub message: String,
     pub in_bootloader: bool,
     pub retry: bool,
     pub board: Option<String>,
+    pub serial: Option<String>,
 }
 
 impl UpdateError {
@@ -57,6 +58,7 @@ impl UpdateError {
             in_bootloader,
             retry: false,
             board: None,
+            serial: None,
         }
     }
 }
@@ -445,7 +447,10 @@ pub fn update<U: Usb, S: SerialPorts>(
         )
     })();
     let (active, mut device) = written.map_err(|mut error| {
-        (error.retry, error.board) = (error.in_bootloader, Some(board.clone()));
+        if error.in_bootloader {
+            (error.retry, error.board) = (true, Some(board.clone()));
+            error.serial = Some(serial.clone());
+        }
         error
     })?;
 

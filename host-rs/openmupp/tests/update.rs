@@ -5,7 +5,7 @@
 use flate2::read::GzDecoder;
 use openmupp::image::{self, Image};
 use openmupp::update::dfu::TRANSFER_SIZE;
-use openmupp::update::fake::{MINI_VERSION, State, V1_VERSION, World, identity_reply};
+use openmupp::update::fake::{MINI_VERSION, SERIAL, State, V1_VERSION, World, identity_reply};
 use openmupp::update::{self, Context, Step, UpdateError};
 use std::io::Read;
 use std::time::Duration;
@@ -178,7 +178,10 @@ fn retry_only_after_the_start_of_the_write() {
     let world = World::new("mini");
     world.port.lock().unwrap().corrupt_reads = true;
     let error = run(&world, &mini_image(), None).0.unwrap_err();
-    assert_eq!((error.retry, error.board.as_deref()), (true, Some("mini")));
+    assert_eq!(
+        (error.retry, error.board.as_deref(), error.serial.as_deref()),
+        (true, Some("mini"), Some(SERIAL))
+    );
     // In the bootloader, but the same command gives the same error
     let world = World::new("mini").in_state(State::Bootloader);
     let error = run(&world, &v1_image(), Some("mini")).0.unwrap_err();

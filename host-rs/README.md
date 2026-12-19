@@ -4,8 +4,8 @@ This directory holds the Rust version of the host tools. The Python host tools i
 
 The Cargo workspace has these crates:
 
-- `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader, the AN3155 writer for the bootloader of the STM32F1 boards (over the USB serial port) and the host setup (the udev rules, built into the program). Its tests use a fake USB device, a fake serial port and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware.
-- `mupp`: the command line tool. It has the commands `show`, `status`, `setup`, `switch`, `reset`, `bridge`, `jtag-mode`, `power` and `uart`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools).
+- `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader, the AN3155 writer for the bootloader of the STM32F1 boards (over the USB serial port), the firmware update procedure, the access to the GitHub Releases (HTTPS with the TLS library of the operating system) and the host setup (the udev rules, built into the program). Its tests use a fake USB device, a fake serial port, a fake release API and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware and no network.
+- `mupp`: the command line tool. It has the commands `show`, `status`, `setup`, `switch`, `reset`, `bridge`, `jtag-mode`, `power`, `uart` and `update`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools).
 - `mupp-gui`: the graphical tool. It is a stub now.
 
 ## Known differences from the Python tools
@@ -16,7 +16,12 @@ The Cargo workspace has these crates:
 - When the installation process of `mupp setup` is stopped by a signal, the Rust tool shows `The installation failed (stopped by a signal)`. The Python tool shows `The installation failed (exit code -9)`.
 - A `.hex` file with an address that does not fit in 64 bits gives the error `the address is too large`. The Python tools read such a file and refuse it later in the check of the image.
 - The DFU writer refuses an image with more than 65535 blocks (64 MiB) before the download, because the request field for the block number has 16 bits. The Python writer has no such check.
-- During the wait of `mupp switch` and `mupp reset` for the dongle to enumerate again, a failed USB device list counts as "no dongle yet", and the tool tries again until the time ends. The Python tool stops with a traceback.
+- During the wait of `mupp switch` and `mupp reset` for the dongle to enumerate again, a failed USB device list counts as "no dongle yet", and the tool tries again until the time ends. The Python tool stops with a traceback. The waits of `mupp update` do the same.
+- When `mupp update` cannot list the USB devices, it shows `cannot list the USB devices: <error>`. The Python tool stops with a traceback.
+- When `mupp update latest` fails after the start of the write, it prints a `mupp update --file` command. This command always has `--serial` with the serial number of the probe. A path with a space or another special character is in quotes: single quotes, or double quotes on Windows. The Python tool gives `--serial` only when the command line has it, and it does not quote the path.
+- When the firmware does not confirm the start of the bootloader, `mupp update` does not show `No status stage (...)` or `No reply (...)`. It waits for the bootloader, as the Python tool does.
+- `mupp update latest` refuses a release tag that is not a valid directory name (for example with a `/`). The Python tool uses the tag as it is.
+- An error message for a file that `mupp update --file` cannot read has the text of the operating system, for example `Cannot read the image: No such file or directory (os error 2)`. The Python tool shows `Cannot read the image: [Errno 2] No such file or directory: 'image.bin'`.
 
 ## Build and test
 
