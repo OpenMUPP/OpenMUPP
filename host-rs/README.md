@@ -15,6 +15,7 @@ The Cargo workspace has these crates:
 - `mupp setup` has the udev rules built into the program. It writes them to a private directory in the temporary directory and installs them from there. After a failure, the printed `sudo` commands use the files in this directory, and the directory stays.
 - When the installation process of `mupp setup` is stopped by a signal, the Rust tool shows `The installation failed (stopped by a signal)`. The Python tool shows `The installation failed (exit code -9)`.
 - A `.hex` file with an address that does not fit in 64 bits gives the error `the address is too large`. The Python tools read such a file and refuse it later in the check of the image.
+- The DFU writer refuses an image with more than 65535 blocks (64 MiB) before the download, because the request field for the block number has 16 bits. The Python writer has no such check.
 
 ## Build and test
 

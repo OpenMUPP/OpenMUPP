@@ -388,6 +388,18 @@ fn usb_error_is_returned() {
 }
 
 #[test]
+fn image_with_too_many_blocks() {
+    // wValue holds the block number: the writer refuses the image before the configuration and the claim
+    let fake = Fake::idle();
+    let error = fake.dfu_error(&vec![0; 65535 * TRANSFER_SIZE + 1]);
+    assert!(error.message.contains("too large"), "{error}");
+    assert!(fake.device.calls().is_empty());
+    // The largest image that fits reaches the device, which refuses block 248
+    let error = fake.dfu_error(&vec![0; 65535 * TRANSFER_SIZE]);
+    assert!(error.message.contains("errADDRESS"), "{error}");
+}
+
+#[test]
 fn empty_image() {
     let error = Fake::idle().dfu_error(&[]);
     assert!(error.message.contains("empty"));
