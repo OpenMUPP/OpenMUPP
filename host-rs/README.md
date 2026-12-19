@@ -4,8 +4,8 @@ This directory holds the Rust version of the host tools. The Python host tools i
 
 The Cargo workspace has these crates:
 
-- `openmupp`: the library that the tools use.
-- `mupp`: the command line tool.
+- `openmupp`: the library that the tools use. It has the USB access, the identity request and the status reads. Its tests use a fake USB device, so they need no hardware.
+- `mupp`: the command line tool. It has the commands `show` and `status`, with the same options, output and exit codes as the Python `mupp`.
 - `mupp-gui`: the graphical tool. It is a stub now.
 
 ## Build and test
@@ -19,6 +19,7 @@ cd host-rs
 cargo build
 cargo test --workspace
 cargo run -p mupp -- --version
+cargo run -p mupp -- show
 ```
 
 CI also runs these checks:
