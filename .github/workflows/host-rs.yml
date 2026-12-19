@@ -45,9 +45,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup update stable && rustup default stable && rustup component add clippy
+      # Link the system libusb, as the Linux packages do
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev pkg-config
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo run --locked -p mupp -- --version
+      # Without pkg-config, libusb1-sys compiles its own libusb and shows no error
+      - if: runner.os == 'Linux'
+        run: ldd target/debug/mupp | grep libusb-1.0
 
   audit:
     runs-on: ubuntu-latest

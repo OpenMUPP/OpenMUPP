@@ -4,19 +4,26 @@ This directory holds the Rust version of the host tools. The Python host tools i
 
 The Cargo workspace has these crates:
 
-- `openmupp`: the library that the tools use.
-- `mupp`: the command line tool.
+- `openmupp`: the library that the tools use. It has the USB access, the identity request and the status reads. Its tests use a fake USB device, so they need no hardware.
+- `mupp`: the command line tool. It has the commands `show` and `status`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools).
 - `mupp-gui`: the graphical tool. It is a stub now.
+
+## Known differences from the Python tools
+
+- A USB error message has no errno prefix. With real hardware, the Python `mupp` shows `no identity ([Errno 110] Operation timed out)`, and the Rust `mupp` shows `no identity (Operation timed out)`. The `Error:` field of `status` and the `"error"` field of `status --json` have the same difference.
 
 ## Build and test
 
 You need a Rust toolchain with `rustfmt` and `clippy` (for example from [rustup](https://rustup.rs)).
+
+On Linux, the tools use the libusb of the system. Install its development files and `pkg-config` (on Debian and Ubuntu: the packages `libusb-1.0-0-dev` and `pkg-config`). Without them, the build compiles the libusb source of the `libusb1-sys` crate. On Windows, the build always links libusb statically.
 
 ```sh
 cd host-rs
 cargo build
 cargo test --workspace
 cargo run -p mupp -- --version
+cargo run -p mupp -- show
 ```
 
 CI also runs these checks:

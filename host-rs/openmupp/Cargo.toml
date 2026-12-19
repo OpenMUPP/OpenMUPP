@@ -8,5 +8,12 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+rusb.workspace = true
+
+# Windows has no system libusb: link it statically
+[target.'cfg(windows)'.dependencies]
+rusb = { workspace = true, features = ["vendored"] }
+
 [lints]
 workspace = true
