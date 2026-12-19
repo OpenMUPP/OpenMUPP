@@ -260,10 +260,10 @@ fn environment(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The home directory, as `os.path.expanduser("~")` of Python finds it.
+/// The home directory, as `os.path.expanduser("~")` of Python finds it: HOME (USERPROFILE on Windows), else the
+/// password database. Empty when there is none.
 fn home() -> PathBuf {
-    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    environment(name).unwrap_or_default()
+    std::env::home_dir().unwrap_or_default()
 }
 
 /// The directory of the downloaded images.
