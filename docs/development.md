@@ -416,7 +416,7 @@ The directory `packaging/windows/` has the files of the Windows installer:
 
 The folder has Python, PySide6, the libusb DLL and the two programs `mupp` and `mupp-gui`.
 The installer has no driver step. The CMSIS-DAP personality and the bootloaders use the drivers of Windows (see [CMSIS-DAP](cmsis-dap.md)).
-The installer is not signed. Thus Windows SmartScreen shows a warning when a user starts it (see the [main README](../README.md#tools)).
+The installer is not signed. Thus Windows SmartScreen shows a warning when a user starts it.
 
 The installer puts the folder in `Program Files\OpenMUPP`.
 The user can choose an installation for the own account only, in the first dialog of the installer.
