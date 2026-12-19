@@ -6,9 +6,8 @@
 //! used the device from [`FakeUsb`].
 
 use super::{DeviceInfo, Usb, UsbDevice, UsbError};
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Interfaces of a configuration: (interface number, endpoint addresses).
 pub type Layout = &'static [(u8, &'static [u8])];
@@ -75,8 +74,8 @@ pub enum Call {
     Close,
 }
 
-type ControlHandler = Box<dyn FnMut(&ControlRequest) -> Result<Vec<u8>, UsbError>>;
-type ReadHandler = Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, UsbError>>;
+type ControlHandler = Box<dyn FnMut(&ControlRequest) -> Result<Vec<u8>, UsbError> + Send>;
+type ReadHandler = Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, UsbError> + Send>;
 
 struct State {
     info: DeviceInfo,
@@ -91,9 +90,10 @@ struct State {
 }
 
 /// A fake dongle. The defaults: the strings manufacturer "OpenMUPP", product "" and serial "SN1", bus 1 address 7,
-/// an empty reply to each control transfer, a timeout on each read, and [`DAP_LAYOUT`].
+/// an empty reply to each control transfer, a timeout on each read, and [`DAP_LAYOUT`]. It is `Send`, so that a test
+/// can give it to a worker thread.
 #[derive(Clone)]
-pub struct FakeDevice(Rc<RefCell<State>>);
+pub struct FakeDevice(Arc<Mutex<State>>);
 
 impl FakeDevice {
     pub fn new(vendor_id: u16, product_id: u16) -> FakeDevice {
@@ -102,7 +102,7 @@ impl FakeDevice {
             (PRODUCT_INDEX, Ok(String::new())),
             (SERIAL_INDEX, Ok("SN1".to_owned())),
         ]);
-        FakeDevice(Rc::new(RefCell::new(State {
+        FakeDevice(Arc::new(Mutex::new(State {
             info: DeviceInfo {
                 vendor_id,
                 product_id,
@@ -124,8 +124,13 @@ impl FakeDevice {
     }
 
     fn with(self, change: impl FnOnce(&mut State)) -> FakeDevice {
-        change(&mut self.0.borrow_mut());
+        change(&mut self.state());
         self
+    }
+
+    // A panic in a handler (for example in replies) must not hide the state from the next assertions
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn string(self, index: u8, value: Result<String, UsbError>) -> FakeDevice {
@@ -173,7 +178,7 @@ impl FakeDevice {
     /// The handler of the control transfers. It gives the data of a transfer from the device.
     pub fn on_control(
         self,
-        handler: impl FnMut(&ControlRequest) -> Result<Vec<u8>, UsbError> + 'static,
+        handler: impl FnMut(&ControlRequest) -> Result<Vec<u8>, UsbError> + Send + 'static,
     ) -> FakeDevice {
         self.with(|state| state.control = Box::new(handler))
     }
@@ -195,7 +200,7 @@ impl FakeDevice {
     /// The handler of the reads. It gets the data of the last write.
     pub fn on_read(
         self,
-        handler: impl FnMut(&[u8]) -> Result<Vec<u8>, UsbError> + 'static,
+        handler: impl FnMut(&[u8]) -> Result<Vec<u8>, UsbError> + Send + 'static,
     ) -> FakeDevice {
         self.with(|state| state.read = Box::new(handler))
     }
@@ -215,7 +220,7 @@ impl FakeDevice {
 
     /// The operations on the device until now.
     pub fn calls(&self) -> Vec<Call> {
-        self.0.borrow().calls.clone()
+        self.state().calls.clone()
     }
 
     /// The data of the writes until now.
@@ -231,22 +236,21 @@ impl FakeDevice {
 
     /// True when other is a clone of this device.
     pub fn same(&self, other: &FakeDevice) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     fn record(&self, call: Call) {
-        self.0.borrow_mut().calls.push(call);
+        self.state().calls.push(call);
     }
 }
 
 impl UsbDevice for FakeDevice {
     fn info(&self) -> DeviceInfo {
-        self.0.borrow().info
+        self.state().info
     }
 
     fn read_string(&mut self, index: u8) -> Result<String, UsbError> {
-        self.0
-            .borrow()
+        self.state()
             .strings
             .get(&index)
             .cloned()
@@ -278,7 +282,7 @@ impl UsbDevice for FakeDevice {
             length,
             data: Vec::new(),
         };
-        let mut reply = (self.0.borrow_mut().control)(&control)?;
+        let mut reply = (self.state().control)(&control)?;
         reply.truncate(length.into());
         Ok(reply)
     }
@@ -308,7 +312,7 @@ impl UsbDevice for FakeDevice {
             length: 0,
             data: data.to_vec(),
         };
-        (self.0.borrow_mut().control)(&control)?;
+        (self.state().control)(&control)?;
         Ok(data.len())
     }
 
@@ -317,7 +321,7 @@ impl UsbDevice for FakeDevice {
             endpoint,
             data: data.to_vec(),
         });
-        self.0.borrow_mut().last_write = data.to_vec();
+        self.state().last_write = data.to_vec();
         Ok(data.len())
     }
 
@@ -327,7 +331,7 @@ impl UsbDevice for FakeDevice {
             size,
             timeout_ms,
         });
-        let mut state = self.0.borrow_mut();
+        let mut state = self.state();
         let request = state.last_write.clone();
         let mut reply = (state.read)(&request)?;
         reply.truncate(size);
@@ -335,7 +339,7 @@ impl UsbDevice for FakeDevice {
     }
 
     fn interface_of(&mut self, endpoint: u8) -> Result<Option<u8>, UsbError> {
-        let state = self.0.borrow();
+        let state = self.state();
         Ok(state
             .interfaces
             .iter()
@@ -344,18 +348,18 @@ impl UsbDevice for FakeDevice {
     }
 
     fn kernel_driver_active(&mut self, _interface: u8) -> Result<bool, UsbError> {
-        Ok(self.0.borrow().kernel_driver)
+        Ok(self.state().kernel_driver)
     }
 
     fn detach_kernel_driver(&mut self, interface: u8) -> Result<(), UsbError> {
         self.record(Call::DetachKernelDriver(interface));
-        self.0.borrow_mut().kernel_driver = false;
+        self.state().kernel_driver = false;
         Ok(())
     }
 
     fn claim_interface(&mut self, interface: u8) -> Result<(), UsbError> {
         self.record(Call::Claim(interface));
-        self.0.borrow().claim_error.map_or(Ok(()), Err)
+        self.state().claim_error.map_or(Ok(()), Err)
     }
 
     fn release_interface(&mut self, interface: u8) -> Result<(), UsbError> {

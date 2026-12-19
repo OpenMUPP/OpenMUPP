@@ -708,4 +708,16 @@ mod tests {
         assert_eq!(result, Err(UsbError::Busy));
         assert_eq!(device.calls(), [Call::Claim(0)]);
     }
+
+    /// The GUI tests poll the fake devices from a worker thread, so the fakes must stay `Send`.
+    #[test]
+    fn fakes_in_a_thread() {
+        let device = FakeDevice::new(0x1209, 0x0001).product("OpenMUPP CMSIS-DAP");
+        let usb = FakeUsb::new(std::slice::from_ref(&device));
+        let found = std::thread::spawn(move || find_devices(&usb, &Selection::default()).unwrap())
+            .join()
+            .unwrap();
+        assert_eq!(found.devices.len(), 1);
+        assert!(found.devices[0].1.same(&device));
+    }
 }
