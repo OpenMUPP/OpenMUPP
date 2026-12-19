@@ -16,6 +16,9 @@ allow = [
     "Apache-2.0",
     "GPL-3.0-or-later",
     "MIT",
+    # serialport. MPL-2.0 section 3.3 permits the combination with the GPL (no "Incompatible With Secondary
+    # Licenses" notice).
+    "MPL-2.0",
     "Unicode-3.0",
 ]
 confidence-threshold = 0.9

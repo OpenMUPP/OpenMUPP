@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 rusb.workspace = true
+serialport = { version = "4.10.1", default-features = false }
 
 # Windows has no system libusb: link it statically
 [target.'cfg(windows)'.dependencies]
