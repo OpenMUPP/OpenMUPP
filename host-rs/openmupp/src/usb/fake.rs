@@ -68,6 +68,7 @@ pub enum Call {
         size: usize,
         timeout_ms: u32,
     },
+    SetConfiguration(u8),
     DetachKernelDriver(u8),
     Claim(u8),
     Release(u8),
@@ -85,12 +86,13 @@ struct State {
     claim_error: Option<UsbError>,
     interfaces: Layout,
     kernel_driver: bool,
+    configuration: u8,
     last_write: Vec<u8>,
     calls: Vec<Call>,
 }
 
 /// A fake dongle. The defaults: the strings manufacturer "OpenMUPP", product "" and serial "SN1", bus 1 address 7,
-/// an empty reply to each control transfer, a timeout on each read, and [`DAP_LAYOUT`]. It is `Send`, so that a test
+/// an empty reply to each control transfer, a timeout on each read, configuration 1 and [`DAP_LAYOUT`]. It is `Send`, so that a test
 /// can give it to a worker thread.
 #[derive(Clone)]
 pub struct FakeDevice(Arc<Mutex<State>>);
@@ -118,6 +120,7 @@ impl FakeDevice {
             claim_error: None,
             interfaces: DAP_LAYOUT,
             kernel_driver: false,
+            configuration: 1,
             last_write: Vec::new(),
             calls: Vec::new(),
         })))
@@ -218,6 +221,16 @@ impl FakeDevice {
     /// A kernel driver has each interface until a detach.
     pub fn kernel_driver(self) -> FakeDevice {
         self.with(|state| state.kernel_driver = true)
+    }
+
+    /// The device is not configured (configuration 0) until a set-configuration.
+    pub fn unconfigured(self) -> FakeDevice {
+        self.with(|state| state.configuration = 0)
+    }
+
+    /// The active configuration. 0: not configured.
+    pub fn configuration(&self) -> u8 {
+        self.state().configuration
     }
 
     /// The operations on the device until now.
@@ -349,6 +362,16 @@ impl UsbDevice for FakeDevice {
         let mut reply = reply?;
         reply.truncate(size);
         Ok(reply)
+    }
+
+    fn active_configuration(&mut self) -> Result<u8, UsbError> {
+        Ok(self.state().configuration)
+    }
+
+    fn set_configuration(&mut self, configuration: u8) -> Result<(), UsbError> {
+        self.record(Call::SetConfiguration(configuration));
+        self.state().configuration = configuration;
+        Ok(())
     }
 
     fn interface_of(&mut self, endpoint: u8) -> Result<Option<u8>, UsbError> {

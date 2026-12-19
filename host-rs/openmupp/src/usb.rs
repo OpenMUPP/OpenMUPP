@@ -258,6 +258,12 @@ pub trait UsbDevice {
     /// Reads up to size bytes from a bulk or interrupt IN endpoint.
     fn read(&mut self, endpoint: u8, size: usize, timeout_ms: u32) -> Result<Vec<u8>, UsbError>;
 
+    /// The value of the active configuration. 0: the device is not configured.
+    fn active_configuration(&mut self) -> Result<u8, UsbError>;
+
+    /// Sets the active configuration.
+    fn set_configuration(&mut self, configuration: u8) -> Result<(), UsbError>;
+
     /// The number of the interface with this endpoint address in the active configuration, or None.
     fn interface_of(&mut self, endpoint: u8) -> Result<Option<u8>, UsbError>;
 

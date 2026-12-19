@@ -4,6 +4,7 @@
 pub mod image;
 pub mod probe;
 pub mod setup;
+pub mod update;
 pub mod usb;
 
 /// The version of the host tools, from the workspace `Cargo.toml`.
