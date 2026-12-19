@@ -12,6 +12,8 @@ The Cargo workspace has these crates:
 
 You need a Rust toolchain with `rustfmt` and `clippy` (for example from [rustup](https://rustup.rs)).
 
+On Linux, the tools use the libusb of the system. Install its development files and `pkg-config` (on Debian and Ubuntu: the packages `libusb-1.0-0-dev` and `pkg-config`). Without them, the build compiles the libusb source of the `libusb1-sys` crate. On Windows, the build always links libusb statically.
+
 ```sh
 cd host-rs
 cargo build

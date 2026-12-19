@@ -211,7 +211,7 @@ The jobs:
 - The workflow `.github/workflows/windows-installer.yml` (GitHub only) builds and tests the Windows installer. See [Windows installer](#windows-installer).
 - The workflow `.github/workflows/host-rs.yml` (GitHub only) checks the Rust host tools in `host-rs/` (see [host-rs/README.md](../host-rs/README.md)). It runs on pushes to `dev`, on tags and on pull requests, and each week to find new advisories:
   - `fmt`: `cargo fmt --check`.
-  - `test`: `cargo clippy` with `-D warnings`, `cargo test` and `mupp --version`, on Linux and on Windows.
+  - `test`: `cargo clippy` with `-D warnings`, `cargo test` and `mupp --version`, on Linux and on Windows. On Linux, the job installs `libusb-1.0-0-dev` and `pkg-config`, so that the build links the system libusb.
   - `audit`: `cargo audit` fails on an advisory for a dependency.
   - `deny`: `cargo deny check` fails on an advisory, a license that `host-rs/deny.toml` does not allow, or an unknown crate source.
 - Dependabot (`.github/dependabot.yml`) opens a pull request to `dev` each week for new versions of the Cargo dependencies.
