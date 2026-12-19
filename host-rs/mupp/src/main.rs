@@ -3,11 +3,13 @@
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use openmupp::probe::{read_identity, read_status, status_json, status_text};
+use openmupp::setup::{self, SystemHost};
 use openmupp::usb::{
     Found, LibUsb, Personality, Selection, Usb, UsbDevice, UsbError, find_devices, get_string,
     personality_name, personality_of,
 };
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 const ABOUT: &str = "Command line tool for OpenMUPP probes";
@@ -65,6 +67,12 @@ enum Command {
         /// write the fields as JSON
         #[arg(long)]
         json: bool,
+    },
+    /// install the udev rules (Linux), or check the host for problems with --check
+    Setup {
+        /// report the problems of the host: no libusb, missing udev rules, old firmware
+        #[arg(long)]
+        check: bool,
     },
 }
 
@@ -195,6 +203,57 @@ fn command_status<U: Usb>(
     })
 }
 
+fn command_setup<U: Usb>(usb: &U, check: bool, output: &mut Output) -> io::Result<u8> {
+    if check {
+        let dirs: Vec<&Path> = setup::RULES_SEARCH_DIRS.iter().map(Path::new).collect();
+        let result = setup::check(usb, setup::is_linux().then_some(&dirs[..]));
+        writeln!(output.out, "Probes found: {}", result.count)?;
+        for problem in &result.problems {
+            writeln!(output.out, "{problem}")?;
+        }
+        for note in &result.notes {
+            writeln!(output.out, "Note: {note}")?;
+        }
+        if !result.problems.is_empty() {
+            return Ok(1);
+        }
+        writeln!(output.out, "No problems found")?;
+        return Ok(0);
+    }
+    if !setup::is_linux() {
+        writeln!(
+            output.out,
+            "On this system, mupp setup has nothing to install. Run mupp setup --check to find problems"
+        )?;
+        return Ok(0);
+    }
+    let (directory, sources) = match setup::stage_rules() {
+        Ok(staged) => staged,
+        Err(error) => {
+            writeln!(output.err, "Cannot write the udev rules: {error}")?;
+            return Ok(1);
+        }
+    };
+    if setup::install_rules(&SystemHost, &sources, setup::RULES_DIR, output.err)? {
+        let _ = std::fs::remove_dir_all(&directory);
+        writeln!(
+            output.out,
+            "The udev rules are installed in {}. Plug in the probe again",
+            setup::RULES_DIR
+        )?;
+        return Ok(0);
+    }
+    // The directory stays: the commands for sudo use its files
+    writeln!(
+        output.err,
+        "Run these commands to install the udev rules, then plug in the probe again:"
+    )?;
+    for command in setup::install_commands(&sources, setup::RULES_DIR) {
+        writeln!(output.err, "    sudo {command}")?;
+    }
+    Ok(1)
+}
+
 /// Checks the options that clap cannot check. The text of the error, or None.
 fn check_options(cli: &Cli) -> Option<&'static str> {
     let selection = &cli.selection;
@@ -213,6 +272,7 @@ fn run<U: Usb>(usb: &U, cli: &Cli, output: &mut Output) -> io::Result<u8> {
     match cli.command {
         Command::Show => command_show(usb, &cli.selection, output),
         Command::Status { json } => command_status(usb, &cli.selection, json, output),
+        Command::Setup { check } => command_setup(usb, check, output),
     }
 }
 
@@ -599,6 +659,41 @@ UART:          single
         let (code, out, _) = mupp(&[device], &["status"]);
         assert_eq!(code, 0);
         assert!(out.starts_with("Personality:   bootloader\nUSB ID:        1209:0001\nSerial:        SN1\nBoard:         -\n"));
+    }
+
+    #[test]
+    fn setup_check_without_problems() {
+        let device = FakeDevice::new(0x0483, 0xA038).control_reply(IDENTITY_REPLY);
+        let bootloader = FakeDevice::new(0x0483, 0xDF11);
+        let (code, out, _) = mupp(&[device, bootloader], &["setup", "--check"]);
+        // On Linux, the test host can lack the rules
+        if openmupp::setup::is_linux() {
+            assert!(out.starts_with("Probes found: 2\n"), "{out}");
+        } else {
+            assert_eq!(
+                (code, out.as_str()),
+                (0, "Probes found: 2\nNo problems found\n")
+            );
+        }
+    }
+
+    #[test]
+    fn setup_check_reports_old_firmware() {
+        let device = FakeDevice::new(0x0483, 0xA038).control_error(UsbError::Pipe);
+        let (code, out, _) = mupp(&[device], &["setup", "--check"]);
+        assert_eq!(code, 1);
+        assert!(out.contains(
+            "versaloon 0483:a038: the firmware is from before the identity request: update the firmware\n"
+        ));
+        assert!(!out.contains("No problems found"));
+    }
+
+    #[test]
+    fn setup_check_flag_is_optional() {
+        assert!(matches!(
+            parse(&["setup"]).unwrap().command,
+            Command::Setup { check: false }
+        ));
     }
 
     #[test]
