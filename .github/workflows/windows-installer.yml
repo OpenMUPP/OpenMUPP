@@ -2,8 +2,8 @@
 name: Windows installer
 
 # The Windows installer (PyInstaller and Inno Setup, packaging/windows/). The job installs it silently, runs a smoke test
-# and uninstalls it. The artifact "windows-installer" has the installer. release.yml calls this workflow on a tag and
-# attaches the artifact to the draft release. docs/development.md ("Windows installer") explains the job.
+# and uninstalls it. The artifact "windows-installer" has the installer. release.yml does not call this workflow for v0.16.0
+# (no installer in the release). docs/development.md ("Windows installer") explains the job.
 on:
   workflow_call:
   workflow_dispatch:

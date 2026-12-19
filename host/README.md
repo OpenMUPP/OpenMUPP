@@ -20,7 +20,7 @@ pipx install ./host
 On Linux, the GitHub Release also has a `.deb` and an `.rpm` package, and `packaging/arch/PKGBUILD` makes an Arch Linux package.
 The packages have `mupp`, `mupp-gui` and the udev rules (see the [main README](https://github.com/OpenMUPP/OpenMUPP#tools)).
 They use Python, pyusb, pyserial and PySide6 of the distribution.
-On Windows, the GitHub Release has an installer with `mupp` and `mupp-gui` (see the same section).
+On Windows, install with `pipx install "openmupp[gui]"`. The release v0.16.0 has no installer.
 
 After an installation with `pipx` on Linux, run `mupp setup` to get access to the probe without `sudo`.
 It installs the udev rules of the package (`src/openmupp/data/70-openmupp-*.rules`) in `/etc/udev/rules.d/`.

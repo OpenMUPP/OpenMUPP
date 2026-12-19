@@ -312,10 +312,8 @@ To get the GUI there, run `pipx install "openmupp[gui]"`.
 
 [docs/development.md](docs/development.md#linux-packages) tells how the packages are made.
 
-On Windows, the GitHub Release has the installer `openmupp-setup-<version>.exe`. It has `mupp` and `mupp-gui`, with Python and PySide6 included.
-It makes Start menu entries for `mupp-gui` and for a command prompt with `mupp`. An option adds `mupp` to the `PATH`.
-The installer is not signed. When Windows SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway".
-[docs/development.md](docs/development.md#windows-installer) tells how the installer is made.
+On Windows, the release v0.16.0 has no installer. Install the tools with `pipx install "openmupp[gui]"`. This gives `mupp` and `mupp-gui`.
+The workflow that builds the installer still runs in pull requests: [docs/development.md](docs/development.md#windows-installer).
 
 The package installs `pyusb`, `pyserial` and `libusb-package`. On Windows, `libusb-package` supplies libusb.
 `tools/mupp_probe.py` runs the same commands from the checkout without an installation, for example `tools/mupp_probe.py show`.
