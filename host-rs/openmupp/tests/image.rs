@@ -379,6 +379,17 @@ fn hex_errors() {
             ":020000040000FA\n:0100000001FE\n:020000040200F8\n:0100000001FE\n:00000001FF\n".into(),
             "<hex>: the data is from 0x00000000 to 0x02000001, too far apart for one image",
         ),
+        (
+            ":06000004FFFFFFFFFFFFFC\n:01FFFF000100\n:00000001FF\n".into(),
+            "<hex> line 2: the address is too large",
+        ),
+        (
+            format!(
+                ":06000004FFFFFFFFFFFFFC\n:10FF0000{ones}E1\n:10FFF000{ones}F1\n:00000001FF\n",
+                ones = "01".repeat(16)
+            ),
+            "<hex> line 3: the address is too large",
+        ),
     ] {
         assert_eq!(read_hex(&text), Err(error.to_string()), "{text}");
     }

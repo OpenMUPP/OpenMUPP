@@ -299,6 +299,10 @@ pub fn read_hex(text: &str, name: &str) -> Result<Image, ImageError> {
                 let address = upper
                     .checked_add(u64::from(u16::from_be_bytes([record[1], record[2]])))
                     .ok_or_else(too_large)?;
+                // The end of the record must fit too: the span and the copy below add the length.
+                address
+                    .checked_add(payload.len() as u64)
+                    .ok_or_else(too_large)?;
                 if chunks.contains_key(&address) {
                     return Err(ImageError(format!(
                         "{at}: the address 0x{address:08X} has data two times"
