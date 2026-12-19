@@ -176,6 +176,7 @@ impl FakeDevice {
     }
 
     /// The handler of the control transfers. It gives the data of a transfer from the device.
+    /// It can use a clone of this device, for example to change the state.
     pub fn on_control(
         self,
         handler: impl FnMut(&ControlRequest) -> Result<Vec<u8>, UsbError> + Send + 'static,
@@ -198,6 +199,7 @@ impl FakeDevice {
     }
 
     /// The handler of the reads. It gets the data of the last write.
+    /// It can use a clone of this device.
     pub fn on_read(
         self,
         handler: impl FnMut(&[u8]) -> Result<Vec<u8>, UsbError> + Send + 'static,
@@ -237,6 +239,15 @@ impl FakeDevice {
     /// True when other is a clone of this device.
     pub fn same(&self, other: &FakeDevice) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    // The handler runs without the lock, so that it can use a clone of its own device
+    fn call_control(&self, control: &ControlRequest) -> Result<Vec<u8>, UsbError> {
+        let mut handler =
+            std::mem::replace(&mut self.state().control, Box::new(|_| Ok(Vec::new())));
+        let reply = handler(control);
+        self.state().control = handler;
+        reply
     }
 
     fn record(&self, call: Call) {
@@ -282,7 +293,7 @@ impl UsbDevice for FakeDevice {
             length,
             data: Vec::new(),
         };
-        let mut reply = (self.state().control)(&control)?;
+        let mut reply = self.call_control(&control)?;
         reply.truncate(length.into());
         Ok(reply)
     }
@@ -312,7 +323,7 @@ impl UsbDevice for FakeDevice {
             length: 0,
             data: data.to_vec(),
         };
-        (self.state().control)(&control)?;
+        self.call_control(&control)?;
         Ok(data.len())
     }
 
@@ -331,9 +342,11 @@ impl UsbDevice for FakeDevice {
             size,
             timeout_ms,
         });
-        let mut state = self.state();
-        let request = state.last_write.clone();
-        let mut reply = (state.read)(&request)?;
+        let request = self.state().last_write.clone();
+        let mut handler = std::mem::replace(&mut self.state().read, Box::new(|_| Ok(Vec::new())));
+        let reply = handler(&request);
+        self.state().read = handler;
+        let mut reply = reply?;
         reply.truncate(size);
         Ok(reply)
     }

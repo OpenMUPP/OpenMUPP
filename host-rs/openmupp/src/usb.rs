@@ -720,4 +720,20 @@ mod tests {
         assert_eq!(found.devices.len(), 1);
         assert!(found.devices[0].1.same(&device));
     }
+
+    /// A handler can read and change its own device, as the DFU fakes do.
+    #[test]
+    fn handler_uses_its_device() {
+        use super::fake::Call;
+        let device = FakeDevice::new(0x1209, 0x0001);
+        let (control, read) = (device.clone(), device.clone());
+        let mut device = device
+            .on_control(move |_| Ok(vec![control.calls().len() as u8]))
+            .on_read(move |_| Ok(vec![read.writes().len() as u8]));
+        assert_eq!(device.control_in(0xC0, 1, 0, 0, 1, 100), Ok(vec![1]));
+        device.write(0x03, &[0], 100).unwrap();
+        assert_eq!(device.read(0x82, 1, 100), Ok(vec![1]));
+        assert_eq!(device.calls().len(), 3);
+        assert!(matches!(device.calls()[0], Call::ControlIn { .. }));
+    }
 }
