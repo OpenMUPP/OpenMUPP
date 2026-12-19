@@ -3,7 +3,7 @@
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use openmupp::probe::{read_identity, read_status, status_json, status_text};
-use openmupp::setup::{self, SystemHost};
+use openmupp::setup::{self, InstallHost, SystemHost};
 use openmupp::usb::{
     Found, LibUsb, Personality, Selection, Usb, UsbDevice, UsbError, find_devices, get_string,
     personality_name, personality_of,
@@ -68,9 +68,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// install the udev rules (Linux), or check the host for problems with --check
+    /// install the udev rules (Linux), or check the host with --check
     Setup {
-        /// report the problems of the host: no libusb, missing udev rules, old firmware
+        /// report the problems of the host: libusb, udev rules, old firmware, and devices without access
         #[arg(long)]
         check: bool,
     },
@@ -203,7 +203,12 @@ fn command_status<U: Usb>(
     })
 }
 
-fn command_setup<U: Usb>(usb: &U, check: bool, output: &mut Output) -> io::Result<u8> {
+fn command_setup<U: Usb>(
+    usb: &U,
+    host: &dyn InstallHost,
+    check: bool,
+    output: &mut Output,
+) -> io::Result<u8> {
     if check {
         let dirs: Vec<&Path> = setup::RULES_SEARCH_DIRS.iter().map(Path::new).collect();
         let result = setup::check(usb, setup::is_linux().then_some(&dirs[..]));
@@ -234,7 +239,7 @@ fn command_setup<U: Usb>(usb: &U, check: bool, output: &mut Output) -> io::Resul
             return Ok(1);
         }
     };
-    if setup::install_rules(&SystemHost, &sources, setup::RULES_DIR, output.err)? {
+    if setup::install_rules(host, &sources, setup::RULES_DIR, output.err)? {
         let _ = std::fs::remove_dir_all(&directory);
         writeln!(
             output.out,
@@ -272,7 +277,7 @@ fn run<U: Usb>(usb: &U, cli: &Cli, output: &mut Output) -> io::Result<u8> {
     match cli.command {
         Command::Show => command_show(usb, &cli.selection, output),
         Command::Status { json } => command_status(usb, &cli.selection, json, output),
-        Command::Setup { check } => command_setup(usb, check, output),
+        Command::Setup { check } => command_setup(usb, &SystemHost, check, output),
     }
 }
 
@@ -311,6 +316,96 @@ mod tests {
     const IDENTITY_REPLY: &[u8] = b"\x01\x01\x01\x03\x09stlinkv21\x07v0.13.0";
     /// Format 1: app-8k, active CMSIS-DAP, Versaloon, CMSIS-DAP and WCH-Link in the image.
     const DAP_IDENTITY_REPLY: &[u8] = b"\x01\x01\x01\x07\x0aopenmuppv1\x07v0.16.0";
+
+    struct FakeHost {
+        code: i32,
+        runs: std::cell::RefCell<Vec<Vec<String>>>,
+    }
+
+    impl InstallHost for FakeHost {
+        fn euid(&self) -> Option<u32> {
+            Some(0)
+        }
+        fn has_pkexec(&self) -> bool {
+            false
+        }
+        fn run(&self, argv: &[&str]) -> io::Result<Option<i32>> {
+            let run = argv.iter().map(|part| (*part).to_owned()).collect();
+            self.runs.borrow_mut().push(run);
+            Ok(Some(self.code))
+        }
+    }
+
+    fn setup_with(code: i32) -> (u8, String, String, Vec<Vec<String>>) {
+        let host = FakeHost {
+            code,
+            runs: Default::default(),
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = command_setup(
+            &FakeUsb::new(&[]),
+            &host,
+            false,
+            &mut Output {
+                out: &mut out,
+                err: &mut err,
+            },
+        )
+        .unwrap();
+        (
+            result,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+            host.runs.into_inner(),
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn setup_installs_the_rules() {
+        let (code, out, err, runs) = setup_with(0);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            "The udev rules are installed in /etc/udev/rules.d. Plug in the probe again\n"
+        );
+        assert_eq!(err, "");
+        assert_eq!(runs.len(), 1);
+        // the staging directory is gone after success
+        let script = runs[0].last().unwrap();
+        let first = script.split_whitespace().nth(3).unwrap();
+        assert!(!Path::new(first).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_setup_prints_the_sudo_commands() {
+        let (code, out, err, runs) = setup_with(1);
+        assert_eq!(code, 1);
+        assert_eq!(out, "");
+        assert!(err.starts_with("The installation failed (exit code 1)\n"));
+        assert!(err.contains(
+            "Run these commands to install the udev rules, then plug in the probe again:\n"
+        ));
+        assert!(err.contains("    sudo install -m 644 "));
+        assert!(err.contains("70-openmupp-wch-link.rules"));
+        assert!(err.contains("    sudo udevadm control --reload\n"));
+        // the staged files stay for the sudo commands
+        let script = runs[0].last().unwrap();
+        let first = script.split_whitespace().nth(3).unwrap();
+        let directory = Path::new(first).parent().unwrap().to_owned();
+        assert!(directory.join("70-openmupp-avr.rules").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn setup_on_another_system_installs_nothing() {
+        let (code, out, _, runs) = setup_with(0);
+        assert_eq!(code, 0);
+        assert!(out.starts_with("On this system, mupp setup has nothing to install"));
+        assert!(runs.is_empty());
+    }
 
     #[test]
     fn cli_is_valid() {
