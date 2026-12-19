@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "mupp-gui"
+description = "Graphical tool for OpenMUPP probes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+openmupp.workspace = true
+
+[lints]
+workspace = true
