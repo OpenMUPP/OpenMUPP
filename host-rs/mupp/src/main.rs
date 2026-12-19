@@ -751,7 +751,9 @@ struct UpdateHost<'a, S> {
     tty: bool,
 }
 
-/// A text as one word of a command line: shell quotes, or double quotes on Windows (cmd and PowerShell).
+/// A text as one word of a command line: shell quotes, or double quotes on Windows (cmd and PowerShell). Limit: in
+/// double quotes, PowerShell expands `$name` and cmd expands `%NAME%`. Such paths are rare; quote for each shell if
+/// they occur.
 fn quote_word(text: &str) -> String {
     if !cfg!(windows) {
         return setup::shell_quote(text);
@@ -862,7 +864,7 @@ fn recovery_hint(
         let serial = serial.or(error.serial.as_deref());
         let serial = serial.map_or(String::new(), |s| format!(" --serial {}", quote_word(s)));
         Some(format!(
-            "The probe stays in the bootloader. Run 'mupp update --file {} --board {board}{serial}'",
+            "The probe stays in the bootloader. Run: mupp update --file {} --board {board}{serial}",
             quote_word(&path.display().to_string())
         ))
     } else if error.retry {
@@ -2444,12 +2446,12 @@ UART:          single
             assert_eq!(
                 hint,
                 format!(
-                    "The probe stays in the bootloader. Run 'mupp update --file {quoted} --board mini --serial {SERIAL}'"
+                    "The probe stays in the bootloader. Run: mupp update --file {quoted} --board mini --serial {SERIAL}"
                 )
             );
             // --serial on the command line wins
             let hint = recovery_hint(&retry_error("mini"), &args, Some("OTHER"), path).unwrap();
-            assert!(hint.ends_with("--board mini --serial OTHER'"), "{hint}");
+            assert!(hint.ends_with("--board mini --serial OTHER"), "{hint}");
         }
 
         #[test]
@@ -2663,7 +2665,7 @@ UART:          single
             let cache = TempDir::new("cache dir");
             let path = cache.0.join(VERSION).join(file_name(&image));
             let expected = format!(
-                "Run 'mupp update --file {} --board openmuppv1 --serial {SERIAL}'",
+                "Run: mupp update --file {} --board openmuppv1 --serial {SERIAL}\n",
                 quote_word(path.to_str().unwrap())
             );
             for argv in [
