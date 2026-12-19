@@ -16,6 +16,8 @@ use crate::usb::{UsbDevice, UsbError, with_claimed_interface};
 use std::fmt;
 use std::time::Duration;
 
+pub mod fake;
+
 /// wTransferSize of the bootloader (dfu::transferSize). The bootloader stalls a block of another size, so the value
 /// must be the same.
 pub const TRANSFER_SIZE: usize = 1024;

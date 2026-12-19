@@ -3,6 +3,7 @@
 
 pub mod image;
 pub mod probe;
+pub mod releases;
 pub mod setup;
 pub mod update;
 pub mod usb;

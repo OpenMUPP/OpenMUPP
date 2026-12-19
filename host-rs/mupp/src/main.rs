@@ -3,18 +3,21 @@
 
 use clap::builder::PossibleValuesParser;
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use openmupp::image;
 use openmupp::probe::{
-    self, Error, ProbeError, read_identity, read_status, status_json, status_text,
+    self, Error, ProbeError, identity_text, read_identity, read_status, status_json, status_text,
 };
+use openmupp::releases::{self, Fetch, GitHub};
 use openmupp::setup::{self, InstallHost, SystemHost};
+use openmupp::update::{self as updater, SerialPorts, Step, SystemPorts, UpdateError};
 use openmupp::usb::{
     self, ENUMERATION_TIMEOUT, Ep0Result, Found, IN_ENDPOINT, LibUsb, OUT_ENDPOINT, Personality,
     RESET_CODE, Selection, TIMEOUT_MS, Usb, UsbDevice, UsbError, find_devices, get_string,
     personality_name, personality_of, send_ep0_request, wait_for, wait_for_reset,
     with_claimed_interface,
 };
-use std::io::{self, Write};
-use std::path::Path;
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -35,6 +38,25 @@ without the identity request, the version comes from DAP_Info. A dongle in the b
 --json writes the same fields as a JSON list, with null for \"-\" and VTREF in mV (vtref_mv). The command takes the \
 fault report of the target supply: the fault shows one time.
 
+\"update --file <image>\" writes an app-8k image (.bin or .hex) to the probe: it reads the identity, checks the image \
+header, the CRC and the size limit of the board, starts the bootloader, writes the image (DFU on OpenMUPP v1, AN3155 \
+on the STM32F1 boards), waits for the firmware with the same serial number and compares its version with the image. \
+A probe that runs the bootloader of an STM32F1 board needs --board, because that bootloader cannot tell the board. \
+After a failure, the probe stays in the bootloader: run the same command again. See docs/firmware-update.md, \
+\"Update with mupp\".
+
+    mupp update --file openmupp-mini-dual-app-8k-Release-v0.16.0.bin
+    mupp update --file openmupp-app-8k.hex --board mini --serial 0123456789AB
+
+\"update latest\" reads manifest.json of the latest GitHub Release (or of the release --version vX.Y.Z), selects the \
+image for the board, the image type and the personalities of the probe, downloads it to the cache directory, checks \
+its SHA-256 and writes it as \"update --file\" does. \"update --check\" shows the installed and the latest version and \
+changes nothing. Without network access, download the image and use --file. GITHUB_TOKEN gives access to a draft \
+release. See docs/firmware-update.md, \"Update from the releases\".
+
+    mupp update latest
+    mupp update --check
+
 A device with a known ID, but with strings that the tool cannot read, is reported with its bus and address. On Linux \
 this is a missing udev rule, and --id does not help: the tool cannot open the device either.";
 
@@ -42,6 +64,12 @@ this is a missing udev rule, and --id does not help: the tool cannot open the de
 const ACTIVE_NAMES: [&str; 4] = ["cmsis-dap", "swim", "versaloon", "wch-link"];
 /// The targets of "switch": all personalities, sorted.
 const SWITCH_NAMES: [&str; 5] = ["bootloader", "cmsis-dap", "swim", "versaloon", "wch-link"];
+/// The boards of "update --board", sorted.
+fn board_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = image::TARGETS.iter().map(|t| t.board).collect();
+    names.sort_unstable();
+    names
+}
 
 #[derive(Parser)]
 #[command(name = "mupp", version = openmupp::VERSION, about = ABOUT, long_about = LONG_ABOUT)]
@@ -115,6 +143,27 @@ enum Command {
     },
     /// reset the dongle
     Reset,
+    /// write an app-8k firmware image through the bootloader and check the new firmware
+    Update(UpdateArgs),
+}
+
+#[derive(Args)]
+struct UpdateArgs {
+    /// latest: the image of the latest GitHub Release for the board and the personalities of the probe
+    #[arg(value_parser = ["latest"])]
+    source: Option<String>,
+    /// the image, .bin or .hex
+    #[arg(long)]
+    file: Option<PathBuf>,
+    /// show the installed and the latest version, and change nothing
+    #[arg(long)]
+    check: bool,
+    /// with latest or --check: the release with this tag (vX.Y.Z), not the latest release
+    #[arg(long)]
+    version: Option<String>,
+    /// the board, for a probe that runs the bootloader of an STM32F1 board or firmware without the identity request
+    #[arg(long, value_parser = PossibleValuesParser::new(board_names()))]
+    board: Option<String>,
 }
 
 /// (VID, PID) of a "VID:PID" text in hexadecimal.
@@ -692,6 +741,231 @@ fn command_uart<U: Usb>(
     Ok(0)
 }
 
+/// The host services of "update": the release API, the cache directory (None: [`releases::cache_dir`]), the serial
+/// ports, the sleep, and whether stdout is a terminal (for the percentage).
+struct UpdateHost<'a, S> {
+    releases: &'a dyn Fetch,
+    cache: Option<PathBuf>,
+    ports: S,
+    sleep: &'a mut dyn FnMut(Duration),
+    tty: bool,
+}
+
+/// A text as one word of a command line: shell quotes, or double quotes on Windows (cmd and PowerShell). Limit: in
+/// double quotes, PowerShell expands `$name` and cmd expands `%NAME%`. Such paths are rare; quote for each shell if
+/// they occur.
+fn quote_word(text: &str) -> String {
+    if !cfg!(windows) {
+        return setup::shell_quote(text);
+    }
+    if !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || r"\:./-_".contains(c))
+    {
+        text.to_owned()
+    } else {
+        format!("\"{text}\"")
+    }
+}
+
+fn step_text(step: Step) -> &'static str {
+    match step {
+        Step::Check => "Checking the image",
+        Step::Bootloader => "Starting the bootloader",
+        Step::Write => "Writing",
+        Step::Restart => "Starting the firmware",
+        Step::Version => "Reading the version",
+    }
+}
+
+/// A release error as an update error, for one report of both.
+fn release_error(error: releases::ReleaseError) -> UpdateError {
+    UpdateError {
+        message: error.0,
+        in_bootloader: false,
+        retry: false,
+        board: None,
+        serial: None,
+    }
+}
+
+/// The path of the release image for the probe, None after --check.
+fn release_image<U: Usb, S>(
+    usb: &U,
+    serial: Option<&str>,
+    args: &UpdateArgs,
+    output: &mut Output,
+    host: &UpdateHost<S>,
+) -> io::Result<Result<Option<PathBuf>, UpdateError>> {
+    let identity = match updater::read_probe(usb, serial) {
+        Ok(identity) => identity,
+        Err(error) => return Ok(Err(error)),
+    };
+    let version = args.version.as_deref();
+    let selected = releases::release(host.releases, version).and_then(|found| {
+        let manifest = releases::manifest(host.releases, &found)?;
+        let entry = releases::select(
+            &manifest,
+            &identity.board,
+            &identity.image,
+            &identity.personalities,
+        )?
+        .clone();
+        Ok((found, manifest, entry))
+    });
+    let (found, manifest, entry) = match selected {
+        Ok(selected) => selected,
+        Err(error) => return Ok(Err(release_error(error))),
+    };
+    let file = entry["file"].as_str().unwrap_or("");
+    if args.check {
+        let latest = manifest["version"].as_str().unwrap_or("");
+        writeln!(
+            output.out,
+            "Installed: {} ({})",
+            identity.version,
+            identity_text(&identity)
+        )?;
+        let label = if version.is_some() {
+            "Release"
+        } else {
+            "Latest"
+        };
+        writeln!(output.out, "{label}: {latest} ({file})")?;
+        if identity.version != latest {
+            let option = version.map_or(String::new(), |v| format!(" --version {v}"));
+            writeln!(
+                output.out,
+                "Run 'mupp update latest{option}' to install it."
+            )?;
+        }
+        return Ok(Ok(None));
+    }
+    writeln!(output.out, "Downloading {file} ...")?;
+    Ok(
+        releases::download(host.releases, &found, &entry, host.cache.as_deref())
+            .map(Some)
+            .map_err(release_error),
+    )
+}
+
+/// The hint after a failed update, or None.
+fn recovery_hint(
+    error: &UpdateError,
+    args: &UpdateArgs,
+    serial: Option<&str>,
+    path: &Path,
+) -> Option<String> {
+    let board = error.board.as_deref().unwrap_or("");
+    if error.retry && args.file.is_none() {
+        // The bootloader cannot tell the personalities: write the downloaded image. The serial number keeps the
+        // command on this probe when other probes are connected.
+        let serial = serial.or(error.serial.as_deref());
+        let serial = serial.map_or(String::new(), |s| format!(" --serial {}", quote_word(s)));
+        Some(format!(
+            "The probe stays in the bootloader. Run: mupp update --file {} --board {board}{serial}",
+            quote_word(&path.display().to_string())
+        ))
+    } else if error.retry {
+        // The STM32F1 bootloader cannot tell the board
+        let option = if args.board.is_none() && updater::needs_board(board) {
+            format!(" with --board {board}")
+        } else {
+            String::new()
+        };
+        Some(format!(
+            "The probe stays in the bootloader. Run the same command again{option}"
+        ))
+    } else if error.in_bootloader {
+        Some("The probe runs the bootloader.".to_owned())
+    } else {
+        None
+    }
+}
+
+fn command_update<U: Usb, S: SerialPorts>(
+    usb: &U,
+    serial: Option<&str>,
+    args: &UpdateArgs,
+    output: &mut Output,
+    host: UpdateHost<S>,
+) -> io::Result<u8> {
+    let path = match &args.file {
+        Some(path) => path.clone(),
+        None => match release_image(usb, serial, args, output, &host)? {
+            Ok(Some(path)) => path,
+            Ok(None) => return Ok(0),
+            Err(error) => {
+                let what = if args.check {
+                    "check the release"
+                } else {
+                    "get the release image"
+                };
+                writeln!(output.err, "Cannot {what}: {error}")?;
+                if error.in_bootloader {
+                    writeln!(output.err, "The probe runs the bootloader.")?;
+                }
+                return Ok(1);
+            }
+        },
+    };
+    let firmware = match image::load(&path) {
+        Ok(firmware) => firmware,
+        Err(error) => {
+            writeln!(output.err, "Cannot read the image: {error}")?;
+            return Ok(1);
+        }
+    };
+    let tty = host.tty;
+    // True while the percentage line has no newline
+    let mut open_line = false;
+    let mut write_error = None;
+    let out = &mut *output.out;
+    let mut progress = |step: Step, done: usize, total: usize| {
+        let result = if step != Step::Write {
+            writeln!(out, "{} ...", step_text(step))
+        } else if done == 0 {
+            writeln!(out, "Writing {total} bytes ...")
+        } else if tty {
+            open_line = done != total;
+            let end = if open_line { "" } else { "\n" };
+            write!(out, "\r{:3} %{end}", 100 * done / total).and_then(|()| out.flush())
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            write_error.get_or_insert(error);
+        }
+    };
+    let mut context = updater::Context {
+        progress: &mut progress,
+        timeout: output.enumeration_timeout,
+        sleep: &mut *host.sleep,
+        ports: host.ports,
+    };
+    let result = updater::update(usb, &firmware, args.board.as_deref(), serial, &mut context);
+    if let Some(error) = write_error {
+        return Err(error);
+    }
+    match result {
+        Ok(version) => {
+            writeln!(output.out, "The probe runs firmware {version}")?;
+            Ok(0)
+        }
+        Err(error) => {
+            if open_line {
+                writeln!(output.out)?;
+            }
+            writeln!(output.err, "The update failed: {error}")?;
+            if let Some(hint) = recovery_hint(&error, args, serial, &path) {
+                writeln!(output.err, "{hint}")?;
+            }
+            Ok(1)
+        }
+    }
+}
+
 /// Checks the options that clap cannot check. The text of the error, or None.
 fn check_options(cli: &Cli) -> Option<&'static str> {
     let selection = &cli.selection;
@@ -703,6 +977,20 @@ fn check_options(cli: &Cli) -> Option<&'static str> {
         return Some("--active needs --id with an ID that is unknown or shared");
     }
     match &cli.command {
+        Command::Update(_) if selection.id.is_some() || selection.active.is_some() => {
+            Some("update finds the probe by its standard IDs: use --serial, not --id or --active")
+        }
+        Command::Update(args)
+            if usize::from(args.source.is_some())
+                + usize::from(args.file.is_some())
+                + usize::from(args.check)
+                != 1 =>
+        {
+            Some("update needs one of latest, --file and --check")
+        }
+        Command::Update(args) if args.version.is_some() && args.file.is_some() => {
+            Some("--version selects a release: use it with latest or --check, not with --file")
+        }
         Command::Bridge { mode, store: true } if matches!(mode.as_str(), "stored" | "status") => {
             Some("--store needs off, on or auto")
         }
@@ -714,7 +1002,12 @@ fn check_options(cli: &Cli) -> Option<&'static str> {
 }
 
 /// Runs a parsed command line. Returns the exit code.
-fn run<U: Usb>(usb: &U, cli: &Cli, output: &mut Output) -> io::Result<u8> {
+fn run<U: Usb, S: SerialPorts>(
+    usb: &U,
+    cli: &Cli,
+    output: &mut Output,
+    host: UpdateHost<S>,
+) -> io::Result<u8> {
     match &cli.command {
         Command::Show => command_show(usb, &cli.selection, output),
         Command::Status { json } => command_status(usb, &cli.selection, *json, output),
@@ -732,6 +1025,9 @@ fn run<U: Usb>(usb: &U, cli: &Cli, output: &mut Output) -> io::Result<u8> {
         Command::Power { operation } => command_power(usb, &cli.selection, operation, output),
         Command::Uart { mode } => command_uart(usb, &cli.selection, mode, output),
         Command::Reset => command_reset(usb, &cli.selection, output),
+        Command::Update(args) => {
+            command_update(usb, cli.selection.serial.as_deref(), args, output, host)
+        }
     }
 }
 
@@ -742,7 +1038,17 @@ fn main() -> ExitCode {
             .error(clap::error::ErrorKind::ArgumentConflict, message)
             .exit();
     }
+    let tty = io::stdout().is_terminal();
     let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
+    let github = GitHub::new();
+    let mut sleep = std::thread::sleep;
+    let host = UpdateHost {
+        releases: &github,
+        cache: None,
+        ports: SystemPorts,
+        sleep: &mut sleep,
+        tty,
+    };
     match run(
         &LibUsb::new(),
         &cli,
@@ -751,6 +1057,7 @@ fn main() -> ExitCode {
             err: &mut err,
             enumeration_timeout: ENUMERATION_TIMEOUT,
         },
+        host,
     ) {
         Ok(code) => ExitCode::from(code),
         // For example a closed pipe on stdout
@@ -764,6 +1071,8 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openmupp::releases::fake::FakeGitHub;
+    use openmupp::update::an3155::fake::FakeBootloaderPort;
     use openmupp::usb::fake::{FakeDevice, FakeUsb};
     use std::collections::HashMap;
 
@@ -944,8 +1253,36 @@ mod tests {
         argv: &[&str],
         enumeration_timeout: Duration,
     ) -> (u8, String, String) {
+        let unused = std::env::temp_dir().join("openmupp-mupp-test-no-cache");
+        mupp_run(
+            usb,
+            argv,
+            enumeration_timeout,
+            &FakeGitHub::standard(),
+            &unused,
+            NoPorts,
+        )
+    }
+
+    /// Runs mupp with the fake USB host, the fake release API, the cache directory and the fake serial ports.
+    fn mupp_run<U: Usb, S: SerialPorts>(
+        usb: &U,
+        argv: &[&str],
+        enumeration_timeout: Duration,
+        github: &dyn Fetch,
+        cache: &Path,
+        ports: S,
+    ) -> (u8, String, String) {
         let cli = parse(argv).unwrap();
         let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut sleep = |_| {};
+        let host = UpdateHost {
+            releases: github,
+            cache: Some(cache.to_path_buf()),
+            ports,
+            sleep: &mut sleep,
+            tty: false,
+        };
         let code = run(
             usb,
             &cli,
@@ -954,6 +1291,7 @@ mod tests {
                 err: &mut err,
                 enumeration_timeout,
             },
+            host,
         )
         .unwrap();
         (
@@ -961,6 +1299,21 @@ mod tests {
             String::from_utf8(out).unwrap(),
             String::from_utf8(err).unwrap(),
         )
+    }
+
+    /// No serial ports.
+    struct NoPorts;
+
+    impl SerialPorts for NoPorts {
+        type Port = FakeBootloaderPort;
+
+        fn ports(&mut self) -> Vec<openmupp::update::an3155::PortInfo> {
+            Vec::new()
+        }
+
+        fn open(&mut self, _device: &str) -> io::Result<FakeBootloaderPort> {
+            Err(io::ErrorKind::NotFound.into())
+        }
     }
 
     #[test]
@@ -1904,5 +2257,425 @@ UART:          single
         let (a, b) = (dap(&[0x81, 0]).serial("A"), dap(&[0x81, 0]).serial("B"));
         let (status, ..) = mupp(&[a.clone(), b], &["--serial", "B", "bridge", "on"]);
         assert_eq!((status, a.writes().len()), (0, 0));
+    }
+
+    /// A temporary directory, removed at the end of the test.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> TempDir {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static COUNT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir()
+                .join(format!(
+                    "openmupp-mupp-test-{}-{}",
+                    std::process::id(),
+                    COUNT.fetch_add(1, Ordering::Relaxed)
+                ))
+                .join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            TempDir(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    mod update {
+        use super::*;
+        use flate2::read::GzDecoder;
+        use openmupp::releases::fake::{VERSION, entry, file_name};
+        use openmupp::update::fake::{SERIAL, State, V1_VERSION, World, identity_reply};
+        use serde_json::json;
+        use std::io::Read;
+
+        const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+
+        fn v1_data() -> Vec<u8> {
+            let mut data = Vec::new();
+            GzDecoder::new(
+                std::fs::File::open(format!("{DATA}/openmuppv1-cmsis-dap-app-8k.bin.gz")).unwrap(),
+            )
+            .read_to_end(&mut data)
+            .unwrap();
+            data
+        }
+
+        /// The image in a temporary directory.
+        fn write_image(data: &[u8]) -> (TempDir, String) {
+            let dir = TempDir::new("images");
+            let path = dir.0.join("openmupp-app-8k.bin");
+            std::fs::write(&path, data).unwrap();
+            let text = path.to_str().unwrap().to_owned();
+            (dir, text)
+        }
+
+        /// The release VERSION with the openmuppv1 image.
+        fn github(draft: bool) -> (FakeGitHub, serde_json::Value) {
+            let data = v1_data();
+            let image = entry("openmuppv1", &["cmsis-dap"], &data);
+            let manifest = json!({"format": 1, "version": VERSION, "images": [image]});
+            let files = vec![(file_name(&image), data)];
+            (
+                FakeGitHub::new(VERSION, Some(manifest), Some(files), draft),
+                image,
+            )
+        }
+
+        fn mupp_update(
+            world: &World,
+            argv: &[&str],
+            github: &dyn Fetch,
+            cache: &Path,
+        ) -> (u8, String, String) {
+            mupp_run(
+                world,
+                argv,
+                Duration::from_millis(50),
+                github,
+                cache,
+                world.ports(),
+            )
+        }
+
+        fn update_file(world: &World, extra: &[&str]) -> (u8, String, String) {
+            let (_dir, path) = write_image(&v1_data());
+            let cache = TempDir::new("cache");
+            let argv = [&["update", "--file", path.as_str()][..], extra].concat();
+            mupp_update(world, &argv, &FakeGitHub::standard(), &cache.0)
+        }
+
+        fn refusing_world() -> World {
+            let world = World::new("openmuppv1");
+            world.dfu.as_ref().unwrap().boot().refuse = true;
+            world
+        }
+
+        #[test]
+        fn update_with_a_file() {
+            let world = World::new("openmuppv1");
+            let (code, out, err) = update_file(&world, &[]);
+            assert_eq!(code, 0, "{err}");
+            let total = v1_data().len();
+            assert_eq!(
+                out,
+                format!(
+                    "Checking the image ...\nStarting the bootloader ...\nWriting {total} bytes ...\nStarting the firmware ...\nReading the version ...\nThe probe runs firmware {V1_VERSION}\n"
+                )
+            );
+            assert_eq!(world.dfu.as_ref().unwrap().boot().flash[..total], v1_data());
+        }
+
+        #[test]
+        fn failure_tells_to_run_again() {
+            let (code, _out, err) = update_file(&refusing_world(), &[]);
+            assert_eq!(code, 1);
+            assert!(
+                err.contains("The update failed: the DFU write failed"),
+                "{err}"
+            );
+            assert!(
+                err.ends_with("The probe stays in the bootloader. Run the same command again\n"),
+                "{err}"
+            );
+        }
+
+        #[test]
+        fn bootloader_error_before_the_write() {
+            let world = World::new("openmuppv1").in_state(State::Bootloader);
+            let (code, _out, err) = update_file(&world, &["--board", "mini"]);
+            assert_eq!(code, 1);
+            assert!(err.contains("not the bootloader of mini"), "{err}");
+            assert!(err.contains("The probe runs the bootloader."), "{err}");
+            assert!(!err.contains("Run the same command again"), "{err}");
+        }
+
+        fn update_args(argv: &[&str]) -> UpdateArgs {
+            match parse(argv).unwrap().command {
+                Command::Update(args) => args,
+                _ => panic!("not update"),
+            }
+        }
+
+        fn retry_error(board: &str) -> UpdateError {
+            UpdateError {
+                message: "the write failed".to_owned(),
+                in_bootloader: true,
+                retry: true,
+                board: Some(board.to_owned()),
+                serial: Some(SERIAL.to_owned()),
+            }
+        }
+
+        #[test]
+        fn retry_hint_names_the_stm32f1_board() {
+            let path = Path::new("image.bin");
+            let hint = |argv: &[&str], board| {
+                recovery_hint(&retry_error(board), &update_args(argv), None, path).unwrap()
+            };
+            assert!(
+                hint(&["update", "--file", "image.bin"], "mini")
+                    .ends_with("Run the same command again with --board mini")
+            );
+            assert!(
+                hint(
+                    &["update", "--file", "image.bin", "--board", "mini"],
+                    "mini"
+                )
+                .ends_with("Run the same command again")
+            );
+            assert!(
+                hint(&["update", "--file", "image.bin"], "openmuppv1")
+                    .ends_with("Run the same command again")
+            );
+        }
+
+        #[test]
+        fn recovery_command_has_the_serial_the_board_and_a_quoted_path() {
+            let args = update_args(&["update", "latest"]);
+            let path = Path::new("/cache dir/openmupp-mini.bin");
+            let hint = recovery_hint(&retry_error("mini"), &args, None, path).unwrap();
+            let quoted = if cfg!(windows) {
+                "\"/cache dir/openmupp-mini.bin\""
+            } else {
+                "'/cache dir/openmupp-mini.bin'"
+            };
+            assert_eq!(
+                hint,
+                format!(
+                    "The probe stays in the bootloader. Run: mupp update --file {quoted} --board mini --serial {SERIAL}"
+                )
+            );
+            // --serial on the command line wins
+            let hint = recovery_hint(&retry_error("mini"), &args, Some("OTHER"), path).unwrap();
+            assert!(hint.ends_with("--board mini --serial OTHER"), "{hint}");
+        }
+
+        #[test]
+        fn quoting() {
+            assert_eq!(quote_word("abc-1.bin"), "abc-1.bin");
+            if cfg!(windows) {
+                assert_eq!(quote_word(r"C:\A B\x.bin"), r#""C:\A B\x.bin""#);
+                assert_eq!(quote_word(r"C:\x.bin"), r"C:\x.bin");
+            } else {
+                assert_eq!(quote_word("a b"), "'a b'");
+                assert_eq!(quote_word("it's"), "'it'\"'\"'s'");
+            }
+        }
+
+        #[test]
+        fn bad_file() {
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1");
+            let (code, _out, err) = mupp_update(
+                &world,
+                &["update", "--file", "missing.bin"],
+                &FakeGitHub::standard(),
+                &cache.0,
+            );
+            assert_eq!(code, 1);
+            assert!(err.contains("Cannot read the image"), "{err}");
+        }
+
+        #[test]
+        fn options() {
+            for argv in [
+                &["update"][..],
+                &["update", "latest", "--file", "x.bin"],
+                &["update", "--check", "latest"],
+                &["update", "--file", "x.bin", "--version", VERSION],
+                &["--id", "1209:0001", "update", "--file", "x.bin"],
+                &[
+                    "update",
+                    "--active",
+                    "wch-link",
+                    "--id",
+                    "1234:5678",
+                    "--check",
+                ],
+            ] {
+                assert!(check_options(&parse(argv).unwrap()).is_some(), "{argv:?}");
+            }
+            assert!(parse(&["update", "earliest"]).is_err());
+            assert!(parse(&["update", "--file", "x.bin", "--board", "nano"]).is_err());
+            for argv in [
+                &["update", "latest"][..],
+                &["update", "--check", "--version", VERSION],
+                &[
+                    "update", "--file", "x.bin", "--board", "mini", "--serial", SERIAL,
+                ],
+            ] {
+                assert_eq!(check_options(&parse(argv).unwrap()), None, "{argv:?}");
+            }
+        }
+
+        #[test]
+        fn update_latest() {
+            let (github, image) = github(false);
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1");
+            let (code, out, err) = mupp_update(&world, &["update", "latest"], &github, &cache.0);
+            assert_eq!(code, 0, "{err}");
+            assert!(
+                out.contains(&format!("Downloading {} ...", file_name(&image))),
+                "{out}"
+            );
+            assert!(
+                out.contains(&format!("The probe runs firmware {V1_VERSION}")),
+                "{out}"
+            );
+            let data = v1_data();
+            assert_eq!(world.dfu.as_ref().unwrap().boot().flash[..data.len()], data);
+            assert!(cache.0.join(VERSION).join(file_name(&image)).is_file());
+        }
+
+        #[test]
+        fn update_of_a_draft_by_version() {
+            let (github, _image) = github(true);
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1");
+            let (code, _out, err) = mupp_update(
+                &world,
+                &["update", "latest", "--version", VERSION],
+                &github,
+                &cache.0,
+            );
+            assert_eq!(code, 0, "{err}");
+        }
+
+        #[test]
+        fn check_changes_nothing() {
+            let (github, image) = github(false);
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1");
+            let (code, out, err) = mupp_update(&world, &["update", "--check"], &github, &cache.0);
+            assert_eq!(code, 0, "{err}");
+            assert_eq!(
+                out,
+                format!(
+                    "Installed: v0.14.0 (board openmuppv1, image app-8k, personalities cmsis-dap, version v0.14.0)\nLatest: {VERSION} ({})\nRun 'mupp update latest' to install it.\n",
+                    file_name(&image)
+                )
+            );
+            assert_eq!(world.state(), State::Firmware);
+            assert!(!world.bootloader_requested());
+            assert!(!cache.0.join(VERSION).exists());
+            // A release by its tag
+            let (_code, out, _err) = mupp_update(
+                &world,
+                &["update", "--check", "--version", VERSION],
+                &github,
+                &cache.0,
+            );
+            assert!(out.contains(&format!("Release: {VERSION}")), "{out}");
+            assert!(
+                out.contains(&format!(
+                    "Run 'mupp update latest --version {VERSION}' to install it."
+                )),
+                "{out}"
+            );
+        }
+
+        #[test]
+        fn check_up_to_date() {
+            let (github, _image) = github(false);
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1");
+            *world.identity.lock().unwrap() = Some(identity_reply("openmuppv1", VERSION, "app-8k"));
+            let (code, out, _err) = mupp_update(&world, &["update", "--check"], &github, &cache.0);
+            assert_eq!(code, 0);
+            assert!(!out.contains("Run 'mupp update latest'"), "{out}");
+        }
+
+        #[test]
+        fn no_image_for_the_personalities() {
+            let (github, _image) = github(false);
+            let cache = TempDir::new("cache");
+            let world = World::new("mini");
+            let (code, _out, err) = mupp_update(&world, &["update", "latest"], &github, &cache.0);
+            assert_eq!(code, 1);
+            assert!(
+                err.contains(&format!(
+                    "Cannot get the release image: the release {VERSION} has no app-8k image for mini"
+                )),
+                "{err}"
+            );
+            assert_eq!(world.state(), State::Firmware);
+        }
+
+        #[test]
+        fn no_network() {
+            struct Offline;
+            impl Fetch for Offline {
+                fn fetch(
+                    &self,
+                    _url: &str,
+                    _accept: &str,
+                ) -> Result<Vec<u8>, releases::ReleaseError> {
+                    Err(releases::ReleaseError(format!(
+                        "cannot connect to GitHub (offline). Download the image from {} and use --file",
+                        releases::RELEASES_PAGE
+                    )))
+                }
+            }
+            let cache = TempDir::new("cache");
+            let (code, _out, err) = mupp_update(
+                &World::new("openmuppv1"),
+                &["update", "latest"],
+                &Offline,
+                &cache.0,
+            );
+            assert_eq!(code, 1);
+            assert!(err.contains("use --file"), "{err}");
+        }
+
+        #[test]
+        fn bootloader_needs_file() {
+            let (github, _image) = github(false);
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1").in_state(State::Bootloader);
+            let (code, _out, err) = mupp_update(&world, &["update", "latest"], &github, &cache.0);
+            assert_eq!(code, 1);
+            assert!(
+                err.contains("cannot tell its personalities: give the image with --file"),
+                "{err}"
+            );
+            assert!(err.contains("The probe runs the bootloader."), "{err}");
+        }
+
+        #[test]
+        fn old_firmware_needs_file() {
+            let (github, _image) = github(false);
+            let cache = TempDir::new("cache");
+            let world = World::new("openmuppv1");
+            *world.identity.lock().unwrap() = None;
+            let (code, _out, err) = mupp_update(&world, &["update", "--check"], &github, &cache.0);
+            assert_eq!(code, 1);
+            assert!(err.starts_with("Cannot check the release: "), "{err}");
+            assert!(err.contains("from before the identity request"), "{err}");
+        }
+
+        #[test]
+        fn failure_names_the_downloaded_file() {
+            let (github, image) = github(false);
+            // A space in the path: the command quotes it
+            let cache = TempDir::new("cache dir");
+            let path = cache.0.join(VERSION).join(file_name(&image));
+            let expected = format!(
+                "Run: mupp update --file {} --board openmuppv1 --serial {SERIAL}\n",
+                quote_word(path.to_str().unwrap())
+            );
+            for argv in [
+                &["update", "latest"][..],
+                &["update", "latest", "--serial", SERIAL],
+            ] {
+                let (code, _out, err) = mupp_update(&refusing_world(), argv, &github, &cache.0);
+                assert_eq!(code, 1);
+                assert!(err.contains(&expected), "{err}");
+            }
+        }
     }
 }
