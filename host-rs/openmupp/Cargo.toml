@@ -17,3 +17,7 @@ rusb = { workspace = true, features = ["vendored"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Unpacks the test images in host/tests/data
+flate2.workspace = true
