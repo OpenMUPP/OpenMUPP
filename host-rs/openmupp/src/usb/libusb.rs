@@ -192,6 +192,14 @@ impl UsbDevice for LibUsbDevice {
         Ok(buffer)
     }
 
+    fn active_configuration(&mut self) -> Result<u8, UsbError> {
+        Ok(self.handle()?.active_configuration()?)
+    }
+
+    fn set_configuration(&mut self, configuration: u8) -> Result<(), UsbError> {
+        Ok(self.handle()?.set_active_configuration(configuration)?)
+    }
+
     fn interface_of(&mut self, endpoint: u8) -> Result<Option<u8>, UsbError> {
         let config = self.device.active_config_descriptor()?;
         Ok(config
