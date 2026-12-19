@@ -4,7 +4,7 @@ This directory holds the Rust version of the host tools. The Python host tools i
 
 The Cargo workspace has these crates:
 
-- `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads and the host setup (the udev rules, built into the program). Its tests use a fake USB device, so they need no hardware.
+- `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files) and the host setup (the udev rules, built into the program). Its tests use a fake USB device and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware.
 - `mupp`: the command line tool. It has the commands `show`, `status` and `setup`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools).
 - `mupp-gui`: the graphical tool. It is a stub now.
 
@@ -14,6 +14,7 @@ The Cargo workspace has these crates:
 - `mupp setup --check` shows `Cannot list the USB devices (<error>): check that libusb 1.0 works` when libusb does not start. The Python tool shows `No libusb (...)`.
 - `mupp setup` has the udev rules built into the program. It writes them to a private directory in the temporary directory and installs them from there. After a failure, the printed `sudo` commands use the files in this directory, and the directory stays.
 - When the installation process of `mupp setup` is stopped by a signal, the Rust tool shows `The installation failed (stopped by a signal)`. The Python tool shows `The installation failed (exit code -9)`.
+- A `.hex` file with an address that does not fit in 64 bits gives the error `the address is too large`. The Python tools read such a file and refuse it later in the check of the image.
 
 ## Build and test
 
