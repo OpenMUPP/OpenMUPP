@@ -18,6 +18,8 @@ use std::fmt;
 use std::io;
 use std::time::{Duration, Instant};
 
+pub mod fake;
+
 pub const ACK: u8 = 0x79;
 pub const NACK: u8 = 0x1F;
 pub const SYNC: u8 = 0x7F;
