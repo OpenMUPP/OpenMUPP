@@ -84,7 +84,7 @@ jobs:
         with:
           # setuptools-scm reads the version from the tags
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       # Qt needs libEGL also for the offscreen platform. Not all Ubuntu runner images have it.
