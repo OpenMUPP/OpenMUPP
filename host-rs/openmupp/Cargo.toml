@@ -19,9 +19,29 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 [target.'cfg(windows)'.dependencies]
 rusb = { workspace = true, features = ["vendored"] }
 
+[features]
+# Test fakes (USB, serial port, release API), for the tests of other crates
+fake = []
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 # Unpacks the test images in host/tests/data
 flate2.workspace = true
+
+[[test]]
+name = "an3155"
+required-features = ["fake"]
+
+[[test]]
+name = "dfu"
+required-features = ["fake"]
+
+[[test]]
+name = "releases"
+required-features = ["fake"]
+
+[[test]]
+name = "update"
+required-features = ["fake"]

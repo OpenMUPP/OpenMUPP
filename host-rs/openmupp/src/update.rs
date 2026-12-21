@@ -11,6 +11,7 @@
 
 pub mod an3155;
 pub mod dfu;
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 use crate::image::{self, APP_8K, Arch, Image};

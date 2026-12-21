@@ -7,6 +7,7 @@
 
 mod libusb;
 
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 pub use libusb::{LibUsb, LibUsbDevice};

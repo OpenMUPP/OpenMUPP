@@ -12,6 +12,7 @@
 //! The environment variable GITHUB_TOKEN gives access to a draft release, for the test of a release before a person
 //! publishes it.
 
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 use serde_json::Value;

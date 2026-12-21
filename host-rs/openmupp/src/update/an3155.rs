@@ -18,6 +18,7 @@ use std::fmt;
 use std::io;
 use std::time::{Duration, Instant};
 
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 pub const ACK: u8 = 0x79;
