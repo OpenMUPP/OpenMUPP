@@ -10,6 +10,7 @@ use openmupp::probe::{
     self, Error, ProbeError, identity_text, read_identity, read_status, status_json, status_text,
 };
 use openmupp::releases::{self, Fetch, GitHub};
+use openmupp::rig::{self, RigHost, SystemRig};
 use openmupp::setup::{self, InstallHost, SystemHost};
 use openmupp::update::{self as updater, SerialPorts, Step, SystemPorts, UpdateError};
 use openmupp::usb::{
@@ -157,6 +158,12 @@ enum Command {
     VppSetting {
         #[arg(value_parser = PossibleValuesParser::new(probe::table_names(probe::VPP_SETTING_OPS)))]
         operation: String,
+    },
+    /// run the factory test rig: write the DUT test image, relay the rig to the DUT and show the result (OpenMUPP v1)
+    Rig {
+        /// the DUT test image (.bin or .hex): write it to the DUT with wchisp before the test. Without it, the DUT runs the image already.
+        #[arg(long)]
+        image: Option<String>,
     },
     /// reset the dongle
     Reset,
@@ -884,6 +891,31 @@ fn command_vpp_setting<U: Usb>(
     Ok(0)
 }
 
+/// The rig command: 0 for PASS, 1 for FAIL and 2 for an error.
+fn command_rig<H: RigHost>(
+    host: &mut H,
+    image: Option<&str>,
+    timing: rig::Timing,
+    output: &mut Output,
+) -> io::Result<u8> {
+    let mut failure = None;
+    let outcome = rig::run(host, image, timing, &mut |line| {
+        if let Err(error) = writeln!(output.out, "{line}") {
+            failure.get_or_insert(error);
+        }
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    match outcome {
+        Ok(passed) => Ok(if passed { 0 } else { 1 }),
+        Err(error) => {
+            writeln!(output.err, "{error}")?;
+            Ok(2)
+        }
+    }
+}
+
 /// The host services of "update": the release API, the cache directory (None: [`releases::cache_dir`]), the serial
 /// ports, the sleep, whether stdout is a terminal (for the percentage), and a progress callback that gets the steps
 /// of [`updater::Context::progress`] (for the GUI).
@@ -1196,6 +1228,13 @@ fn run<U: Usb, S: SerialPorts>(
         Command::VppSetting { operation } => {
             command_vpp_setting(usb, &cli.selection, operation, output)
         }
+        // The rig uses serial ports, not libusb
+        Command::Rig { image } => command_rig(
+            &mut SystemRig,
+            image.as_deref(),
+            rig::Timing::default(),
+            output,
+        ),
         Command::Reset => command_reset(usb, &cli.selection, output),
         Command::Update(args) => {
             command_update(usb, cli.selection.serial.as_deref(), args, output, host)
@@ -2967,6 +3006,55 @@ UART:          single
                 assert!(err.contains(&expected), "{err}");
             }
         }
+    }
+
+    #[test]
+    fn rig_exit_codes() {
+        use openmupp::rig::fake::{DUT_PRODUCT, FakePort, FakeRigHost, RIG_PRODUCT};
+        use openmupp::rig::protocol::{Endpoint, Frame};
+        let timing = rig::Timing {
+            ping: Duration::from_millis(1),
+            dut_wait: Duration::ZERO,
+        };
+        let run_rig = |queued: &[Frame], with_dut: bool| {
+            let rig = FakePort::new(Some(Endpoint::Rig)).queued(queued);
+            let mut host = FakeRigHost::new().port("/dev/ttyACM1", RIG_PRODUCT, &rig);
+            if with_dut {
+                host = host.port(
+                    "/dev/ttyACM0",
+                    DUT_PRODUCT,
+                    &FakePort::new(Some(Endpoint::Dut)),
+                );
+            }
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = command_rig(
+                &mut host,
+                None,
+                timing,
+                &mut Output {
+                    out: &mut out,
+                    err: &mut err,
+                    enumeration_timeout: Duration::ZERO,
+                },
+            )
+            .unwrap();
+            (
+                code,
+                String::from_utf8(out).unwrap(),
+                String::from_utf8(err).unwrap(),
+            )
+        };
+        let result = |value: u8| Frame::new(Endpoint::Host, Endpoint::Rig, 1, 3, &[value]);
+        let (code, out, err) = run_rig(&[result(1)], true);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(out.ends_with("Result: PASS\n"), "{out}");
+        let (code, out, _) = run_rig(&[result(0)], true);
+        assert_eq!(code, 1);
+        assert!(out.ends_with("Result: FAIL\n"), "{out}");
+        let (code, out, err) = run_rig(&[], false);
+        assert_eq!(code, 2);
+        assert!(out.starts_with("Rig: /dev/ttyACM1\n"), "{out}");
+        assert!(err.starts_with("no DUT found"), "{err}");
     }
 
     #[test]
