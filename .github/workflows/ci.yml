@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/armint/firmware-build-image:v1.15.0
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/armint/firmware-build-image:v1.15.0
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/armint/firmware-build-image:v1.15.0
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: python3 -m unittest discover -s tools -p "test_*.py" -v
       - run: PYTHONPATH=host/src python3 -m unittest discover -s host/tests -v
 
@@ -80,7 +80,7 @@ jobs:
           - os: ubuntu-24.04
             python: "3.9"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # setuptools-scm reads the version from the tags
           fetch-depth: 0
@@ -136,7 +136,7 @@ jobs:
           # The debug log on the debug UART (UART5)
           - openmuppv1-debug
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0

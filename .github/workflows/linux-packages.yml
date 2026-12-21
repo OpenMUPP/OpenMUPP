@@ -25,7 +25,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # setuptools-scm reads the version from the tags
           fetch-depth: 0
@@ -85,7 +85,7 @@ jobs:
           name: linux-packages
           path: packages
       # Only for the smoke test. The installation uses the package files.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: src
           persist-credentials: false
@@ -111,7 +111,7 @@ jobs:
     container: archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed base-devel git
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
