@@ -2,7 +2,8 @@
 //! The window of mupp-gui: it shows the [`GuiState`] and sends the requests to the [`Worker`].
 
 use crate::poll::{COLUMNS, row_texts};
-use crate::state::{GuiState, Request};
+use crate::services::Services;
+use crate::state::{CLOSE_NOTE, GuiState, Request};
 use crate::worker::{Reply, Worker};
 use eframe::egui;
 use openmupp::usb::Usb;
@@ -10,15 +11,22 @@ use openmupp::usb::Usb;
 pub struct App {
     state: GuiState,
     worker: Worker,
+    /// The path in the image field of the firmware panel.
+    image_path: String,
 }
 
 impl App {
-    /// The window on usb. The worker thread starts now.
-    pub fn new<U: Usb + Send + 'static>(ctx: &egui::Context, usb: U) -> App {
+    /// The window on usb, with the services for an update. The worker thread starts now.
+    pub fn new<U: Usb + Send + 'static, S: Services>(
+        ctx: &egui::Context,
+        usb: U,
+        services: S,
+    ) -> App {
         let ctx = ctx.clone();
         App {
             state: GuiState::default(),
-            worker: Worker::start(usb, move || ctx.request_repaint()),
+            worker: Worker::start(usb, services, move || ctx.request_repaint()),
+            image_path: String::new(),
         }
     }
 
@@ -56,6 +64,76 @@ impl App {
             });
         request
     }
+
+    /// The firmware panel. The installed version is in the status panel. Returns the request of a button.
+    fn firmware_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        let mut request = None;
+        ui.strong("Firmware");
+        if !self.state.firmware().is_empty() {
+            ui.label(self.state.firmware());
+        }
+        let release = self.state.can_use_release();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(release, egui::Button::new("Check latest"))
+                .clicked()
+            {
+                request = self.state.check_latest();
+            }
+            if ui
+                .add_enabled(release, egui::Button::new("Update"))
+                .on_hover_text("Update to the latest release")
+                .clicked()
+            {
+                request = self.state.start_update(None);
+            }
+        });
+        ui.horizontal(|ui| {
+            // A text field, not a file dialog: egui has none, and a dialog crate brings many dependencies
+            let label = ui.label("Image file:");
+            ui.add_enabled(
+                !self.state.busy(),
+                egui::TextEdit::singleline(&mut self.image_path).hint_text(".bin or .hex image"),
+            )
+            .labelled_by(label.id);
+            let path = self.image_path.trim();
+            if ui
+                .add_enabled(
+                    self.state.can_update_from_file() && !path.is_empty(),
+                    egui::Button::new("Update from file"),
+                )
+                .clicked()
+            {
+                request = self.state.start_update(Some(path));
+            }
+        });
+        if let Some((done, total)) = self.state.progress() {
+            let bar = if total > 0 {
+                egui::ProgressBar::new(done as f32 / total as f32).show_percentage()
+            } else {
+                egui::ProgressBar::new(0.0).animate(true)
+            };
+            ui.add(bar);
+        }
+        request
+    }
+
+    /// Keeps the window open during an update and shows [`CLOSE_NOTE`].
+    fn check_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|input| input.viewport().close_requested()) && !self.state.close_requested() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if !self.state.close_note() {
+            return;
+        }
+        let modal = egui::Modal::new(egui::Id::unique("close_note")).show(ctx, |ui| {
+            ui.label(CLOSE_NOTE);
+            ui.button("OK").clicked()
+        });
+        if modal.inner || modal.should_close() {
+            self.state.dismiss_close_note();
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -64,8 +142,10 @@ impl eframe::App for App {
             match reply {
                 Reply::Probes(rows, message) => self.state.show_probes(rows, message),
                 Reply::Done(ok, text) => self.state.action_done(ok, text),
+                Reply::Progress(step, done, total) => self.state.show_progress(step, done, total),
             }
         }
+        self.check_close(ui.ctx());
         let mut requests = Vec::new();
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.label(self.state.message());
@@ -88,6 +168,9 @@ impl eframe::App for App {
                     }
                 });
             });
+            ui.separator();
+            requests.extend(self.firmware_panel(ui));
+            ui.separator();
             ui.label(self.state.result());
         });
         for request in requests {
@@ -99,18 +182,56 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_data::{cmsis_dap, cmsis_dap_with, dap_replies};
+    use crate::fake::FakeServices;
+    use crate::test_data::{TempDir, cmsis_dap, cmsis_dap_with, dap_replies, image_file, v1_image};
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use openmupp::update::fake::{SERIAL, State, V1_VERSION, World, WorldPorts};
     use openmupp::usb::UsbError;
     use openmupp::usb::fake::{Call, FakeDevice, FakeUsb};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     fn window(devices: &[FakeDevice]) -> Harness<'static, App> {
         let usb = FakeUsb::new(devices);
         Harness::builder()
             .with_size(egui::vec2(720.0, 560.0))
-            .build_eframe(move |cc| App::new(&cc.egui_ctx, usb))
+            .build_eframe(move |cc| App::new(&cc.egui_ctx, usb, FakeServices::new()))
+    }
+
+    /// The window on the probe of the world, with the services. Returns the hold of the services and the state of the
+    /// world.
+    fn update_window(
+        world: World,
+        services: FakeServices<WorldPorts>,
+    ) -> (
+        Harness<'static, App>,
+        Arc<AtomicBool>,
+        Arc<std::sync::Mutex<State>>,
+    ) {
+        let (hold, state) = (services.hold.clone(), world.state.clone());
+        let harness = Harness::builder()
+            .with_size(egui::vec2(720.0, 640.0))
+            .build_eframe(move |cc| App::new(&cc.egui_ctx, world, services));
+        (harness, hold, state)
+    }
+
+    /// Selects the probe of the world and types the path of the image.
+    fn select_for_update(harness: &mut Harness<App>, path: &str) {
+        wait_for(harness, |harness| harness.query_by_label(SERIAL).is_some());
+        harness.get_by_label(SERIAL).click();
+        wait_for(harness, |harness| status_has(harness, "Board:"));
+        harness.state_mut().image_path = path.to_owned();
+        harness.run();
+    }
+
+    fn enabled(harness: &Harness<App>, label: &str) -> bool {
+        !harness.get_by_label(label).accesskit_node().is_disabled()
+    }
+
+    fn result(harness: &Harness<App>) -> String {
+        harness.state().state().result().to_owned()
     }
 
     /// Runs frames until the check passes. Panics after 5 s.
@@ -255,5 +376,124 @@ mod tests {
         harness.run();
         assert!(!status_has(&harness, "fault"));
         assert!(harness.query_by_label("Clear fault").is_none());
+    }
+
+    #[test]
+    fn update_from_a_file() {
+        let world = World::new("openmuppv1");
+        let services = FakeServices::with_ports(world.ports());
+        let (mut harness, _hold, _state) = update_window(world, services);
+        let (_dir, path) = image_file(&v1_image());
+        select_for_update(&mut harness, &path);
+        harness.get_by_label("Update from file").click();
+        harness.step();
+        wait_for(&mut harness, |harness| {
+            result(harness).ends_with(&format!("The probe runs firmware {V1_VERSION}"))
+        });
+        assert!(!harness.state().state().busy());
+        assert_eq!(harness.state().state().progress(), None);
+        // The poll after the update shows the new version
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label(V1_VERSION).is_some()
+        });
+    }
+
+    #[test]
+    fn failed_update_shows_the_recovery_command() {
+        let world = World::new("openmuppv1");
+        world.dfu.as_ref().unwrap().boot().refuse = true;
+        let services = FakeServices::with_ports(world.ports());
+        let (mut harness, _hold, _state) = update_window(world, services);
+        let (_dir, path) = image_file(&v1_image());
+        select_for_update(&mut harness, &path);
+        harness.get_by_label("Update from file").click();
+        wait_for(&mut harness, |harness| {
+            result(harness).starts_with("Failed: ")
+        });
+        let text = result(&harness);
+        assert!(
+            text.contains("The probe stays in the bootloader. Run the same command again"),
+            "{text}"
+        );
+        // The path has a space: the command quotes it
+        let command = format!(
+            "To complete the update in a terminal: mupp --serial {SERIAL} update --file {} --board openmuppv1",
+            mupp::quote_word(&path)
+        );
+        assert!(text.ends_with(&command), "{text}");
+        // The probe in the bootloader cannot tell its personalities: only the update from a file stays
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("bootloader").is_some()
+        });
+        assert!(enabled(&harness, "Update from file"));
+        assert!(!enabled(&harness, "Check latest"));
+    }
+
+    #[test]
+    fn update_latest_and_check() {
+        let world = World::new("openmuppv1");
+        let data = v1_image();
+        let image = openmupp::releases::fake::entry("openmuppv1", &["cmsis-dap"], &data);
+        let manifest = serde_json::json!({
+            "format": 1, "version": openmupp::releases::fake::VERSION, "images": [image]
+        });
+        let files = vec![(openmupp::releases::fake::file_name(&image), data)];
+        let cache = TempDir::new("cache");
+        let mut services = FakeServices::with_ports(world.ports());
+        services.github = openmupp::releases::fake::FakeGitHub::new(
+            openmupp::releases::fake::VERSION,
+            Some(manifest),
+            Some(files),
+            false,
+        );
+        services.cache = Some(cache.0.clone());
+        let (mut harness, _hold, _state) = update_window(world, services);
+        select_for_update(&mut harness, "");
+        assert!(!enabled(&harness, "Update from file"));
+        harness.get_by_label("Check latest").click();
+        wait_for(&mut harness, |harness| {
+            harness.state().state().firmware().contains("Latest: ")
+        });
+        harness.get_by_label("Update").click();
+        wait_for(&mut harness, |harness| {
+            result(harness).contains(&format!("The probe runs firmware {V1_VERSION}"))
+        });
+    }
+
+    #[test]
+    fn close_waits_for_the_update() {
+        let world = World::new("openmuppv1");
+        let services = FakeServices::with_ports(world.ports());
+        let (mut harness, hold, _state) = update_window(world, services);
+        let (_dir, path) = image_file(&v1_image());
+        select_for_update(&mut harness, &path);
+        // The DFU writer sleeps after each block: the hold stops it in the write
+        hold.store(true, Ordering::SeqCst);
+        harness.get_by_label("Update from file").click();
+        wait_for(
+            &mut harness,
+            |harness| matches!(harness.state().state().progress(), Some((_, total)) if total > 0),
+        );
+        // The other actions wait for the end of the update
+        for label in ["Refresh", "Check latest", "Update", "Update from file"] {
+            assert!(!enabled(&harness, label), "{label}");
+        }
+        harness
+            .input_mut()
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .events
+            .push(egui::ViewportEvent::Close);
+        harness.run_steps(2);
+        assert!(harness.query_by_label(CLOSE_NOTE).is_some());
+        harness.get_by_label("OK").click();
+        harness.run_steps(2);
+        assert!(harness.query_by_label(CLOSE_NOTE).is_none());
+        hold.store(false, Ordering::SeqCst);
+        wait_for(&mut harness, |harness| {
+            result(harness).ends_with(&format!("The probe runs firmware {V1_VERSION}"))
+        });
+        assert!(harness.state_mut().state.close_requested());
     }
 }

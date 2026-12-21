@@ -2,11 +2,14 @@
 //! The state of the window, without egui, so that the tests need no window. Port of the logic of `MainWindow` in
 //! `host/src/openmupp/gui/window.py`.
 
-use crate::actions::{Arguments, actions, status_lines};
+use crate::actions::{
+    Arguments, actions, can_read_release, recovery_command, status_lines, update_arguments,
+};
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
+use openmupp::update::Step;
 use openmupp::usb::Personality;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// A request of the window to the worker thread.
@@ -72,7 +75,11 @@ fn age(duration: Duration) -> String {
     }
 }
 
-/// The state of the window: the probe list, the selection, the status panel and the running action.
+/// The note of the window when the user closes it during an update.
+pub const CLOSE_NOTE: &str = "An update is running. Close the window after it ends, else the probe can stay in the bootloader.";
+
+/// The state of the window: the probe list, the selection, the status panel, the firmware panel and the running
+/// action.
 #[derive(Debug, Default)]
 pub struct GuiState {
     rows: Vec<Row>,
@@ -89,6 +96,14 @@ pub struct GuiState {
     pending: Option<(String, Arguments)>,
     /// The result of the last action.
     result: String,
+    /// The board of each serial number from an earlier identity, for an update of a probe in the bootloader.
+    boards: HashMap<String, String>,
+    /// The result of the last "Check latest" for the selected probe.
+    firmware: String,
+    /// (bytes done, bytes total) of the running update, total 0 while the step has no byte count.
+    progress: Option<(usize, usize)>,
+    /// True while the window shows [`CLOSE_NOTE`].
+    close_note: bool,
 }
 
 impl GuiState {
@@ -113,10 +128,100 @@ impl GuiState {
         self.pending.is_some()
     }
 
+    /// True while an update (or its check) runs.
+    pub fn updating(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|(_, arguments)| arguments[0] == "update")
+    }
+
+    /// The result of the last "Check latest".
+    pub fn firmware(&self) -> &str {
+        &self.firmware
+    }
+
+    /// (bytes done, bytes total) of the running update, total 0 while the step has no byte count. None: no update
+    /// runs.
+    pub fn progress(&self) -> Option<(usize, usize)> {
+        self.progress
+    }
+
+    /// True when the window can start an update from a file.
+    pub fn can_update_from_file(&self) -> bool {
+        self.current.is_some() && !self.busy()
+    }
+
+    /// True when the window can check or install the latest release: the probe must tell its board.
+    pub fn can_use_release(&self) -> bool {
+        !self.busy() && self.current.as_ref().is_some_and(can_read_release)
+    }
+
+    /// The "Check latest" button.
+    pub fn check_latest(&mut self) -> Option<Request> {
+        if !self.can_use_release() {
+            return None;
+        }
+        let arguments = vec!["update".to_owned(), "--check".to_owned()];
+        self.start_action("Checking the latest release", Some(arguments))
+    }
+
+    /// The "Update" button (path None) and the "Update from file" button.
+    pub fn start_update(&mut self, path: Option<&str>) -> Option<Request> {
+        let allowed = match path {
+            Some(_) => self.can_update_from_file(),
+            None => self.can_use_release(),
+        };
+        let status = self.current.as_ref().filter(|_| allowed)?;
+        let in_bootloader = status.personality == Personality::Bootloader.name();
+        let board = status
+            .serial
+            .as_ref()
+            .and_then(|serial| self.boards.get(serial));
+        let arguments = update_arguments(in_bootloader, board.map(String::as_str), path);
+        let request = self.start_action("Update", Some(arguments))?;
+        self.progress = Some((0, 0));
+        Some(request)
+    }
+
+    /// A progress report of the running update.
+    pub fn show_progress(&mut self, step: Step, done: usize, total: usize) {
+        if !self.updating() {
+            return;
+        }
+        if step == Step::Write && total > 0 {
+            self.progress = Some((done, total));
+            self.result = format!("Writing {total} bytes ...");
+        } else {
+            self.progress = Some((0, 0));
+            self.result = format!("{} ...", mupp::step_text(step));
+        }
+    }
+
+    /// The request of the user to close the window. False: the window stays open and shows [`CLOSE_NOTE`], because
+    /// a stop in the middle of the write leaves the probe in the bootloader.
+    pub fn close_requested(&mut self) -> bool {
+        self.close_note = self.updating();
+        !self.close_note
+    }
+
+    /// True while the window shows [`CLOSE_NOTE`].
+    pub fn close_note(&self) -> bool {
+        self.close_note
+    }
+
+    pub fn dismiss_close_note(&mut self) {
+        self.close_note = false;
+    }
+
     /// Shows the result of a poll. The selected probe stays selected while it is in the list.
     pub fn show_probes(&mut self, rows: Vec<Row>, message: String) {
         self.rows = rows;
         self.message = message;
+        for status in self.rows.iter().map(|row| &row.status) {
+            if let (Some(serial), Some(board)) = (&status.serial, &status.board) {
+                self.boards.insert(serial.clone(), board.clone());
+            }
+        }
         let row = self.selected.as_deref().and_then(|serial| {
             self.rows
                 .iter()
@@ -146,6 +251,7 @@ impl GuiState {
         }
         self.selected = serial.clone();
         self.dap = None;
+        self.firmware.clear();
         // The refresh poll comes soon and fills the panel
         self.current = None;
         serial.map(Request::Refresh)
@@ -179,10 +285,23 @@ impl GuiState {
     }
 
     /// The end of the running action: (ok, text) of [`crate::actions::run_action`].
-    pub fn action_done(&mut self, ok: bool, text: String) {
+    pub fn action_done(&mut self, ok: bool, mut text: String) {
         let Some((serial, arguments)) = self.pending.take() else {
             return;
         };
+        self.progress = None;
+        if arguments[0] == "update" {
+            if arguments.contains(&"--check".to_owned()) {
+                self.firmware = text.clone();
+            } else if !ok && text.contains("stays in the bootloader") {
+                // The output of mupp tells how to recover. This command line makes "run the same command again"
+                // exact.
+                let board = self.boards.get(&serial).map(String::as_str);
+                if let Some(command) = recovery_command(&serial, &arguments, board) {
+                    text += &format!("\nTo complete the update in a terminal: {command}");
+                }
+            }
+        }
         // The reply of each power operation takes the one-shot fault report, so the next poll does not see it
         if arguments[0] == "power" && text.contains(SUPPLY_FAULT_TEXT) {
             self.faults.insert(serial);
@@ -519,6 +638,163 @@ mod tests {
                 .ends_with("CMSIS-DAP fields: not read. Click Refresh.")
         );
         assert_eq!(state.refresh(), Some(Request::Refresh("A".to_owned())));
+    }
+
+    /// The window with probe A (board openmuppv1, firmware) selected.
+    fn firmware_window() -> GuiState {
+        let mut state = GuiState::default();
+        let firmware = Status {
+            board: Some("openmuppv1".to_owned()),
+            ..dap_status("A", None)
+        };
+        state.select(Some("A".to_owned()));
+        state.show_probes(rows(&[firmware], true), String::new());
+        state
+    }
+
+    fn bootloader(serial: &str) -> Status {
+        Status {
+            personality: "bootloader".to_owned(),
+            board: None,
+            version: None,
+            ..status(serial)
+        }
+    }
+
+    #[test]
+    fn update_blocks_the_other_actions_and_the_close() {
+        let mut state = firmware_window();
+        assert!(state.can_use_release() && state.can_update_from_file());
+        assert!(state.close_requested());
+        assert_eq!(
+            state.start_update(Some("a.bin")),
+            Some(Request::Run {
+                serial: "A".to_owned(),
+                arguments: vec!["update".to_owned(), "--file".to_owned(), "a.bin".to_owned()]
+            })
+        );
+        assert_eq!(state.progress(), Some((0, 0)));
+        // The other actions wait for the end of the update
+        assert!(state.busy() && state.updating());
+        assert!(!state.can_use_release() && !state.can_update_from_file());
+        assert_eq!(state.refresh(), None);
+        assert_eq!(state.select(None), None);
+        assert_eq!(state.check_latest(), None);
+        assert_eq!(state.start_update(None), None);
+        assert_eq!(click(&mut state, "Reset"), None);
+        state.show_progress(Step::Check, 0, 0);
+        assert_eq!(state.result(), "Checking the image ...");
+        state.show_progress(Step::Write, 0, 1000);
+        assert_eq!(state.result(), "Writing 1000 bytes ...");
+        state.show_progress(Step::Write, 500, 1000);
+        assert_eq!(state.progress(), Some((500, 1000)));
+        // The window does not close during the update
+        assert!(!state.close_requested());
+        assert!(state.close_note());
+        state.dismiss_close_note();
+        state.action_done(true, "The probe runs firmware v0.16.0".to_owned());
+        assert_eq!(state.progress(), None);
+        assert_eq!(state.result(), "The probe runs firmware v0.16.0");
+        assert!(state.can_update_from_file());
+        assert!(state.close_requested());
+    }
+
+    #[test]
+    fn failed_update_shows_the_recovery_command() {
+        let mut state = firmware_window();
+        state.start_update(Some("a.bin"));
+        state.action_done(
+            false,
+            "The update failed: the DFU write failed\nThe probe stays in the bootloader. Run the same command again"
+                .to_owned(),
+        );
+        assert!(state.result().starts_with("Failed: The update failed"));
+        assert!(state.result().ends_with(
+            "\nTo complete the update in a terminal: mupp --serial A update --file a.bin --board openmuppv1"
+        ));
+        // The probe in the bootloader cannot tell its personalities: only the update from a file stays
+        state.show_probes(rows(&[bootloader("A")], false), String::new());
+        assert!(state.can_update_from_file());
+        assert!(!state.can_use_release());
+        assert_eq!(state.check_latest(), None);
+        // The board from the identity before the update
+        assert_eq!(
+            state.start_update(Some("a.bin")),
+            Some(Request::Run {
+                serial: "A".to_owned(),
+                arguments: ["update", "--file", "a.bin", "--board", "openmuppv1"]
+                    .map(str::to_owned)
+                    .to_vec()
+            })
+        );
+    }
+
+    #[test]
+    fn failed_stm32f1_update_gives_the_board() {
+        let mut state = GuiState::default();
+        let mini = Status {
+            board: Some("mini".to_owned()),
+            ..status("A")
+        };
+        state.select(Some("A".to_owned()));
+        state.show_probes(rows(&[mini], false), String::new());
+        state.start_update(Some("/my dir/a.hex"));
+        state.action_done(
+            false,
+            "The update failed: the write failed\nThe probe stays in the bootloader. Run the same command again with --board mini"
+                .to_owned(),
+        );
+        let path = mupp::quote_word("/my dir/a.hex");
+        assert!(
+            state.result().ends_with(&format!(
+                "To complete the update in a terminal: mupp --serial A update --file {path} --board mini"
+            )),
+            "{}",
+            state.result()
+        );
+    }
+
+    #[test]
+    fn failed_update_of_the_latest_release_keeps_the_command_of_mupp() {
+        let mut state = firmware_window();
+        assert_eq!(
+            state.start_update(None),
+            Some(Request::Run {
+                serial: "A".to_owned(),
+                arguments: vec!["update".to_owned(), "latest".to_owned()]
+            })
+        );
+        let text = "The update failed: x\nThe probe stays in the bootloader. Run: mupp update --file a.bin --board openmuppv1 --serial A";
+        state.action_done(false, text.to_owned());
+        assert_eq!(state.result(), format!("Failed: {text}"));
+    }
+
+    #[test]
+    fn check_latest_fills_the_firmware_panel() {
+        let mut state = firmware_window();
+        assert_eq!(
+            state.check_latest(),
+            Some(Request::Run {
+                serial: "A".to_owned(),
+                arguments: vec!["update".to_owned(), "--check".to_owned()]
+            })
+        );
+        assert_eq!(state.result(), "Checking the latest release ...");
+        // A check is no write: no progress bar
+        assert_eq!(state.progress(), None);
+        assert!(!state.close_requested());
+        state.action_done(true, "Installed: v0.14.0\nLatest: v0.16.0".to_owned());
+        assert_eq!(state.firmware(), "Installed: v0.14.0\nLatest: v0.16.0");
+        state.select(Some("B".to_owned()));
+        assert_eq!(state.firmware(), "");
+    }
+
+    #[test]
+    fn no_firmware_buttons_without_a_probe() {
+        let mut state = GuiState::default();
+        assert!(!state.can_update_from_file() && !state.can_use_release());
+        assert_eq!(state.start_update(Some("a.bin")), None);
+        assert_eq!(state.check_latest(), None);
     }
 
     #[test]

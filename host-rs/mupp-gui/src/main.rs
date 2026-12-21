@@ -3,7 +3,10 @@
 
 mod actions;
 mod app;
+#[cfg(any(test, feature = "fake"))]
+mod fake;
 mod poll;
+mod services;
 mod state;
 #[cfg(test)]
 mod test_data;
@@ -25,7 +28,13 @@ fn main() -> ExitCode {
     let result = eframe::run_native(
         "OpenMUPP",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(&cc.egui_ctx, LibUsb::new())))),
+        Box::new(|cc| {
+            Ok(Box::new(app::App::new(
+                &cc.egui_ctx,
+                LibUsb::new(),
+                services::System::new(),
+            )))
+        }),
     );
     match result {
         Ok(()) => ExitCode::SUCCESS,

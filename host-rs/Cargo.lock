@@ -1830,8 +1830,10 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui_kittest",
+ "flate2",
  "mupp",
  "openmupp",
+ "serde_json",
 ]
 
 [[package]]
