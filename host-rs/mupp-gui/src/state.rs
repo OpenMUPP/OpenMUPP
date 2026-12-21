@@ -3,7 +3,8 @@
 //! `host/src/openmupp/gui/window.py`.
 
 use crate::actions::{
-    Arguments, actions, can_read_release, recovery_command, status_lines, update_arguments,
+    Arguments, SETUP_CHECK, actions, can_read_release, recovery_command, setup_actions,
+    status_lines, update_arguments,
 };
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
@@ -22,6 +23,8 @@ pub enum Request {
         serial: String,
         arguments: Arguments,
     },
+    /// Run `mupp setup --check` (check true) or `mupp setup`, without a probe selection.
+    Setup { check: bool },
 }
 
 /// The fields of [`Status`] that only a CMSIS-DAP read with a claim of the interface gives.
@@ -77,6 +80,11 @@ fn age(duration: Duration) -> String {
 
 /// The note of the window when the user closes it during an update.
 pub const CLOSE_NOTE: &str = "An update is running. Close the window after it ends, else the probe can stay in the bootloader.";
+/// The note of the window when the user closes it during the setup: the worker waits for the password dialog of pkexec.
+pub const SETUP_CLOSE_NOTE: &str =
+    "The setup runs. Answer the password dialog first, then close the window.";
+/// The text of the setup panel before the first check.
+pub const SETUP_HINT: &str = "Click \"Check setup\" to check the host for the probe.";
 
 /// The state of the window: the probe list, the selection, the status panel, the firmware panel and the running
 /// action.
@@ -92,8 +100,9 @@ pub struct GuiState {
     dap: Option<DapRead>,
     /// The serial numbers of the probes with a supply fault that the user did not clear yet.
     faults: HashSet<String>,
-    /// (serial number, mupp arguments) of the running action. The worker does no poll until it ends.
-    pending: Option<(String, Arguments)>,
+    /// (serial number, mupp arguments) of the running action, no serial number for the setup. The worker does no poll
+    /// until it ends.
+    pending: Option<(Option<String>, Arguments)>,
     /// The result of the last action.
     result: String,
     /// The board of each serial number from an earlier identity, for an update of a probe in the bootloader.
@@ -102,8 +111,12 @@ pub struct GuiState {
     firmware: String,
     /// (bytes done, bytes total) of the running update, total 0 while the step has no byte count.
     progress: Option<(usize, usize)>,
-    /// True while the window shows [`CLOSE_NOTE`].
-    close_note: bool,
+    /// The note that the window shows after a close request during an update or the setup.
+    close_note: Option<&'static str>,
+    /// The output of the last setup check. Empty: no check yet.
+    setup_text: String,
+    /// The output of "mupp setup" until the check after it ends.
+    install_result: String,
 }
 
 impl GuiState {
@@ -133,6 +146,38 @@ impl GuiState {
         self.pending
             .as_ref()
             .is_some_and(|(_, arguments)| arguments[0] == "update")
+    }
+
+    /// True while the setup (or its check) runs.
+    pub fn setting_up(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|(_, arguments)| arguments[0] == "setup")
+    }
+
+    /// The text of the setup panel: the output of the last check.
+    pub fn setup_text(&self) -> &str {
+        if self.setup_text.is_empty() {
+            SETUP_HINT
+        } else {
+            &self.setup_text
+        }
+    }
+
+    /// (label, mupp arguments) of the buttons of the setup panel.
+    pub fn setup_buttons(&self) -> Vec<(String, Arguments)> {
+        setup_actions()
+    }
+
+    /// The click on a setup button: arguments from [`GuiState::setup_buttons`]. The setup needs no selected probe.
+    pub fn start_setup(&mut self, label: &str, arguments: Arguments) -> Option<Request> {
+        if self.busy() {
+            return None;
+        }
+        let check = arguments == SETUP_CHECK;
+        self.result = format!("{label} ...");
+        self.pending = Some((None, arguments));
+        Some(Request::Setup { check })
     }
 
     /// The result of the last "Check latest".
@@ -197,20 +242,27 @@ impl GuiState {
         }
     }
 
-    /// The request of the user to close the window. False: the window stays open and shows [`CLOSE_NOTE`], because
-    /// a stop in the middle of the write leaves the probe in the bootloader.
+    /// The request of the user to close the window. False: the window stays open and shows the note of
+    /// [`GuiState::close_note`]. A stop in the middle of the write of an update leaves the probe in the bootloader,
+    /// and during the setup the worker waits for the password dialog.
     pub fn close_requested(&mut self) -> bool {
-        self.close_note = self.updating();
-        !self.close_note
+        self.close_note = if self.updating() {
+            Some(CLOSE_NOTE)
+        } else if self.setting_up() {
+            Some(SETUP_CLOSE_NOTE)
+        } else {
+            None
+        };
+        self.close_note.is_none()
     }
 
-    /// True while the window shows [`CLOSE_NOTE`].
-    pub fn close_note(&self) -> bool {
+    /// The note that the window shows after a refused close: [`CLOSE_NOTE`] or [`SETUP_CLOSE_NOTE`].
+    pub fn close_note(&self) -> Option<&'static str> {
         self.close_note
     }
 
     pub fn dismiss_close_note(&mut self) {
-        self.close_note = false;
+        self.close_note = None;
     }
 
     /// Shows the result of a poll. The selected probe stays selected while it is in the list.
@@ -280,16 +332,18 @@ impl GuiState {
             return None;
         };
         self.result = format!("{label} ...");
-        self.pending = Some((serial.clone(), arguments.clone()));
+        self.pending = Some((Some(serial.clone()), arguments.clone()));
         Some(Request::Run { serial, arguments })
     }
 
-    /// The end of the running action: (ok, text) of [`crate::actions::run_action`].
-    pub fn action_done(&mut self, ok: bool, mut text: String) {
-        let Some((serial, arguments)) = self.pending.take() else {
-            return;
-        };
+    /// The end of the running action: (ok, text) of [`crate::actions::run_action`] or [`crate::actions::run_setup`].
+    /// Returns the request of the check after "mupp setup".
+    pub fn action_done(&mut self, ok: bool, mut text: String) -> Option<Request> {
+        let (serial, arguments) = self.pending.take()?;
         self.progress = None;
+        let Some(serial) = serial else {
+            return self.setup_done(ok, text, &arguments);
+        };
         if arguments[0] == "update" {
             if arguments.contains(&"--check".to_owned()) {
                 self.firmware = text.clone();
@@ -309,6 +363,23 @@ impl GuiState {
             self.faults.remove(&serial);
         }
         self.result = if ok { text } else { format!("Failed: {text}") };
+        None
+    }
+
+    /// The end of the setup or its check. Returns the request of the check after "mupp setup".
+    fn setup_done(&mut self, ok: bool, text: String, arguments: &[String]) -> Option<Request> {
+        if arguments == SETUP_CHECK {
+            // A check that finds problems gives exit code 1: its output is the result, not a failure
+            self.setup_text = text;
+            self.result = std::mem::take(&mut self.install_result);
+            return None;
+        }
+        // Show the state after the installation, and keep the message of the installation
+        self.install_result = if ok { text } else { format!("Failed: {text}") };
+        self.start_setup(
+            "Checking the setup",
+            SETUP_CHECK.map(str::to_owned).to_vec(),
+        )
     }
 
     /// The text of the status panel.
@@ -690,8 +761,9 @@ mod tests {
         assert_eq!(state.progress(), Some((500, 1000)));
         // The window does not close during the update
         assert!(!state.close_requested());
-        assert!(state.close_note());
+        assert_eq!(state.close_note(), Some(CLOSE_NOTE));
         state.dismiss_close_note();
+        assert_eq!(state.close_note(), None);
         state.action_done(true, "The probe runs firmware v0.16.0".to_owned());
         assert_eq!(state.progress(), None);
         assert_eq!(state.result(), "The probe runs firmware v0.16.0");
@@ -795,6 +867,99 @@ mod tests {
         assert!(!state.can_update_from_file() && !state.can_use_release());
         assert_eq!(state.start_update(Some("a.bin")), None);
         assert_eq!(state.check_latest(), None);
+    }
+
+    fn setup(state: &mut GuiState, label: &str) -> Option<Request> {
+        let (_, arguments) = state
+            .setup_buttons()
+            .into_iter()
+            .find(|(button, _)| button == label)
+            .unwrap_or_else(|| panic!("no setup button {label}"));
+        state.start_setup(label, arguments)
+    }
+
+    const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'";
+
+    #[test]
+    fn check_needs_no_probe() {
+        let mut state = GuiState::default();
+        assert_eq!(state.setup_text(), SETUP_HINT);
+        assert_eq!(
+            setup(&mut state, "Check setup"),
+            Some(Request::Setup { check: true })
+        );
+        assert_eq!(state.result(), "Check setup ...");
+        assert!(state.busy() && state.setting_up() && !state.updating());
+        // A check with problems gives exit code 1: the panel shows it, no failure
+        assert_eq!(state.action_done(false, MISSING.to_owned()), None);
+        assert_eq!(state.setup_text(), MISSING);
+        assert_eq!(state.result(), "");
+        assert!(!state.busy());
+    }
+
+    #[test]
+    fn install_then_check() {
+        let mut state = GuiState::default();
+        state.start_setup("Install udev rules", vec!["setup".to_owned()]);
+        assert_eq!(state.result(), "Install udev rules ...");
+        // The check after the installation shows the new state
+        assert_eq!(
+            state.action_done(
+                true,
+                "The udev rules are installed in /etc/udev/rules.d. Plug in the probe again"
+                    .to_owned()
+            ),
+            Some(Request::Setup { check: true })
+        );
+        assert!(state.setting_up());
+        assert_eq!(state.result(), "Checking the setup ...");
+        state.action_done(true, "Probes found: 0\nNo problems found".to_owned());
+        assert_eq!(state.setup_text(), "Probes found: 0\nNo problems found");
+        assert_eq!(
+            state.result(),
+            "The udev rules are installed in /etc/udev/rules.d. Plug in the probe again"
+        );
+        assert!(!state.busy());
+    }
+
+    #[test]
+    fn failed_install_keeps_its_message() {
+        let mut state = GuiState::default();
+        state.start_setup("Install udev rules", vec!["setup".to_owned()]);
+        let text = "The installation failed (exit code 126): the password dialog was cancelled";
+        assert!(state.action_done(false, text.to_owned()).is_some());
+        state.action_done(false, MISSING.to_owned());
+        assert_eq!(state.setup_text(), MISSING);
+        assert_eq!(state.result(), format!("Failed: {text}"));
+    }
+
+    #[test]
+    fn setup_blocks_the_other_actions_and_the_close() {
+        let mut state = firmware_window();
+        state.start_setup("Install udev rules", vec!["setup".to_owned()]);
+        assert!(!state.can_use_release() && !state.can_update_from_file());
+        assert_eq!(state.refresh(), None);
+        assert_eq!(state.select(None), None);
+        assert_eq!(state.check_latest(), None);
+        assert_eq!(click(&mut state, "Reset"), None);
+        assert_eq!(setup(&mut state, "Check setup"), None);
+        // The worker waits for the password dialog
+        assert!(!state.close_requested());
+        assert_eq!(state.close_note(), Some(SETUP_CLOSE_NOTE));
+        state.dismiss_close_note();
+        state.action_done(false, "The installation failed (exit code 126)".to_owned());
+        assert!(!state.close_requested());
+        state.action_done(false, MISSING.to_owned());
+        assert!(state.close_requested());
+        assert_eq!(state.selected(), Some("A"));
+    }
+
+    #[test]
+    fn update_blocks_the_setup() {
+        let mut state = firmware_window();
+        state.start_update(Some("a.bin"));
+        assert_eq!(setup(&mut state, "Check setup"), None);
+        assert!(state.updating() && !state.setting_up());
     }
 
     #[test]

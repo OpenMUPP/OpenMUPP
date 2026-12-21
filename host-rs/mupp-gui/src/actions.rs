@@ -6,6 +6,7 @@
 use crate::services::{Progress, Services};
 use mupp::quote_word;
 use openmupp::probe::{Status, status_text};
+use openmupp::setup;
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
 /// The mupp arguments of an action.
@@ -102,6 +103,26 @@ pub fn recovery_command(serial: &str, arguments: &[String], board: Option<&str>)
     ))
 }
 
+/// The mupp arguments of "Check setup".
+pub const SETUP_CHECK: [&str; 2] = ["setup", "--check"];
+
+/// (label, mupp arguments) of the setup panel. Only Linux has udev rules to install.
+pub fn setup_actions() -> Vec<(String, Arguments)> {
+    let mut result = vec![("Check setup".to_owned(), arguments(&SETUP_CHECK))];
+    if setup::is_linux() {
+        result.push(("Install udev rules".to_owned(), arguments(&["setup"])));
+    }
+    result
+}
+
+/// (ok, text): runs `mupp setup --check` (check true) or `mupp setup` with the setup host of the services. It selects
+/// no probe.
+pub fn run_setup<U: Usb, S: Services>(usb: &U, services: &mut S, check: bool) -> (bool, String) {
+    let (code, text) =
+        services.with_setup(|host, rules_dirs| mupp::run_setup(usb, host, rules_dirs, check));
+    (code == 0, text)
+}
+
 /// (ok, text): runs `mupp --serial <serial> <arguments>` and gives its output. serial None selects no probe.
 /// progress gets the steps of an update.
 pub fn run_action<U: Usb, S: Services>(
@@ -136,7 +157,7 @@ mod tests {
     use super::*;
     use crate::fake::FakeServices;
     use crate::poll::poll;
-    use crate::test_data::{IDENTITY_REPLY, cmsis_dap, image_file, v1_image};
+    use crate::test_data::{IDENTITY_REPLY, TempDir, cmsis_dap, image_file, v1_image};
     use openmupp::update::Step;
     use openmupp::update::fake::{SERIAL, World};
     use openmupp::usb::fake::{FakeDevice, FakeUsb};
@@ -308,6 +329,58 @@ mod tests {
         assert!(text.contains("The probe runs firmware"), "{text}");
         assert_eq!(steps.first(), Some(&Step::Check));
         assert_eq!(steps.last(), Some(&Step::Version));
+    }
+
+    #[test]
+    fn install_only_on_linux() {
+        let labels: Vec<String> = setup_actions()
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect();
+        if setup::is_linux() {
+            assert_eq!(labels, ["Check setup", "Install udev rules"]);
+            assert_eq!(setup_actions()[1].1, ["setup"]);
+        } else {
+            assert_eq!(labels, ["Check setup"]);
+        }
+        assert_eq!(setup_actions()[0].1, SETUP_CHECK);
+    }
+
+    #[test]
+    fn check_without_a_probe_selection() {
+        let usb = FakeUsb::new(&[cmsis_dap("A")]);
+        assert_eq!(
+            run_setup(&usb, &mut FakeServices::new(), true),
+            (true, "Probes found: 1\nNo problems found".to_owned())
+        );
+    }
+
+    #[test]
+    fn missing_rules() {
+        let rules = TempDir::new("rules");
+        let mut services = FakeServices::new();
+        services.install.rules_dir = Some(rules.0.clone());
+        let (ok, text) = run_setup(&FakeUsb::new(&[]), &mut services, true);
+        assert!(!ok);
+        assert!(
+            text.contains("No udev rules 70-openmupp-avr.rules: run 'mupp setup'"),
+            "{text}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn install() {
+        let rules = TempDir::new("rules");
+        let mut services = FakeServices::new();
+        services.install.rules_dir = Some(rules.0.clone());
+        let (ok, text) = run_setup(&FakeUsb::new(&[]), &mut services, false);
+        assert!(ok, "{text}");
+        assert!(text.contains("The udev rules are installed"), "{text}");
+        assert_eq!(
+            run_setup(&FakeUsb::new(&[]), &mut services, true),
+            (true, "Probes found: 0\nNo problems found".to_owned())
+        );
     }
 
     #[test]
