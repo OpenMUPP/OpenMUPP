@@ -8,7 +8,8 @@ param(
 $ErrorActionPreference = "Stop"
 
 $dir = "$env:ProgramFiles\OpenMUPP"
-$machinePath = { [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";" }
+# The PATH entry of the MSI ends with a backslash
+$machinePath = { [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";" | ForEach-Object { $_.TrimEnd("\") } }
 $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\OpenMUPP"
 $log = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $msi = (Resolve-Path $Msi).Path
