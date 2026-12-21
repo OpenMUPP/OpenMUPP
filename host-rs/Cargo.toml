@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 openmupp = { path = "openmupp" }
+mupp = { path = "mupp" }
 clap = { version = "4", features = ["derive"] }
 rusb = "0.9"
 flate2 = "1"

@@ -9,7 +9,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# OpenGL (glow) needs fewer crates than wgpu. AccessKit gives the screen readers access to the window.
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+mupp.workspace = true
 openmupp.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Runs the window in the tests without a display
+egui_kittest = { version = "0.38", features = ["eframe"] }
+# The unit tests use the fakes of the library
+openmupp = { workspace = true, features = ["fake"] }
