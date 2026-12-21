@@ -5,8 +5,8 @@ This directory holds the Rust version of the host tools. The Python host tools i
 The Cargo workspace has these crates:
 
 - `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader, the AN3155 writer for the bootloader of the STM32F1 boards (over the USB serial port), the firmware update procedure, the access to the GitHub Releases (HTTPS with the TLS library of the operating system) and the host setup (the udev rules, built into the program). Its tests use a fake USB device, a fake serial port, a fake release API and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware and no network.
-- `mupp`: the command line tool. It has the commands `show`, `status`, `setup`, `switch`, `reset`, `bridge`, `jtag-mode`, `power`, `uart` and `update`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools).
-- `mupp-gui`: the graphical tool. It is a stub now.
+- `mupp`: the command line tool. It has the commands `show`, `status`, `setup`, `switch`, `reset`, `bridge`, `jtag-mode`, `power`, `uart` and `update`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools). The commands are in the library of this crate, so `mupp-gui` runs the same commands.
+- `mupp-gui`: the graphical tool, made with egui (eframe). It has the probe list, the status panel and the action buttons of the probe (personality switch, supply, bridge, UART mode and reset). The firmware panel and the setup panel come later. A worker thread does all USB access. The tests start the window without a display (`egui_kittest`).
 
 ## Known differences from the Python tools
 
@@ -21,13 +21,14 @@ The Cargo workspace has these crates:
 - When `mupp update latest` fails after the start of the write, it prints a `mupp update --file` command. This command always has `--serial` with the serial number of the probe. A path with a space or another special character is in quotes: single quotes, or double quotes on Windows. The command comes after `Run: `, without the outer single quotes of the Python tool, because these quotes look like shell quotes. The Python tool gives `--serial` only when the command line has it, and it does not quote the path.
 - When the firmware does not confirm the start of the bootloader, `mupp update` does not show `No status stage (...)` or `No reply (...)`. It waits for the bootloader, as the Python tool does.
 - `mupp update latest` refuses a release tag that is not a valid directory name (for example with a `/`). The Python tool uses the tag as it is.
+- The status panel of `mupp-gui` shows the age of the CMSIS-DAP fields (for example `read 5 s ago`). The Python GUI shows the time of the read (`read at 14:02:11`).
 - An error message for a file that `mupp update --file` cannot read has the text of the operating system, for example `Cannot read the image: No such file or directory (os error 2)`. The Python tool shows `Cannot read the image: [Errno 2] No such file or directory: 'image.bin'`.
 
 ## Build and test
 
 You need a Rust toolchain with `rustfmt` and `clippy` (for example from [rustup](https://rustup.rs)).
 
-On Linux, the tools use the libusb and the OpenSSL of the system. Install their development files and `pkg-config` (on Debian and Ubuntu: the packages `libusb-1.0-0-dev`, `libssl-dev` and `pkg-config`). Without the libusb files, the build compiles the libusb source of the `libusb1-sys` crate. Without the OpenSSL files, the build fails. On Windows, the build always links libusb statically, and HTTPS uses the TLS of Windows (SChannel).
+On Linux, the tools use the libusb and the OpenSSL of the system. Install their development files and `pkg-config` (on Debian and Ubuntu: the packages `libusb-1.0-0-dev`, `libssl-dev` and `pkg-config`). Without the libusb files, the build compiles the libusb source of the `libusb1-sys` crate. Without the OpenSSL files, the build fails. On Windows, the build always links libusb statically, and HTTPS uses the TLS of Windows (SChannel). On Linux, `mupp-gui` needs an X11 or a Wayland display and OpenGL at run time.
 
 ```sh
 cd host-rs
@@ -35,6 +36,7 @@ cargo build
 cargo test --workspace
 cargo run -p mupp -- --version
 cargo run -p mupp -- show
+cargo run -p mupp-gui
 ```
 
 CI also runs these checks:
