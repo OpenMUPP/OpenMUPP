@@ -43,6 +43,8 @@ cargo run -p mupp -- show
 cargo run -p mupp-gui
 ```
 
+The tools show the version of the workspace `Cargo.toml` (`0.1.0`). To build with another version, set `OPENMUPP_VERSION` for `cargo build`, for example `OPENMUPP_VERSION=0.16.0 cargo build --release`. The release builds do this with the release tag ([`packaging/host-rs/version.sh`](../packaging/host-rs/version.sh)).
+
 CI also runs these checks:
 
 ```sh
