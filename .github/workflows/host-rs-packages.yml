@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: host-rs packages
+
+# The packages of the Rust host tools (host-rs/): the .deb and the .rpm (nfpm), the Arch package (packaging/arch/PKGBUILD-rs)
+# and the Windows MSI (cargo-wix). Each package is installed and tested, without a probe. The artifacts
+# "host-rs-linux-packages" (.deb and .rpm) and "host-rs-msi" have the files. release.yml calls this workflow on a tag
+# and attaches the artifacts to the draft release. The version is the tag, or a development version (version.sh).
+# docs/development.md ("Packages of the Rust host tools") explains the jobs.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/host-rs-packages.yml
+      - packaging/host-rs/**
+      - packaging/arch/**
+      - packaging/linux/**
+      - host-rs/**
+      - host/src/openmupp/data/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 4
+
+jobs:
+  version-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: packaging/host-rs/version-test.sh
+
+  # The oldest supported system builds the binaries: they run with glibc 2.35 and later (Debian 12, Ubuntu 22.04)
+  build:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # version.sh reads the version from the tags
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: echo "version=$(packaging/host-rs/version.sh)" >> "$GITHUB_OUTPUT"
+      - run: rustup update stable && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev libssl-dev pkg-config
+      - name: Build
+        working-directory: host-rs
+        env:
+          OPENMUPP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cargo build --release --locked -p mupp -p mupp-gui
+          # Without pkg-config, libusb1-sys compiles its own libusb and shows no error
+          ldd target/release/mupp | grep libusb-1.0
+          test "$(target/release/mupp --version)" = "mupp $OPENMUPP_VERSION"
+      - name: nfpm
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # dpkg and rpm sort "~" before the release: 0.16.1~dev.12 is older than 0.16.1. A tag has no "-dev.".
+          VERSION="${VERSION/-dev./~dev.}"
+          export VERSION
+          for packager in deb rpm; do
+            docker run --rm -v "$PWD:/src" -w /src -e VERSION goreleaser/nfpm:v2.41.1 \
+              package --config packaging/host-rs/nfpm.yaml --packager "$packager" --target build/host-rs/
+          done
+          ls -l build/host-rs/*.deb build/host-rs/*.rpm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-rs-linux-packages
+          path: |
+            build/host-rs/*.deb
+            build/host-rs/*.rpm
+          if-no-files-found: error
+          retention-days: 30
+
+  test:
+    name: test ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:12
+          - debian:13
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - ubuntu:26.04
+          - fedora:44
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-rs-linux-packages
+          path: packages
+      # Only for the smoke test. The installation uses the package files.
+      - uses: actions/checkout@v7
+        with:
+          path: src
+          persist-credentials: false
+      # xvfb and the Mesa drivers: the smoke test starts mupp-gui on a virtual display
+      - name: Install the package
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
+            DEBIAN_FRONTEND=noninteractive apt-get install -y ./packages/*.deb xvfb xauth libgl1-mesa-dri desktop-file-utils
+          else
+            dnf upgrade -y
+            dnf install -y desktop-file-utils xorg-x11-server-Xvfb xauth mesa-dri-drivers ./packages/*.rpm
+          fi
+      - run: src/packaging/host-rs/smoke-test.sh
+        env:
+          EXPECT_VERSION: ${{ needs.build.outputs.version }}
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git rust
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # makepkg does not run as root
+      - name: makepkg
+        run: |
+          source packaging/arch/PKGBUILD-rs
+          pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}" desktop-file-utils xorg-server-xvfb xauth mesa
+          git config --global --add safe.directory '*'
+          useradd -m builder
+          chown -R builder .
+          runuser -u builder -- git config --global --add safe.directory '*'
+          cd packaging/arch
+          runuser -u builder -- makepkg --noconfirm -p PKGBUILD-rs
+          pacman -U --noconfirm ./openmupp-*.pkg.tar.zst
+      - run: EXPECT_VERSION=$(packaging/host-rs/version.sh) packaging/host-rs/smoke-test.sh
+
+  msi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup update stable && rustup default stable
+      # WiX 3 is on some runner images. This step puts it in the PATH, and gets it when it is not there.
+      - name: WiX
+        shell: pwsh
+        run: |
+          $wix = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
+          if (-not (Test-Path "$wix\candle.exe")) {
+            choco install wixtoolset --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install wixtoolset failed" }
+          }
+          if (-not (Test-Path "$wix\candle.exe")) { throw "WiX 3.14 is not in $wix" }
+          $wix >> $env:GITHUB_PATH
+      - run: cargo install cargo-wix --locked --version 0.3.9
+      - name: Build the MSI
+        shell: pwsh
+        run: packaging/host-rs/msi.ps1
+      - name: Install, test and uninstall
+        shell: pwsh
+        run: packaging/host-rs/smoke-test.ps1 (Get-Item build/host-rs/openmupp-*.msi).FullName (Get-Content build/host-rs/version)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-rs-msi
+          path: build/host-rs/openmupp-*.msi
+          if-no-files-found: error
+          retention-days: 30

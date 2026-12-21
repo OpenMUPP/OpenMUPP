@@ -4,8 +4,9 @@ name: Release
 # A tag v* builds the release images (the -cmsis-dap and the -dual preset of each board with the app-8k image),
 # writes manifest.json and makes a DRAFT GitHub Release. A person publishes the draft.
 # It also builds the sdist and the wheel of the openmupp package (host/) and publishes them to PyPI with trusted
-# publishing (environment "pypi"). The .deb and the .rpm package of linux-packages.yml go into the draft release.
-# The draft release has no Windows installer for v0.16.0: Windows users install with pipx.
+# publishing (environment "pypi"). The .deb and the .rpm package of linux-packages.yml go into the draft release, with
+# the .deb, the .rpm and the MSI of the Rust host tools (host-rs-packages.yml). The Python tools have no Windows
+# installer for v0.16.0: Windows users install with pipx.
 # A manual run (workflow_dispatch) or a pull request that changes the release files does the same without the release and
 # PyPI steps: the images and the manifest are the artifact "release", the package files the artifact "python-dist".
 # docs/development.md ("Release") explains the job.
@@ -17,6 +18,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/host-rs-packages.yml
       - tools/make_release_manifest.py
       - host/pyproject.toml
 
@@ -151,9 +153,16 @@ jobs:
     if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
     uses: ./.github/workflows/linux-packages.yml
 
+  # The packages of the Rust host tools (.deb, .rpm and MSI), next to the Python packages until the Python tools are
+  # removed: the artifacts "host-rs-linux-packages" and "host-rs-msi"
+  host-rs-packages:
+    needs: check-tag
+    if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
+    uses: ./.github/workflows/host-rs-packages.yml
+
   # Only this job has a write token. It runs no code of the repository.
   publish:
-    needs: [release, linux-packages]
+    needs: [release, linux-packages, host-rs-packages]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -166,6 +175,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: linux-packages
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-rs-linux-packages
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-rs-msi
           path: release
       - name: Make the draft release
         env:
