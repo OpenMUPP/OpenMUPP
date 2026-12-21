@@ -381,15 +381,16 @@ fn command_status<U: Usb>(
     })
 }
 
+/// `mupp setup`, with the udev rule directories of the check (None: a system without udev).
 fn command_setup<U: Usb>(
     usb: &U,
     host: &dyn InstallHost,
+    rules_dirs: Option<&[&Path]>,
     check: bool,
     output: &mut Output,
 ) -> io::Result<u8> {
     if check {
-        let dirs: Vec<&Path> = setup::RULES_SEARCH_DIRS.iter().map(Path::new).collect();
-        let result = setup::check(usb, setup::is_linux().then_some(&dirs[..]));
+        let result = setup::check(usb, rules_dirs);
         writeln!(output.out, "Probes found: {}", result.count)?;
         for problem in &result.problems {
             writeln!(output.out, "{problem}")?;
@@ -1248,7 +1249,11 @@ fn run<U: Usb, S: SerialPorts>(
     match &cli.command {
         Command::Show => command_show(usb, &cli.selection, output),
         Command::Status { json } => command_status(usb, &cli.selection, *json, output),
-        Command::Setup { check } => command_setup(usb, &SystemHost, *check, output),
+        Command::Setup { check } => {
+            let dirs: Vec<&Path> = setup::RULES_SEARCH_DIRS.iter().map(Path::new).collect();
+            let rules_dirs = setup::is_linux().then_some(&dirs[..]);
+            command_setup(usb, &SystemHost, rules_dirs, *check, output)
+        }
         Command::Switch { personality } => {
             let target = Personality::from_name(personality).expect("clap checks the name");
             command_switch(usb, &cli.selection, target, output)
@@ -1329,17 +1334,35 @@ pub fn run_arguments_with<U: Usb, S: SerialPorts>(
     if let Some(message) = check_options(&cli) {
         return (2, message.to_owned());
     }
+    capture(enumeration_timeout, |output| run(usb, &cli, output, host))
+}
+
+/// `mupp setup` (check false) or `mupp setup --check` with the installation host and the udev rule directories of the
+/// check (None: a system without udev). Gives (exit code, output) as [`run_arguments`]. For the tests of mupp-gui,
+/// which cannot install the rules as root.
+pub fn run_setup<U: Usb>(
+    usb: &U,
+    host: &dyn InstallHost,
+    rules_dirs: Option<&[&Path]>,
+    check: bool,
+) -> (u8, String) {
+    capture(Duration::ZERO, |output| {
+        command_setup(usb, host, rules_dirs, check, output)
+    })
+}
+
+/// Runs the command with one buffer for stdout and stderr. Gives (exit code, output without the white space at the
+/// start and at the end).
+fn capture(
+    enumeration_timeout: Duration,
+    command: impl FnOnce(&mut Output) -> io::Result<u8>,
+) -> (u8, String) {
     let buffer = std::cell::RefCell::new(Vec::new());
-    let code = run(
-        usb,
-        &cli,
-        &mut Output {
-            out: &mut SharedOutput(&buffer),
-            err: &mut SharedOutput(&buffer),
-            enumeration_timeout,
-        },
-        host,
-    )
+    let code = command(&mut Output {
+        out: &mut SharedOutput(&buffer),
+        err: &mut SharedOutput(&buffer),
+        enumeration_timeout,
+    })
     .expect("a write to a buffer does not fail");
     let text = String::from_utf8_lossy(&buffer.into_inner())
         .trim()
@@ -1427,6 +1450,7 @@ mod tests {
         let result = command_setup(
             &FakeUsb::new(&[]),
             &host,
+            None,
             false,
             &mut Output {
                 out: &mut out,
@@ -1907,6 +1931,29 @@ UART:          single
                 (0, "Probes found: 2\nNo problems found\n")
             );
         }
+    }
+
+    #[test]
+    fn run_setup_checks_the_given_rule_directories() {
+        let usb = FakeUsb::new(&[]);
+        let host = FakeHost {
+            code: 0,
+            runs: Default::default(),
+        };
+        assert_eq!(
+            run_setup(&usb, &host, None, true),
+            (0, "Probes found: 0\nNo problems found".to_owned())
+        );
+        let empty = std::env::temp_dir().join(format!("mupp-run-setup-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let (code, text) = run_setup(&usb, &host, Some(&[&empty]), true);
+        std::fs::remove_dir(&empty).unwrap();
+        assert_eq!(code, 1);
+        assert!(
+            text.contains("No udev rules 70-openmupp-avr.rules: run 'mupp setup'"),
+            "{text}"
+        );
+        assert!(host.runs.borrow().is_empty());
     }
 
     #[test]
