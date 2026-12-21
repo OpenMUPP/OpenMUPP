@@ -60,6 +60,51 @@ release. See docs/firmware-update.md, \"Update from the releases\".
     mupp update latest
     mupp update --check
 
+\"adapter\" shows the firmware version (DAP_Info 0x09), the board revision (board ID) and the target adapter on J4 \
+(adapter ID) of the CMSIS-DAP personality. It sends ID_DAP_Vendor4 on the command interface:
+
+    [0x84] -> response [0x84][status][board kind][board slot]
+              [adapter kind][adapter slot][allowed]
+    kind: 0 open, 1 slot, 2 fault (short), 3 free slot
+
+The firmware reads the adapter ID for this command, but the command is not a connect. \"Connect\" shows if a \
+connect would start a protocol now. Only a board with an adapter ID (OpenMUPP v1) has the command. See \
+docs/cmsis-dap.md, \"Board ID and adapter ID\".
+
+\"adapter\" also shows the target supply, the target voltage (VTREF) and the mode of the RISC-V bridge. It reads \
+them with [0x82][2] (as \"power status\") and [0x81][4] (as \"bridge status\"). With the supply off, a target \
+voltage above 1000 mV is a target with its own supply: the threshold of the firmware for an external supply. 0 mV \
+gives no result: the board has no sense, or the measurement failed. Firmware v0.13.0 sends no supply state. A board \
+or an image without the command gives a line that tells this. The read takes the fault report of the supply: the \
+next read does not show the fault again.
+
+\"vpp\" sets VPP on J4 pin 19 of OpenMUPP v1 for the hardware test, switches it off, or reads the VPP senses. The \
+script sends the vendor command ID_DAP_Vendor5 of the CMSIS-DAP personality on the command interface:
+
+    [0x85][0] off, [0x85][1][mV u16] on at mV, [0x85][2] only read
+    -> response [0x85][status][level mV u16][sense mV u16][sense2 mV u16],
+       0 = done, 1 = refused, 2 = no level in 2 s, 3 = short on pin 19
+
+The firmware accepts 5500 mV to 14700 mV. It refuses VPP when the adapter does not allow it: only adapter ID 13 \
+(12.5 V at most), ID 15 (13.5 V at most), and no adapter with the setting \"VPP without an adapter\" on. VPP stays \
+on after the script ends, until \"vpp off\", a USB reset or a suspend of the dongle. See docs/cmsis-dap.md, \"VPP \
+control\".
+
+\"vpp-setting\" stores the setting \"VPP without an adapter\" on or off, or reads it. When it is on, \"vpp\" works \
+with no adapter on J4 (pin 16 open), up to 14700 mV. It never allows VPP for an adapter fault or an unknown \
+adapter. The script sends ID_DAP_Vendor3 on the command interface:
+
+    [0x83][0] store off, [0x83][1] store on, [0x83][2] only read
+    -> response [0x83][status][setting], 0 = done, 0xFF = failed store
+
+The setting stays after a reset and a power cycle. Only a board with an adapter ID (OpenMUPP v1), with an image \
+that has the RISC-V bridge, has the command. See docs/cmsis-dap.md, \"VPP without an adapter\".
+
+\"rig\" is the host program of the factory test rig. It finds the rig and the DUT by a Ping on their serial ports, \
+writes the DUT test image with wchisp (--image), relays the frames between the rig and the DUT, and shows the log \
+lines and the result of the rig. It has no test logic. The exit code is 0 for PASS, 1 for FAIL and 2 for an error. \
+See docs/rig-protocol.md.
+
 A device with a known ID, but with strings that the tool cannot read, is reported with its bus and address. On Linux \
 this is a missing udev rule, and --id does not help: the tool cannot open the device either.";
 
