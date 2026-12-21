@@ -142,7 +142,7 @@ jobs:
           fetch-depth: 0
       - run: ci/compile-preset.sh ${{ matrix.preset }}
       # Only the files with the board, the build type and the version in the name.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.preset != 'mini-cmsis-dap-no-rv-bridge' && matrix.preset != 'weacth523-dual-hid' && !startsWith(matrix.preset, 'ydch32v307') && !startsWith(matrix.preset, 'openmuppv1')
         with:
           name: openmupp-${{ matrix.preset }}-${{ github.sha }}
