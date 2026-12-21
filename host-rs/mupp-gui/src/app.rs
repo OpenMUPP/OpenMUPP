@@ -501,14 +501,7 @@ mod tests {
         for label in ["Refresh", "Check latest", "Update", "Update from file"] {
             assert!(!enabled(&harness, label), "{label}");
         }
-        harness
-            .input_mut()
-            .viewports
-            .entry(egui::ViewportId::ROOT)
-            .or_default()
-            .events
-            .push(egui::ViewportEvent::Close);
-        harness.run_steps(2);
+        request_close(&mut harness);
         assert!(harness.query_by_label(CLOSE_NOTE).is_some());
         harness.get_by_label("OK").click();
         harness.run_steps(2);
@@ -518,6 +511,26 @@ mod tests {
             result(harness).ends_with(&format!("The probe runs firmware {V1_VERSION}"))
         });
         assert!(harness.state_mut().state.close_requested());
+    }
+
+    /// Sends a close request of the window manager and checks that the frame cancels it.
+    fn request_close(harness: &mut Harness<'static, App>) {
+        harness
+            .input_mut()
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .events
+            .push(egui::ViewportEvent::Close);
+        harness.step();
+        let commands = &harness.output().viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(
+            commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::CancelClose)),
+            "{commands:?}"
+        );
+        harness.step();
     }
 
     /// The window on probe A, with the fake installation into an empty udev rule directory, and exit code code of
@@ -618,14 +631,7 @@ mod tests {
         ] {
             assert!(!enabled(&harness, label), "{label}");
         }
-        harness
-            .input_mut()
-            .viewports
-            .entry(egui::ViewportId::ROOT)
-            .or_default()
-            .events
-            .push(egui::ViewportEvent::Close);
-        harness.run_steps(2);
+        request_close(&mut harness);
         assert!(harness.query_by_label(SETUP_CLOSE_NOTE).is_some());
         harness.get_by_label("OK").click();
         harness.run_steps(2);
