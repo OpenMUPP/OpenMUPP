@@ -174,6 +174,8 @@ pub fn port_info(device: &str) -> PortInfo {
     }
 }
 
+/// The serial ports of a [`World`]. A clone shares the port and the state.
+#[derive(Clone)]
 pub struct WorldPorts {
     state: Arc<Mutex<State>>,
     dfu: bool,
