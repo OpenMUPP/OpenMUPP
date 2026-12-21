@@ -207,22 +207,22 @@ fn discover<H: RigHost>(
             .map_err(|error| RigError(format!("cannot open {}: {error}", info.device)))?;
         let mut link = Link::new(port, &info.device);
         let role = ping(&mut link, sequence, timeout)?;
-        if let Some(role) = role.filter(|role| wanted.contains(role)) {
-            if link_of(links, role).is_none() {
-                links.push((role, link));
-                continue;
-            }
+        if let Some(role) = role.filter(|role| wanted.contains(role))
+            && link_of(links, role).is_none()
+        {
+            links.push((role, link));
+            continue;
         }
         // The port closes when it drops
-        if let Some(role) = role {
-            if let Some(found) = link_of(links, role) {
-                return Err(RigError(format!(
-                    "more than one {} serial port: {} and {}",
-                    role.name(),
-                    found.path,
-                    info.device
-                )));
-            }
+        if let Some(role) = role
+            && let Some(found) = link_of(links, role)
+        {
+            return Err(RigError(format!(
+                "more than one {} serial port: {} and {}",
+                role.name(),
+                found.path,
+                info.device
+            )));
         }
     }
     Ok(())
@@ -312,10 +312,10 @@ fn relay<H: RigHost>(
                 Endpoint::Rig => {}
             }
         }
-        if let Some(frame) = dut.poll()? {
-            if frame.destination == Endpoint::Rig {
-                rig.send(&frame)?;
-            }
+        if let Some(frame) = dut.poll()?
+            && frame.destination == Endpoint::Rig
+        {
+            rig.send(&frame)?;
         }
     }
 }
