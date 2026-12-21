@@ -3,10 +3,11 @@
 //! claim of an interface.
 //!
 //! The functions use the [`Usb`] and [`UsbDevice`] traits. [`LibUsb`] implements them with libusb, and
-//! [`fake::FakeUsb`] implements them for the tests. Port of `host/src/openmupp/usb.py`.
+//! `fake::FakeUsb` implements them for the tests. Port of `host/src/openmupp/usb.py`.
 
 mod libusb;
 
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 pub use libusb::{LibUsb, LibUsbDevice};

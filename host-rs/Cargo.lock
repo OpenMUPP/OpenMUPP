@@ -453,6 +453,7 @@ name = "openmupp"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "openmupp",
  "rusb",
  "serde_json",
  "serialport",

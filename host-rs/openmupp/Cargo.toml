@@ -19,9 +19,15 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 [target.'cfg(windows)'.dependencies]
 rusb = { workspace = true, features = ["vendored"] }
 
+[features]
+# Test fakes (USB, serial port, release API), for the tests of other crates
+fake = []
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 # Unpacks the test images in host/tests/data
 flate2.workspace = true
+# The integration tests in tests/ use the fakes
+openmupp = { path = ".", features = ["fake"] }

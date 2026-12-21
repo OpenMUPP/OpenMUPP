@@ -7,11 +7,12 @@
 //! personalities of the probe. [`download`] puts the image in the cache directory and checks its size and its SHA-256.
 //!
 //! The functions get the HTTP access through the [`Fetch`] trait. [`GitHub`] uses HTTPS with the TLS library of the
-//! operating system (native-tls), [`fake::FakeGitHub`] is a fake API for the tests.
+//! operating system (native-tls), `fake::FakeGitHub` is a fake API for the tests.
 //!
 //! The environment variable GITHUB_TOKEN gives access to a draft release, for the test of a release before a person
 //! publishes it.
 
+#[cfg(any(test, feature = "fake"))]
 pub mod fake;
 
 use serde_json::Value;

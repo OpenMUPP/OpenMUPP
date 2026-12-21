@@ -20,3 +20,5 @@ workspace = true
 flate2.workspace = true
 # Builds the manifest of the fake release API
 serde_json = "1"
+# The unit tests use the fakes of the library
+openmupp = { workspace = true, features = ["fake"] }
