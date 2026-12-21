@@ -6,7 +6,7 @@ The Cargo workspace has these crates:
 
 - `openmupp`: the library that the tools use. It has the USB access, the identity request, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader, the AN3155 writer for the bootloader of the STM32F1 boards (over the USB serial port), the firmware update procedure, the access to the GitHub Releases (HTTPS with the TLS library of the operating system) and the host setup (the udev rules, built into the program). Its tests use a fake USB device, a fake serial port, a fake release API and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware and no network.
 - `mupp`: the command line tool. It has the commands `show`, `status`, `setup`, `switch`, `reset`, `bridge`, `jtag-mode`, `power`, `uart` and `update`, with the same options, output and exit codes as the Python `mupp`, with the [known differences](#known-differences-from-the-python-tools). The commands are in the library of this crate, so `mupp-gui` runs the same commands.
-- `mupp-gui`: the graphical tool, made with egui (eframe). It has the probe list, the status panel and the action buttons of the probe (personality switch, supply, bridge, UART mode and reset). The firmware panel and the setup panel come later. A worker thread does all USB access. The tests start the window without a display (`egui_kittest`).
+- `mupp-gui`: the graphical tool, made with egui (eframe). It has the probe list, the status panel, the action buttons of the probe (personality switch, supply, bridge, UART mode and reset) and the firmware panel (check of the latest release, update from the latest release or from a file, with progress). The setup panel comes later. A worker thread does all USB access. The tests start the window without a display (`egui_kittest`).
 
 ## Known differences from the Python tools
 
@@ -22,6 +22,8 @@ The Cargo workspace has these crates:
 - When the firmware does not confirm the start of the bootloader, `mupp update` does not show `No status stage (...)` or `No reply (...)`. It waits for the bootloader, as the Python tool does.
 - `mupp update latest` refuses a release tag that is not a valid directory name (for example with a `/`). The Python tool uses the tag as it is.
 - The status panel of `mupp-gui` shows the age of the CMSIS-DAP fields (for example `read 5 s ago`). The Python GUI shows the time of the read (`read at 14:02:11`).
+- The firmware panel of `mupp-gui` has a text field for the path of the image file. The Python GUI opens a file dialog. egui has no file dialog, and a dialog crate adds many dependencies.
+- After a failed update from a file, `mupp-gui` shows the terminal command with the quotes of `mupp update latest`: single quotes, or double quotes on Windows. The Python GUI always uses double quotes.
 - An error message for a file that `mupp update --file` cannot read has the text of the operating system, for example `Cannot read the image: No such file or directory (os error 2)`. The Python tool shows `Cannot read the image: [Errno 2] No such file or directory: 'image.bin'`.
 
 ## Build and test

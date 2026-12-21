@@ -4,7 +4,9 @@
 
 use crate::actions::run_action;
 use crate::poll::{Row, poll};
+use crate::services::Services;
 use crate::state::Request;
+use openmupp::update::Step;
 use openmupp::usb::Usb;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
@@ -20,6 +22,8 @@ pub enum Reply {
     Probes(Vec<Row>, String),
     /// The result of an action: ok and the output of mupp.
     Done(bool, String),
+    /// The progress of an update: (step, bytes done, bytes total) as [`openmupp::update::Context::progress`].
+    Progress(Step, usize, usize),
 }
 
 /// The handle of the worker thread. A drop stops the thread and waits for the end of the running action.
@@ -30,8 +34,13 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Starts the thread on usb. It calls notify after each reply, so that the window shows it.
-    pub fn start<U: Usb + Send + 'static>(usb: U, notify: impl Fn() + Send + 'static) -> Worker {
+    /// Starts the thread on usb, with the services for an update. It calls notify after each reply, so that the window
+    /// shows it.
+    pub fn start<U: Usb + Send + 'static, S: Services>(
+        usb: U,
+        mut services: S,
+        notify: impl Fn() + Send + 'static,
+    ) -> Worker {
         let (request_sender, requests) = mpsc::channel();
         let (reply_sender, replies) = mpsc::channel();
         let thread = thread::spawn(move || {
@@ -49,7 +58,13 @@ impl Worker {
                 match requests.recv_timeout(POLL_INTERVAL) {
                     Ok(Request::Refresh(serial)) => dap_serial = Some(serial),
                     Ok(Request::Run { serial, arguments }) => {
-                        let (ok, text) = run_action(&usb, Some(&serial), &arguments);
+                        let (ok, text) = run_action(
+                            &usb,
+                            &mut services,
+                            Some(&serial),
+                            &arguments,
+                            &mut |step, done, total| send(Reply::Progress(step, done, total)),
+                        );
                         send(Reply::Done(ok, text));
                         // Read the fields again after the action
                         dap_serial = Some(serial);
@@ -91,6 +106,7 @@ impl Drop for Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::FakeServices;
     use crate::test_data::cmsis_dap;
     use openmupp::usb::fake::{Call, FakeUsb};
     use std::time::Instant;
@@ -119,7 +135,11 @@ mod tests {
     #[test]
     fn polls_without_a_claim_and_reads_on_request() {
         let device = cmsis_dap("A");
-        let worker = Worker::start(FakeUsb::new(std::slice::from_ref(&device)), || {});
+        let worker = Worker::start(
+            FakeUsb::new(std::slice::from_ref(&device)),
+            FakeServices::new(),
+            || {},
+        );
         // Two timer polls
         let mut polls = 0;
         wait_for(&worker, |reply| {
@@ -145,7 +165,11 @@ mod tests {
     #[test]
     fn action_then_read() {
         let device = cmsis_dap("A");
-        let worker = Worker::start(FakeUsb::new(std::slice::from_ref(&device)), || {});
+        let worker = Worker::start(
+            FakeUsb::new(std::slice::from_ref(&device)),
+            FakeServices::new(),
+            || {},
+        );
         let arguments = vec!["uart".to_owned(), "status".to_owned()];
         worker.send(Request::Run {
             serial: "A".to_owned(),
@@ -162,7 +186,7 @@ mod tests {
     fn plug_and_unplug() {
         let usb = FakeUsb::new(&[]);
         let handle = usb.handle();
-        let worker = Worker::start(usb, || {});
+        let worker = Worker::start(usb, FakeServices::new(), || {});
         wait_for(
             &worker,
             |reply| matches!(reply, Reply::Probes(_, message) if message == "No probe found"),

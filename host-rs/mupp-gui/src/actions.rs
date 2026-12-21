@@ -3,6 +3,8 @@
 //!
 //! An action runs the mupp command, so the GUI has the same checks, waits and messages as the command line.
 
+use crate::services::{Progress, Services};
+use mupp::quote_word;
 use openmupp::probe::{Status, status_text};
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
@@ -51,11 +53,70 @@ pub fn actions(status: &Status) -> Vec<(String, Arguments)> {
     result
 }
 
+/// The mupp arguments that update the probe from the image at path, or from the latest release without a path.
+///
+/// board is the board from an earlier identity of the probe. The STM32F1 bootloader cannot tell its board, so the
+/// arguments give it when the probe runs the bootloader.
+pub fn update_arguments(in_bootloader: bool, board: Option<&str>, path: Option<&str>) -> Arguments {
+    let mut result = match path {
+        Some(path) => arguments(&["update", "--file", path]),
+        None => arguments(&["update", "latest"]),
+    };
+    if let (true, Some(board)) = (in_bootloader, board) {
+        result.extend(arguments(&["--board", board]));
+    }
+    result
+}
+
+/// True when the probe can tell its board and personalities, which "update latest" and "update --check" need.
+pub fn can_read_release(status: &Status) -> bool {
+    let active = status.personality.as_str();
+    active != Personality::Bootloader.name() && active != UNKNOWN
+}
+
+/// The mupp command line that does the same as [`run_action`], for a terminal.
+pub fn command_text(serial: &str, arguments: &[String]) -> String {
+    let words = ["--serial", serial]
+        .into_iter()
+        .chain(arguments.iter().map(String::as_str));
+    std::iter::once("mupp".to_owned())
+        .chain(words.map(quote_word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The terminal command that completes a failed "update --file" on the probe in the bootloader, or None.
+///
+/// The STM32F1 bootloader cannot tell its board, so the command gives --board when board is known. For "update
+/// latest", the message of mupp names the downloaded file and the serial number: None.
+pub fn recovery_command(serial: &str, arguments: &[String], board: Option<&str>) -> Option<String> {
+    let [update, file, path, ..] = arguments else {
+        return None;
+    };
+    if update != "update" || file != "--file" {
+        return None;
+    }
+    Some(command_text(
+        serial,
+        &update_arguments(true, board, Some(path)),
+    ))
+}
+
 /// (ok, text): runs `mupp --serial <serial> <arguments>` and gives its output. serial None selects no probe.
-pub fn run_action<U: Usb>(usb: &U, serial: Option<&str>, arguments: &[String]) -> (bool, String) {
+/// progress gets the steps of an update.
+pub fn run_action<U: Usb, S: Services>(
+    usb: &U,
+    services: &mut S,
+    serial: Option<&str>,
+    arguments: &[String],
+    progress: Progress<'_>,
+) -> (bool, String) {
     let mut words: Vec<&str> = serial.map_or_else(Vec::new, |serial| vec!["--serial", serial]);
     words.extend(arguments.iter().map(String::as_str));
-    let (code, text) = mupp::run_arguments(usb, &words);
+    let timeout = services.timeout();
+    let (code, text) = services.with_host(progress, |host| {
+        mupp::run_arguments_with(usb, &words, host, timeout)
+    });
     (code == 0, text)
 }
 
@@ -73,9 +134,22 @@ pub fn status_lines(status: &Status, fault: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::FakeServices;
     use crate::poll::poll;
-    use crate::test_data::{IDENTITY_REPLY, cmsis_dap};
+    use crate::test_data::{IDENTITY_REPLY, cmsis_dap, image_file, v1_image};
+    use openmupp::update::Step;
+    use openmupp::update::fake::{SERIAL, World};
     use openmupp::usb::fake::{FakeDevice, FakeUsb};
+
+    fn run<U: Usb>(usb: &U, serial: Option<&str>, words: &[&str]) -> (bool, String) {
+        run_action(
+            usb,
+            &mut FakeServices::new(),
+            serial,
+            &arguments(words),
+            &mut |_, _, _| {},
+        )
+    }
 
     fn labels(device: FakeDevice, dap_serial: Option<&str>) -> Vec<String> {
         let (rows, _) = poll(&FakeUsb::new(&[device]), dap_serial);
@@ -143,7 +217,7 @@ mod tests {
         let device = cmsis_dap("A");
         let usb = FakeUsb::new(std::slice::from_ref(&device));
         assert_eq!(
-            run_action(&usb, Some("A"), &arguments(&["uart", "status"])),
+            run(&usb, Some("A"), &["uart", "status"]),
             (true, "UART mode: single wire".to_owned())
         );
         assert_eq!(device.writes().last().unwrap(), &[0x86, 0x02]);
@@ -152,9 +226,88 @@ mod tests {
     #[test]
     fn failed_action() {
         assert_eq!(
-            run_action(&FakeUsb::new(&[]), Some("A"), &arguments(&["reset"])),
+            run(&FakeUsb::new(&[]), Some("A"), &["reset"]),
             (false, "No dongle found".to_owned())
         );
+    }
+
+    #[test]
+    fn update_arguments_give_the_board_to_the_bootloader() {
+        assert_eq!(
+            update_arguments(false, Some("mini"), None),
+            ["update", "latest"]
+        );
+        assert_eq!(
+            update_arguments(false, Some("mini"), Some("a.bin")),
+            ["update", "--file", "a.bin"]
+        );
+        assert_eq!(
+            update_arguments(true, Some("mini"), Some("a.bin")),
+            ["update", "--file", "a.bin", "--board", "mini"]
+        );
+        assert_eq!(
+            update_arguments(true, None, Some("a.bin")),
+            ["update", "--file", "a.bin"]
+        );
+    }
+
+    #[test]
+    fn release_needs_the_firmware() {
+        let status = |personality: &str| Status {
+            personality: personality.to_owned(),
+            ..Status::default()
+        };
+        assert!(can_read_release(&status("cmsis-dap")));
+        assert!(!can_read_release(&status("bootloader")));
+        assert!(!can_read_release(&status(UNKNOWN)));
+    }
+
+    #[test]
+    fn command_text_quotes_a_path_with_spaces() {
+        let quoted = if cfg!(windows) {
+            "\"my image.bin\""
+        } else {
+            "'my image.bin'"
+        };
+        assert_eq!(
+            command_text("A", &arguments(&["update", "--file", "my image.bin"])),
+            format!("mupp --serial A update --file {quoted}")
+        );
+    }
+
+    #[test]
+    fn recovery_command_of_an_update_from_a_file() {
+        let file = arguments(&["update", "--file", "a.bin"]);
+        assert_eq!(
+            recovery_command("A", &file, Some("mini")).as_deref(),
+            Some("mupp --serial A update --file a.bin --board mini")
+        );
+        assert_eq!(
+            recovery_command("A", &file, None).as_deref(),
+            Some("mupp --serial A update --file a.bin")
+        );
+        assert_eq!(
+            recovery_command("A", &arguments(&["update", "latest"]), Some("mini")),
+            None
+        );
+    }
+
+    #[test]
+    fn update_from_a_file_reports_the_progress() {
+        let world = World::new("openmuppv1");
+        let (_dir, path) = image_file(&v1_image());
+        let mut steps = Vec::new();
+        let (ok, text) = run_action(
+            &world,
+            &mut FakeServices::with_ports(world.ports()),
+            Some(SERIAL),
+            &arguments(&["update", "--file", &path]),
+            &mut |step, _, _| steps.push(step),
+        );
+        assert!(ok, "{text}");
+        assert!(text.contains("The probe runs firmware"), "{text}");
+        assert_eq!(steps.first(), Some(&Step::Check));
+        assert_eq!(steps.last(), Some(&Step::Version));
     }
 
     #[test]
