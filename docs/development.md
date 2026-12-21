@@ -209,6 +209,7 @@ The jobs:
 - `host-package` (GitHub only): runs `pytest` on the package `openmupp` on Linux and on Windows, with Python 3.9 and the latest Python 3. It also builds the wheel.
 - The workflow `.github/workflows/linux-packages.yml` (GitHub only) builds and tests the Linux packages. See [Linux packages](#linux-packages).
 - The workflow `.github/workflows/windows-installer.yml` (GitHub only) builds and tests the Windows installer. See [Windows installer](#windows-installer).
+- The workflow `.github/workflows/host-rs-packages.yml` (GitHub only) builds and tests the packages of the Rust host tools. See [Packages of the Rust host tools](#packages-of-the-rust-host-tools).
 - The workflow `.github/workflows/host-rs.yml` (GitHub only) checks the Rust host tools in `host-rs/` (see [host-rs/README.md](../host-rs/README.md)). It runs on pushes to `dev`, on tags and on pull requests, and each week to find new advisories:
   - `fmt`: `cargo fmt --check`.
   - `test`: `cargo clippy` with `-D warnings`, `cargo test` and `mupp --version`, on Linux and on Windows. On Linux, the job installs `libusb-1.0-0-dev`, `libssl-dev` and `pkg-config`, so that the build links the system libusb and the system OpenSSL. Then `ldd` makes sure that `mupp` uses the system libusb.
@@ -286,8 +287,9 @@ It does these steps:
    On a tag, the job fails when the package version is not the tag.
 5. The job `linux-packages` runs the workflow `linux-packages.yml` (see [Linux packages](#linux-packages)). On a tag, it fails when the package version is not the tag.
    The draft release also gets the `.deb` and the `.rpm` package.
-   The release has no Windows installer for v0.16.0. The workflow `windows-installer.yml` still runs in pull requests (see [Windows installer](#windows-installer)).
-6. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
+   The release has no Windows installer of the Python tools for v0.16.0. The workflow `windows-installer.yml` still runs in pull requests (see [Windows installer](#windows-installer)).
+6. The job `host-rs-packages` runs the workflow `host-rs-packages.yml` (see [Packages of the Rust host tools](#packages-of-the-rust-host-tools)). The draft release also gets the `.deb`, the `.rpm` and the MSI of the Rust tools. On a tag, their version is the tag.
+7. The job `pypi` uploads the sdist and the wheel to PyPI after the draft release.
    It uses PyPI trusted publishing: PyPI accepts a short-lived token from GitHub, so the repository keeps no PyPI token.
    The job runs in the GitHub environment `pypi`.
 
@@ -439,6 +441,44 @@ The job `installer` runs on `windows-latest`. It builds the installer, then `smo
 It keeps the installer as the artifact `windows-installer` for 30 days.
 The tests with a probe are hardware tests.
 To build the installer on your computer, install Python 3.12 and Inno Setup 6, then run `packaging/windows/build.ps1` in the root of the repository.
+
+### Packages of the Rust host tools
+
+The Rust host tools in `host-rs/` have their own packages, in the workflow `.github/workflows/host-rs-packages.yml`.
+They come next to the Python packages until the Python tools are removed.
+The files:
+
+| File | Purpose |
+|---|---|
+| `packaging/host-rs/version.sh` | Prints the version from the Git tags. `version-test.sh` tests it. |
+| `packaging/host-rs/nfpm.yaml` | The nfpm configuration of the `.deb` and the `.rpm` package. It reuses the udev rules, the `.desktop` file, the icon and `udev-reload.sh` of the Python packages. |
+| `packaging/host-rs/smoke-test.sh` | The test of an installed Linux package, without a probe. |
+| `packaging/arch/PKGBUILD-rs` | The Arch Linux package. It builds with `cargo`. Use it with `makepkg -p PKGBUILD-rs`. |
+| `host-rs/mupp/wix/main.wxs` | The WiX 3 source of the MSI, for `cargo wix`. |
+| `packaging/host-rs/msi.ps1` | Builds the binaries and the MSI. It writes `build/host-rs/openmupp-<version>-x86_64.msi` and `build/host-rs/version`. |
+| `packaging/host-rs/smoke-test.ps1` | The test of the MSI, without a probe: silent installation, checks, silent uninstallation. |
+
+The binaries take their version from the environment variable `OPENMUPP_VERSION` at build time (see `openmupp::VERSION`).
+Without it, the version is the one of the workspace `Cargo.toml` (`0.1.0`).
+`version.sh` gives the value. On a tag build, it is the tag without `v`.
+Otherwise, it is the next patch version with `-dev.<commits since the last tag>+g<commit>`, for example `0.16.1-dev.12+g1234abc`.
+In the `.deb` and the `.rpm`, `-dev.` becomes `~dev.`, so that dpkg and rpm sort the development version before the release.
+The MSI has the numeric version `0.16.1.12`, or `0.16.0` for a release.
+
+The workflow runs on a pull request that changes `host-rs/`, `packaging/` or the workflow. `release.yml` calls it on a tag.
+It has these jobs:
+
+- `version-test`: runs `version-test.sh`.
+- `build`: builds `mupp` and `mupp-gui` on Ubuntu 22.04, so that the binaries run with the glibc of Debian 12 and Ubuntu 22.04. It checks that `mupp` uses the libusb of the system and shows the version. Then nfpm makes the `.deb` and the `.rpm`. They are the artifact `host-rs-linux-packages`.
+- `test`: sets up the packages on Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04, and Fedora 44. Then `smoke-test.sh` checks the files and the version, runs `mupp setup --check`, and starts `mupp-gui` on a virtual display (Xvfb) for 10 seconds.
+- `arch`: runs `makepkg` with `PKGBUILD-rs` in a container of Arch Linux, sets up the package and runs `smoke-test.sh`.
+- `msi`: on `windows-latest`, `msi.ps1` builds the MSI with `cargo-wix` (artifact `host-rs-msi`). Then `smoke-test.ps1` does a silent installation, checks the files, the `PATH` entry and the Start menu entries, runs `mupp --version`, does a silent uninstallation and checks that nothing is left. The test does not start the GUI, because the runner has no display with OpenGL.
+
+On Windows, libusb is linked into the programs (`rusb` feature `vendored`) and HTTPS uses SChannel. On Linux, the packages depend on the system libusb and OpenSSL.
+The MSI is not signed, so Windows SmartScreen shows a warning. [host-rs/README.md](../host-rs/README.md#windows-smartscreen) tells users how to continue.
+
+To build the MSI on your computer, get WiX Toolset 3 and `cargo-wix` (`cargo install cargo-wix --locked`), then run `packaging/host-rs/msi.ps1` in the root of the repository.
+To build the `.deb` and the `.rpm`, build the binaries as in the workflow, then run nfpm as in the comment of `nfpm.yaml`.
 
 ### PyPI setup
 
