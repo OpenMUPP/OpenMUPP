@@ -744,19 +744,21 @@ fn command_uart<U: Usb>(
 }
 
 /// The host services of "update": the release API, the cache directory (None: [`releases::cache_dir`]), the serial
-/// ports, the sleep, and whether stdout is a terminal (for the percentage).
-struct UpdateHost<'a, S> {
-    releases: &'a dyn Fetch,
-    cache: Option<PathBuf>,
-    ports: S,
-    sleep: &'a mut dyn FnMut(Duration),
-    tty: bool,
+/// ports, the sleep, whether stdout is a terminal (for the percentage), and a progress callback that gets the steps
+/// of [`updater::Context::progress`] (for the GUI).
+pub struct UpdateHost<'a, S> {
+    pub releases: &'a dyn Fetch,
+    pub cache: Option<PathBuf>,
+    pub ports: S,
+    pub sleep: &'a mut dyn FnMut(Duration),
+    pub tty: bool,
+    pub progress: Option<&'a mut dyn FnMut(Step, usize, usize)>,
 }
 
 /// A text as one word of a command line: shell quotes, or double quotes on Windows (cmd and PowerShell). Limit: in
 /// double quotes, PowerShell expands `$name` and cmd expands `%NAME%`. Such paths are rare; quote for each shell if
 /// they occur.
-fn quote_word(text: &str) -> String {
+pub fn quote_word(text: &str) -> String {
     if !cfg!(windows) {
         return setup::shell_quote(text);
     }
@@ -771,7 +773,8 @@ fn quote_word(text: &str) -> String {
     }
 }
 
-fn step_text(step: Step) -> &'static str {
+/// The text of an update step in the output.
+pub fn step_text(step: Step) -> &'static str {
     match step {
         Step::Check => "Checking the image",
         Step::Bootloader => "Starting the bootloader",
@@ -920,11 +923,15 @@ fn command_update<U: Usb, S: SerialPorts>(
         }
     };
     let tty = host.tty;
+    let mut observer = host.progress;
     // True while the percentage line has no newline
     let mut open_line = false;
     let mut write_error = None;
     let out = &mut *output.out;
     let mut progress = |step: Step, done: usize, total: usize| {
+        if let Some(observer) = &mut observer {
+            observer(step, done, total);
+        }
         let result = if step != Step::Write {
             writeln!(out, "{} ...", step_text(step))
         } else if done == 0 {
@@ -1048,14 +1055,6 @@ impl Write for SharedOutput<'_> {
 /// Runs `mupp <arguments>` on usb and gives (exit code, output). The output has stdout and stderr together, without
 /// the white space at the start and at the end. A bad command line gives exit code 2 and the message of the parser.
 pub fn run_arguments<U: Usb>(usb: &U, arguments: &[&str]) -> (u8, String) {
-    let cli = match Cli::try_parse_from(std::iter::once("mupp").chain(arguments.iter().copied())) {
-        Ok(cli) => cli,
-        Err(error) => return (2, error.to_string().trim_end().to_owned()),
-    };
-    if let Some(message) = check_options(&cli) {
-        return (2, message.to_owned());
-    }
-    let buffer = std::cell::RefCell::new(Vec::new());
     let github = GitHub::new();
     let mut sleep = std::thread::sleep;
     let host = UpdateHost {
@@ -1064,14 +1063,33 @@ pub fn run_arguments<U: Usb>(usb: &U, arguments: &[&str]) -> (u8, String) {
         ports: SystemPorts,
         sleep: &mut sleep,
         tty: false,
+        progress: None,
     };
+    run_arguments_with(usb, arguments, host, ENUMERATION_TIMEOUT)
+}
+
+/// [`run_arguments`] with the host services of "update" and the timeout of each wait for the probe.
+pub fn run_arguments_with<U: Usb, S: SerialPorts>(
+    usb: &U,
+    arguments: &[&str],
+    host: UpdateHost<S>,
+    enumeration_timeout: Duration,
+) -> (u8, String) {
+    let cli = match Cli::try_parse_from(std::iter::once("mupp").chain(arguments.iter().copied())) {
+        Ok(cli) => cli,
+        Err(error) => return (2, error.to_string().trim_end().to_owned()),
+    };
+    if let Some(message) = check_options(&cli) {
+        return (2, message.to_owned());
+    }
+    let buffer = std::cell::RefCell::new(Vec::new());
     let code = run(
         usb,
         &cli,
         &mut Output {
             out: &mut SharedOutput(&buffer),
             err: &mut SharedOutput(&buffer),
-            enumeration_timeout: ENUMERATION_TIMEOUT,
+            enumeration_timeout,
         },
         host,
     )
@@ -1100,6 +1118,7 @@ pub fn main() -> ExitCode {
         ports: SystemPorts,
         sleep: &mut sleep,
         tty,
+        progress: None,
     };
     match run(
         &LibUsb::new(),
@@ -1334,6 +1353,7 @@ mod tests {
             ports,
             sleep: &mut sleep,
             tty: false,
+            progress: None,
         };
         let code = run(
             usb,
@@ -2445,6 +2465,35 @@ UART:          single
                 )
             );
             assert_eq!(world.dfu.as_ref().unwrap().boot().flash[..total], v1_data());
+        }
+
+        #[test]
+        fn run_with_reports_the_progress() {
+            let world = World::new("openmuppv1");
+            let (_dir, path) = write_image(&v1_data());
+            let mut steps = Vec::new();
+            let mut sleep = |_| {};
+            let mut progress = |step, done, total| steps.push((step, done, total));
+            let host = UpdateHost {
+                releases: &FakeGitHub::standard(),
+                cache: None,
+                ports: world.ports(),
+                sleep: &mut sleep,
+                tty: false,
+                progress: Some(&mut progress),
+            };
+            let (code, text) = run_arguments_with(
+                &world,
+                &["--serial", SERIAL, "update", "--file", &path],
+                host,
+                Duration::from_millis(50),
+            );
+            assert_eq!(code, 0, "{text}");
+            assert!(text.ends_with(&format!("The probe runs firmware {V1_VERSION}")));
+            let total = v1_data().len();
+            assert_eq!(steps.first(), Some(&(Step::Check, 0, 0)));
+            assert!(steps.contains(&(Step::Write, total, total)));
+            assert_eq!(steps.last(), Some(&(Step::Version, 0, 0)));
         }
 
         #[test]
