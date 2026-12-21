@@ -58,6 +58,9 @@
                     <Component Id='mupp' Guid='*'>
                         <File Id='muppexe' Name='mupp.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\mupp.exe' KeyPath='yes'/>
                     </Component>
+                    <Component Id='fontlicenses' Guid='*'>
+                        <File Id='fontlicensesfile' Name='FONT-LICENSES.txt' DiskId='1' Source='wix\FONT-LICENSES.txt' KeyPath='yes'/>
+                    </Component>
                     <Component Id='muppgui' Guid='*'>
                         <File Id='muppguiexe' Name='mupp-gui.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\mupp-gui.exe' KeyPath='yes'/>
                     </Component>
@@ -81,7 +84,7 @@
         <Feature
             Id='Binaries'
             Title='Application'
-            Description='Installs mupp, mupp-gui and the Start menu entries.'
+            Description='Installs mupp, mupp-gui, the font licenses and the Start menu entries.'
             Level='1'
             ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
@@ -89,6 +92,7 @@
             Absent='disallow'>
             <ComponentRef Id='mupp'/>
             <ComponentRef Id='muppgui'/>
+            <ComponentRef Id='fontlicenses'/>
             <ComponentRef Id='StartMenu'/>
 
             <Feature

@@ -17,7 +17,7 @@ $msi = (Resolve-Path $Msi).Path
 $run = Start-Process -Wait -PassThru -FilePath msiexec.exe -ArgumentList "/i", "`"$msi`"", "/qn", "/norestart", "/l*v", "`"$log\install.log`""
 if ($run.ExitCode -ne 0) { throw "the installation stopped with exit code $($run.ExitCode)" }
 
-foreach ($file in "mupp.exe", "mupp-gui.exe") {
+foreach ($file in "mupp.exe", "mupp-gui.exe", "FONT-LICENSES.txt") {
     if (-not (Test-Path "$dir\$file")) { throw "$file is missing" }
 }
 if (-not ((& $machinePath) -contains $dir)) { throw "the folder is not in the PATH" }
