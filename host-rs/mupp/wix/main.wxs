@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!--
-  WiX 3 source of the MSI with mupp.exe and mupp-gui.exe. "cargo wix -p mupp --no-build --install-version <version>"
+  WiX 3 source of the MSI with mupp.exe and mupp-gui.exe. "cargo wix" with the options of msi.ps1
   builds it (packaging/host-rs/msi.ps1). It follows the template of cargo-wix, with the second program, the Start menu
   entries and no license dialog. cargo-wix sets Version and CargoTargetBinDir. The workspace holds both programs in the
   same directory target\release.

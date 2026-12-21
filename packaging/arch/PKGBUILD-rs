@@ -12,8 +12,8 @@ pkgdesc="Host tools of the OpenMUPP debug probe: mupp, mupp-gui and the udev rul
 arch=(x86_64 aarch64)
 url="https://github.com/OpenMUPP/OpenMUPP"
 license=(GPL-3.0-or-later)
-# libxkbcommon and libglvnd: mupp-gui loads them at run time
-depends=(gcc-libs glibc libusb openssl libxkbcommon libglvnd)
+# The window system and graphics libraries: mupp-gui loads them at run time
+depends=(gcc-libs glibc libusb openssl libglvnd libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11)
 makedepends=(cargo git pkgconf)
 
 # The root of the checkout
