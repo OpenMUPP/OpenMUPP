@@ -15,7 +15,9 @@ pub const DAP_INFO_FIRMWARE_VERSION: u8 = 0x09;
 pub const DAP_VENDOR0: u8 = 0x80;
 pub const DAP_VENDOR1: u8 = 0x81;
 pub const DAP_VENDOR2: u8 = 0x82;
+pub const DAP_VENDOR3: u8 = 0x83;
 pub const DAP_VENDOR4: u8 = 0x84;
+pub const DAP_VENDOR5: u8 = 0x85;
 pub const DAP_VENDOR6: u8 = 0x86;
 pub const DAP_VENDOR7: u8 = 0x87;
 /// The switch command of the Versaloon personality.
@@ -34,6 +36,26 @@ pub const BRIDGE_MODES: &[(&str, u8)] = &[
 /// The operations of ID_DAP_Vendor2 by name.
 pub const POWER_OPS: &[(&str, u8)] = &[("off", 0), ("on", 1), ("status", 2)];
 /// The operations of ID_DAP_Vendor6 by name.
+/// The operations of ID_DAP_Vendor3, "VPP without an adapter".
+pub const VPP_SETTING_OPS: &[(&str, u8)] = &[("off", 0), ("on", 1), ("status", 2)];
+/// The operations of ID_DAP_Vendor5.
+pub const VPP_OPS: &[(&str, u8)] = &[("off", 0), ("on", 1), ("status", 2)];
+/// The status codes of ID_DAP_Vendor5.
+const VPP_REFUSED: u8 = 1;
+const VPP_NO_LEVEL: u8 = 2;
+const VPP_TARGET_FAULT: u8 = 3;
+/// A switch-on of VPP waits up to 2 s for the level.
+pub const VPP_TIMEOUT_MS: u32 = 3000;
+/// TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal.
+const TARGET_SUPPLY_MV: u16 = 1000;
+/// The board revisions that the firmware knows, by board ID slot.
+fn board_revision(slot: u8) -> Option<&'static str> {
+    match slot {
+        1 => Some("OpenMUPP v1, revision 1"),
+        2 => Some("OpenMUPP v1, revision 2 (pull-up on UART TX)"),
+        _ => None,
+    }
+}
 pub const UART_OPS: &[(&str, u8)] = &[("normal", 0), ("single", 1), ("status", 2)];
 /// The modes of ID_DAP_Vendor7 by name. "status" only reads the mode.
 pub const JTAG_MODES: &[(&str, u8)] = &[
@@ -318,6 +340,75 @@ pub fn adapter_text(reply: &[u8]) -> String {
     )
 }
 
+/// The lines of the "adapter" command for a checked ID_DAP_Vendor4 response.
+pub fn id_report_lines(reply: &[u8]) -> Vec<String> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return vec![
+            "Board:    no board ID and adapter ID (the board or the firmware has no ID_DAP_Vendor4)"
+                .to_owned(),
+        ];
+    }
+    let (status, board_kind, board_slot, adapter_kind) = (reply[1], reply[2], reply[3], reply[4]);
+    let allowed = reply[6] != 0;
+    let board = match board_revision(board_slot).filter(|_| board_kind == ID_SLOT) {
+        Some(name) => name.to_owned(),
+        // The firmware also gives a fault when the ADC failed at start-up
+        None => format!(
+            "unknown revision ({})",
+            describe_id(
+                board_kind,
+                board_slot,
+                |_| None,
+                "no board ID resistor",
+                "fault: pin shorted to GND, or the ADC failed"
+            )
+        ),
+    };
+    let connect = if allowed {
+        "allowed"
+    } else if status != 0 {
+        "refused: the ADC failed"
+    } else if adapter_kind == ID_FAULT {
+        "refused: adapter fault"
+    } else {
+        // The firmware refuses only an ADC failure, an adapter fault or a board revision that it does not know
+        "refused: unknown board revision"
+    };
+    vec![
+        format!("Board:    {board}"),
+        format!("Adapter:  {}", adapter_text(reply)),
+        format!("Connect:  {connect}"),
+    ]
+}
+
+/// The supply and VTREF lines of the "adapter" command for a checked response to [0x82][2].
+pub fn power_report_lines(reply: &[u8]) -> Vec<String> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return vec!["Supply:   unknown (the firmware has no ID_DAP_Vendor2)".to_owned()];
+    }
+    let millivolts = power_millivolts(reply);
+    let (supply, target) = match (supply_text(reply), reply.get(4)) {
+        (Some(text), Some(state)) => {
+            let target = if state & 0x03 != 0 {
+                format!("{millivolts} mV, from the probe supply")
+            } else if millivolts == 0 {
+                // TargetPower::millivolts() gives 0 without a sense or after a failed measurement
+                "0 mV (no sense, or the measurement failed)".to_owned()
+            } else if millivolts > TARGET_SUPPLY_MV {
+                format!("{millivolts} mV, target supply found (above {TARGET_SUPPLY_MV} mV)")
+            } else {
+                format!("{millivolts} mV, no target supply ({TARGET_SUPPLY_MV} mV or less)")
+            };
+            (text, target)
+        }
+        _ => (
+            "unknown (the firmware sends no state: update it)".to_owned(),
+            format!("{millivolts} mV"),
+        ),
+    };
+    vec![format!("Supply:   {supply}"), format!("VTREF:    {target}")]
+}
+
 /// The target voltage of a checked ID_DAP_Vendor2 response. 0 without a Vref sense.
 pub fn power_millivolts(reply: &[u8]) -> u16 {
     u16::from_le_bytes([reply[2], reply[3]])
@@ -549,6 +640,66 @@ pub fn check_power_reply(reply: &[u8]) -> Result<(), ProbeError> {
         POWER_NOT_SUPPORTED => Err(ProbeError(
             "the firmware refused the operation: the board has no power switch".to_owned(),
         )),
+        _ => Err(unexpected_response(reply)),
+    }
+}
+
+/// Checks a response that confirms the setting "VPP without an adapter".
+pub fn check_vpp_setting_reply(reply: &[u8]) -> Result<(), ProbeError> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return Err(ProbeError(
+            "the firmware does not know ID_DAP_Vendor3: the board has no adapter ID, the image has no RISC-V bridge, or the firmware is too old".to_owned(),
+        ));
+    }
+    if reply.len() >= 2 && reply[0] == DAP_VENDOR3 && reply[1] == DAP_INVALID {
+        return Err(ProbeError(
+            "the firmware could not store the setting".to_owned(),
+        ));
+    }
+    if reply.len() < 3 || reply[0] != DAP_VENDOR3 || reply[1] != 0 || reply[2] > 1 {
+        return Err(unexpected_response(reply));
+    }
+    Ok(())
+}
+
+/// The request of the vpp command. millivolts is the level of "on".
+pub fn vpp_request(operation: u8, millivolts: Option<u16>) -> Vec<u8> {
+    let mut request = vec![DAP_VENDOR5, operation];
+    if let Some(millivolts) = millivolts {
+        request.extend(millivolts.to_le_bytes());
+    }
+    request
+}
+
+/// The level, VPP_SENSE and VPP_SENSE2 in mV of a checked ID_DAP_Vendor5 response.
+pub fn vpp_fields(reply: &[u8]) -> (u16, u16, u16) {
+    let field = |i: usize| u16::from_le_bytes([reply[i], reply[i + 1]]);
+    (field(2), field(4), field(6))
+}
+
+/// Checks a response that confirms the VPP operation.
+pub fn check_vpp_reply(reply: &[u8]) -> Result<(), ProbeError> {
+    if reply.first() == Some(&DAP_INVALID) {
+        return Err(ProbeError(
+            "the firmware does not know ID_DAP_Vendor5: the board has no VPP, or the firmware is too old".to_owned(),
+        ));
+    }
+    if reply.len() < 8 || reply[0] != DAP_VENDOR5 {
+        return Err(unexpected_response(reply));
+    }
+    let (_, sense, sense2) = vpp_fields(reply);
+    let senses = format!(" VPP_SENSE {sense} mV, VPP_SENSE2 {sense2} mV");
+    match reply[1] {
+        0 => Ok(()),
+        VPP_REFUSED => Err(ProbeError(format!(
+            "the firmware refused VPP: the level is out of range (5500 mV to 14700 mV) or above the limit of the adapter, the adapter does not allow VPP (see the adapter command), or another interface owns the target pins.{senses}"
+        ))),
+        VPP_NO_LEVEL => Err(ProbeError(format!(
+            "VPP_SENSE did not show the level in 2 s, or the ADC failed: VPP is off.{senses}"
+        ))),
+        VPP_TARGET_FAULT => Err(ProbeError(format!(
+            "VPP_SENSE2 shows a short or an overload on J4 pin 19: VPP is off.{senses}"
+        ))),
         _ => Err(unexpected_response(reply)),
     }
 }
@@ -1469,5 +1620,151 @@ mod tests {
             send_command(&mut silent, Versaloon, CmsisDap),
             Ok(Some(UsbError::Timeout))
         );
+    }
+
+    #[test]
+    fn vpp_setting_reply_checks() {
+        assert!(check_vpp_setting_reply(&[0x83, 0, 1]).is_ok());
+        let error = check_vpp_setting_reply(&[0xFF]).unwrap_err();
+        assert!(error.0.contains("ID_DAP_Vendor3"));
+        let error = check_vpp_setting_reply(&[0x83, 0xFF, 0]).unwrap_err();
+        assert!(error.0.contains("store"));
+        for reply in [&[][..], &[0x84, 0, 0], &[0x83, 0], &[0x83, 0, 2]] {
+            assert!(check_vpp_setting_reply(reply).is_err(), "{reply:02x?}");
+        }
+    }
+
+    #[test]
+    fn vpp_reply_checks() {
+        let done = [0x85, 0x00, 0xE0, 0x2E, 0xE5, 0x2E, 0xC8, 0x2E];
+        assert!(check_vpp_reply(&done).is_ok());
+        assert_eq!(vpp_fields(&done), (12000, 12005, 11976));
+        assert!(
+            check_vpp_reply(&[0xFF])
+                .unwrap_err()
+                .0
+                .contains("ID_DAP_Vendor5")
+        );
+        for (status, text) in [(1, "refused"), (2, "did not show the level"), (3, "short")] {
+            let error = check_vpp_reply(&[0x85, status, 0, 0, 0xF8, 0x11, 0, 0]).unwrap_err();
+            assert!(error.0.contains(text), "{error}");
+            assert!(
+                error.0.ends_with(" VPP_SENSE 4600 mV, VPP_SENSE2 0 mV"),
+                "{error}"
+            );
+        }
+        let other: [&[u8]; 4] = [
+            &[],
+            &[0x84, 0, 0, 0, 0, 0, 0, 0],
+            &[0x85, 0, 0],
+            &[0x85, 4, 0, 0, 0, 0, 0, 0],
+        ];
+        for reply in other {
+            assert!(check_vpp_reply(reply).is_err(), "{reply:02x?}");
+        }
+    }
+
+    #[test]
+    fn vpp_requests() {
+        assert_eq!(vpp_request(1, Some(12000)), [0x85, 1, 0xE0, 0x2E]);
+        assert_eq!(vpp_request(0, None), [0x85, 0]);
+    }
+
+    #[test]
+    fn id_report() {
+        let lines = |reply: &[u8]| id_report_lines(reply);
+        assert_eq!(
+            lines(&[0x84, 0, 1, 1, 1, 8, 1]),
+            [
+                "Board:    OpenMUPP v1, revision 1",
+                "Adapter:  slot 8, pin-header adapter",
+                "Connect:  allowed"
+            ]
+        );
+        assert_eq!(lines(&[0x84, 0, 1, 1, 0, 0, 1])[1], "Adapter:  no adapter");
+        assert_eq!(
+            lines(&[0x84, 0, 1, 1, 3, 7, 1])[1],
+            "Adapter:  slot 7, unknown (free slot)"
+        );
+        assert_eq!(
+            lines(&[0x84, 0, 1, 1, 3, 12, 1])[1],
+            "Adapter:  slot 12, unknown (free slot)"
+        );
+        assert_eq!(
+            lines(&[0x84, 0, 1, 1, 2, 0, 0])[1..],
+            [
+                "Adapter:  fault: pin shorted to GND",
+                "Connect:  refused: adapter fault"
+            ]
+        );
+        assert_eq!(
+            lines(&[0x84, 0, 1, 2, 1, 8, 1])[0],
+            "Board:    OpenMUPP v1, revision 2 (pull-up on UART TX)"
+        );
+        let unknown = lines(&[0x84, 0, 1, 3, 1, 6, 0]);
+        assert_eq!(unknown[0], "Board:    unknown revision (slot 3, unknown)");
+        assert_eq!(unknown[2], "Connect:  refused: unknown board revision");
+        assert_eq!(
+            lines(&[0x84, 0, 1, 3, 2, 0, 0])[2],
+            "Connect:  refused: adapter fault"
+        );
+        assert_eq!(
+            lines(&[0x84, 0, 2, 0, 1, 8, 0])[0],
+            "Board:    unknown revision (fault: pin shorted to GND, or the ADC failed)"
+        );
+        assert_eq!(
+            lines(&[0x84, 0xFF, 1, 1, 0, 0, 0])[1..],
+            [
+                "Adapter:  the ADC failed",
+                "Connect:  refused: the ADC failed"
+            ]
+        );
+        let none = lines(&[0xFF]);
+        assert!(none.len() == 1 && none[0].contains("no board ID"));
+    }
+
+    #[test]
+    fn power_report() {
+        let lines = |millivolts: u16, state: u8| {
+            let [low, high] = millivolts.to_le_bytes();
+            power_report_lines(&[0x82, 0, low, high, state])
+        };
+        assert_eq!(
+            lines(3300, 0),
+            [
+                "Supply:   off",
+                "VTREF:    3300 mV, target supply found (above 1000 mV)"
+            ]
+        );
+        assert_eq!(
+            lines(1000, 0)[1],
+            "VTREF:    1000 mV, no target supply (1000 mV or less)"
+        );
+        assert_eq!(
+            lines(1001, 0)[1],
+            "VTREF:    1001 mV, target supply found (above 1000 mV)"
+        );
+        assert_eq!(
+            lines(3290, 1),
+            [
+                "Supply:   on at 3.3 V",
+                "VTREF:    3290 mV, from the probe supply"
+            ]
+        );
+        assert_eq!(lines(4950, 2)[0], "Supply:   on at 5 V");
+        assert_eq!(lines(0, 0x80)[0], "Supply:   off, a fault switched it off");
+        assert_eq!(
+            lines(0, 0)[1],
+            "VTREF:    0 mV (no sense, or the measurement failed)"
+        );
+        assert_eq!(
+            power_report_lines(&[0x82, 0, 0xE4, 0x0C]),
+            [
+                "Supply:   unknown (the firmware sends no state: update it)",
+                "VTREF:    3300 mV"
+            ]
+        );
+        let none = power_report_lines(&[0xFF]);
+        assert!(none.len() == 1 && none[0].contains("no ID_DAP_Vendor2"));
     }
 }

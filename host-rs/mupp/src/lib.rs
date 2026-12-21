@@ -10,6 +10,7 @@ use openmupp::probe::{
     self, Error, ProbeError, identity_text, read_identity, read_status, status_json, status_text,
 };
 use openmupp::releases::{self, Fetch, GitHub};
+use openmupp::rig::{self, RigHost, SystemRig};
 use openmupp::setup::{self, InstallHost, SystemHost};
 use openmupp::update::{self as updater, SerialPorts, Step, SystemPorts, UpdateError};
 use openmupp::usb::{
@@ -58,6 +59,51 @@ release. See docs/firmware-update.md, \"Update from the releases\".
 
     mupp update latest
     mupp update --check
+
+\"adapter\" shows the firmware version (DAP_Info 0x09), the board revision (board ID) and the target adapter on J4 \
+(adapter ID) of the CMSIS-DAP personality. It sends ID_DAP_Vendor4 on the command interface:
+
+    [0x84] -> response [0x84][status][board kind][board slot]
+              [adapter kind][adapter slot][allowed]
+    kind: 0 open, 1 slot, 2 fault (short), 3 free slot
+
+The firmware reads the adapter ID for this command, but the command is not a connect. \"Connect\" shows if a \
+connect would start a protocol now. Only a board with an adapter ID (OpenMUPP v1) has the command. See \
+docs/cmsis-dap.md, \"Board ID and adapter ID\".
+
+\"adapter\" also shows the target supply, the target voltage (VTREF) and the mode of the RISC-V bridge. It reads \
+them with [0x82][2] (as \"power status\") and [0x81][4] (as \"bridge status\"). With the supply off, a target \
+voltage above 1000 mV is a target with its own supply: the threshold of the firmware for an external supply. 0 mV \
+gives no result: the board has no sense, or the measurement failed. Firmware v0.13.0 sends no supply state. A board \
+or an image without the command gives a line that tells this. The read takes the fault report of the supply: the \
+next read does not show the fault again.
+
+\"vpp\" sets VPP on J4 pin 19 of OpenMUPP v1 for the hardware test, switches it off, or reads the VPP senses. The \
+script sends the vendor command ID_DAP_Vendor5 of the CMSIS-DAP personality on the command interface:
+
+    [0x85][0] off, [0x85][1][mV u16] on at mV, [0x85][2] only read
+    -> response [0x85][status][level mV u16][sense mV u16][sense2 mV u16],
+       0 = done, 1 = refused, 2 = no level in 2 s, 3 = short on pin 19
+
+The firmware accepts 5500 mV to 14700 mV. It refuses VPP when the adapter does not allow it: only adapter ID 13 \
+(12.5 V at most), ID 15 (13.5 V at most), and no adapter with the setting \"VPP without an adapter\" on. VPP stays \
+on after the script ends, until \"vpp off\", a USB reset or a suspend of the dongle. See docs/cmsis-dap.md, \"VPP \
+control\".
+
+\"vpp-setting\" stores the setting \"VPP without an adapter\" on or off, or reads it. When it is on, \"vpp\" works \
+with no adapter on J4 (pin 16 open), up to 14700 mV. It never allows VPP for an adapter fault or an unknown \
+adapter. The script sends ID_DAP_Vendor3 on the command interface:
+
+    [0x83][0] store off, [0x83][1] store on, [0x83][2] only read
+    -> response [0x83][status][setting], 0 = done, 0xFF = failed store
+
+The setting stays after a reset and a power cycle. Only a board with an adapter ID (OpenMUPP v1), with an image \
+that has the RISC-V bridge, has the command. See docs/cmsis-dap.md, \"VPP without an adapter\".
+
+\"rig\" is the host program of the factory test rig. It finds the rig and the DUT by a Ping on their serial ports, \
+writes the DUT test image with wchisp (--image), relays the frames between the rig and the DUT, and shows the log \
+lines and the result of the rig. It has no test logic. The exit code is 0 for PASS, 1 for FAIL and 2 for an error. \
+See docs/rig-protocol.md.
 
 A device with a known ID, but with strings that the tool cannot read, is reported with its bus and address. On Linux \
 this is a missing udev rule, and --id does not help: the tool cannot open the device either.";
@@ -142,6 +188,27 @@ enum Command {
     Uart {
         #[arg(value_parser = PossibleValuesParser::new(probe::table_names(probe::UART_OPS)))]
         mode: String,
+    },
+    /// show the firmware version, the board revision, the adapter, the target supply and voltage, and the bridge mode (CMSIS-DAP personality)
+    Adapter,
+    /// set VPP on J4 pin 19, switch it off or read the VPP senses, for the hardware test (OpenMUPP v1)
+    Vpp {
+        #[arg(value_parser = PossibleValuesParser::new(probe::table_names(probe::VPP_OPS)))]
+        operation: String,
+        /// the VPP level for on, 5500 to 14700
+        #[arg(allow_negative_numbers = true)]
+        millivolts: Option<i64>,
+    },
+    /// store or show the setting "VPP without an adapter" (OpenMUPP v1)
+    VppSetting {
+        #[arg(value_parser = PossibleValuesParser::new(probe::table_names(probe::VPP_SETTING_OPS)))]
+        operation: String,
+    },
+    /// run the factory test rig: write the DUT test image, relay the rig to the DUT and show the result (OpenMUPP v1)
+    Rig {
+        /// the DUT test image (.bin or .hex): write it to the DUT with wchisp before the test. Without it, the DUT runs the image already.
+        #[arg(long)]
+        image: Option<String>,
     },
     /// reset the dongle
     Reset,
@@ -417,16 +484,30 @@ fn run_dap_command<U: Usb>(
     check: fn(&[u8]) -> Result<(), ProbeError>,
     output: &mut Output,
 ) -> io::Result<Option<Vec<u8>>> {
+    run_dap_command_timeout(usb, args, request, check, TIMEOUT_MS, output)
+}
+
+/// [`run_dap_command`] with the timeout of the read, for a command that takes longer than [`TIMEOUT_MS`].
+fn run_dap_command_timeout<U: Usb>(
+    usb: &U,
+    args: &SelectionArgs,
+    request: &[u8],
+    check: fn(&[u8]) -> Result<(), ProbeError>,
+    read_timeout_ms: u32,
+    output: &mut Output,
+) -> io::Result<Option<Vec<u8>>> {
     let Some(mut device) = find_cmsis_dap(usb, args, output)? else {
         return Ok(None);
     };
     let result = with_claimed_interface(&mut device, None, |device| {
         device.write(OUT_ENDPOINT, request, TIMEOUT_MS)?;
-        let reply = device.read(IN_ENDPOINT, 64, TIMEOUT_MS).map_err(|error| {
-            ProbeError(format!(
-                "No response ({error}): the command can have run, so the state is not known"
-            ))
-        })?;
+        let reply = device
+            .read(IN_ENDPOINT, 64, read_timeout_ms)
+            .map_err(|error| {
+                ProbeError(format!(
+                    "No response ({error}): the command can have run, so the state is not known"
+                ))
+            })?;
         check(&reply)?;
         Ok::<_, Error>(reply)
     });
@@ -743,6 +824,143 @@ fn command_uart<U: Usb>(
     Ok(0)
 }
 
+fn command_adapter<U: Usb>(usb: &U, args: &SelectionArgs, output: &mut Output) -> io::Result<u8> {
+    let info = [probe::DAP_INFO, probe::DAP_INFO_FIRMWARE_VERSION];
+    let Some(version) = run_dap_command(usb, args, &info, probe::check_info_reply, output)? else {
+        return Ok(1);
+    };
+    let Some(ids) = run_dap_command(
+        usb,
+        args,
+        &[probe::DAP_VENDOR4],
+        probe::check_id_reply,
+        output,
+    )?
+    else {
+        return Ok(1);
+    };
+    let power_request = [probe::DAP_VENDOR2, probe::POWER_STATUS];
+    let Some(power) = run_dap_command(
+        usb,
+        args,
+        &power_request,
+        probe::check_power_status_reply,
+        output,
+    )?
+    else {
+        return Ok(1);
+    };
+    let bridge_request = probe::bridge_request(
+        probe::table_code(probe::BRIDGE_MODES, "status").expect("the table has status"),
+        false,
+    );
+    let Some(bridge) = run_dap_command(
+        usb,
+        args,
+        &bridge_request,
+        probe::check_bridge_status_reply,
+        output,
+    )?
+    else {
+        return Ok(1);
+    };
+    let text = probe::info_text(&version);
+    writeln!(
+        output.out,
+        "Firmware: {}",
+        if text.is_empty() { "unknown" } else { &text }
+    )?;
+    for line in probe::id_report_lines(&ids)
+        .into_iter()
+        .chain(probe::power_report_lines(&power))
+    {
+        writeln!(output.out, "{line}")?;
+    }
+    writeln!(
+        output.out,
+        "Bridge:   {}",
+        probe::bridge_status_text(&bridge)
+    )?;
+    Ok(0)
+}
+
+fn command_vpp<U: Usb>(
+    usb: &U,
+    args: &SelectionArgs,
+    operation: &str,
+    millivolts: Option<u16>,
+    output: &mut Output,
+) -> io::Result<u8> {
+    let code = probe::table_code(probe::VPP_OPS, operation).expect("clap checks the operation");
+    let request = probe::vpp_request(code, millivolts);
+    let Some(reply) = run_dap_command_timeout(
+        usb,
+        args,
+        &request,
+        probe::check_vpp_reply,
+        probe::VPP_TIMEOUT_MS,
+        output,
+    )?
+    else {
+        return Ok(1);
+    };
+    let (level, sense, sense2) = probe::vpp_fields(&reply);
+    if level != 0 {
+        writeln!(output.out, "VPP: on at {level} mV")?;
+    } else {
+        writeln!(output.out, "VPP: off")?;
+    }
+    writeln!(output.out, "VPP_SENSE:  {sense} mV (boost output)")?;
+    writeln!(output.out, "VPP_SENSE2: {sense2} mV (J4 pin 19)")?;
+    Ok(0)
+}
+
+fn command_vpp_setting<U: Usb>(
+    usb: &U,
+    args: &SelectionArgs,
+    operation: &str,
+    output: &mut Output,
+) -> io::Result<u8> {
+    let code =
+        probe::table_code(probe::VPP_SETTING_OPS, operation).expect("clap checks the operation");
+    let request = [probe::DAP_VENDOR3, code];
+    let Some(reply) = run_dap_command(usb, args, &request, probe::check_vpp_setting_reply, output)?
+    else {
+        return Ok(1);
+    };
+    writeln!(
+        output.out,
+        "VPP without an adapter: {}",
+        if reply[2] != 0 { "on" } else { "off" }
+    )?;
+    Ok(0)
+}
+
+/// The rig command: 0 for PASS, 1 for FAIL and 2 for an error.
+fn command_rig<H: RigHost>(
+    host: &mut H,
+    image: Option<&str>,
+    timing: rig::Timing,
+    output: &mut Output,
+) -> io::Result<u8> {
+    let mut failure = None;
+    let outcome = rig::run(host, image, timing, &mut |line| {
+        if let Err(error) = writeln!(output.out, "{line}") {
+            failure.get_or_insert(error);
+        }
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    match outcome {
+        Ok(passed) => Ok(if passed { 0 } else { 1 }),
+        Err(error) => {
+            writeln!(output.err, "{error}")?;
+            Ok(2)
+        }
+    }
+}
+
 /// The host services of "update": the release API, the cache directory (None: [`releases::cache_dir`]), the serial
 /// ports, the sleep, whether stdout is a terminal (for the percentage), and a progress callback that gets the steps
 /// of [`updater::Context::progress`] (for the GUI).
@@ -1006,6 +1224,16 @@ fn check_options(cli: &Cli) -> Option<&'static str> {
         Command::JtagMode { mode, store: true } if matches!(mode.as_str(), "stored" | "status") => {
             Some("--store needs 4-wire, cjtag or auto")
         }
+        Command::Vpp {
+            operation,
+            millivolts,
+        } if (operation == "on") != millivolts.is_some() => {
+            Some("give the level in mV with on, and only with on")
+        }
+        Command::Vpp {
+            millivolts: Some(level),
+            ..
+        } if u16::try_from(*level).is_err() => Some("the level is 0 to 65535 mV"),
         _ => None,
     }
 }
@@ -1033,6 +1261,25 @@ fn run<U: Usb, S: SerialPorts>(
         }
         Command::Power { operation } => command_power(usb, &cli.selection, operation, output),
         Command::Uart { mode } => command_uart(usb, &cli.selection, mode, output),
+        Command::Adapter => command_adapter(usb, &cli.selection, output),
+        Command::Vpp {
+            operation,
+            millivolts,
+        } => {
+            // check_options checked the range
+            let level = millivolts.map(|level| u16::try_from(level).expect("checked"));
+            command_vpp(usb, &cli.selection, operation, level, output)
+        }
+        Command::VppSetting { operation } => {
+            command_vpp_setting(usb, &cli.selection, operation, output)
+        }
+        // The rig uses serial ports, not libusb
+        Command::Rig { image } => command_rig(
+            &mut SystemRig,
+            image.as_deref(),
+            rig::Timing::default(),
+            output,
+        ),
         Command::Reset => command_reset(usb, &cli.selection, output),
         Command::Update(args) => {
             command_update(usb, cli.selection.serial.as_deref(), args, output, host)
@@ -2804,5 +3051,236 @@ UART:          single
                 assert!(err.contains(&expected), "{err}");
             }
         }
+    }
+
+    #[test]
+    fn rig_exit_codes() {
+        use openmupp::rig::fake::{DUT_PRODUCT, FakePort, FakeRigHost, RIG_PRODUCT};
+        use openmupp::rig::protocol::{Endpoint, Frame};
+        let timing = rig::Timing {
+            ping: Duration::from_millis(1),
+            dut_wait: Duration::ZERO,
+        };
+        let run_rig = |queued: &[Frame], with_dut: bool| {
+            let rig = FakePort::new(Some(Endpoint::Rig)).queued(queued);
+            let mut host = FakeRigHost::new().port("/dev/ttyACM1", RIG_PRODUCT, &rig);
+            if with_dut {
+                host = host.port(
+                    "/dev/ttyACM0",
+                    DUT_PRODUCT,
+                    &FakePort::new(Some(Endpoint::Dut)),
+                );
+            }
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = command_rig(
+                &mut host,
+                None,
+                timing,
+                &mut Output {
+                    out: &mut out,
+                    err: &mut err,
+                    enumeration_timeout: Duration::ZERO,
+                },
+            )
+            .unwrap();
+            (
+                code,
+                String::from_utf8(out).unwrap(),
+                String::from_utf8(err).unwrap(),
+            )
+        };
+        let result = |value: u8| Frame::new(Endpoint::Host, Endpoint::Rig, 1, 3, &[value]);
+        let (code, out, err) = run_rig(&[result(1)], true);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(out.ends_with("Result: PASS\n"), "{out}");
+        let (code, out, _) = run_rig(&[result(0)], true);
+        assert_eq!(code, 1);
+        assert!(out.ends_with("Result: FAIL\n"), "{out}");
+        let (code, out, err) = run_rig(&[], false);
+        assert_eq!(code, 2);
+        assert!(out.starts_with("Rig: /dev/ttyACM1\n"), "{out}");
+        assert!(err.starts_with("no DUT found"), "{err}");
+    }
+
+    #[test]
+    fn vpp_on() {
+        let device = dap(&[0x85, 0, 0xE0, 0x2E, 0xE5, 0x2E, 0xC8, 0x2E]);
+        let (status, out, _) = mupp(std::slice::from_ref(&device), &["vpp", "on", "12000"]);
+        assert_eq!(status, 0);
+        assert_eq!(device.writes(), [vec![0x85, 1, 0xE0, 0x2E]]);
+        // The switch-on can take 2 s
+        let timeouts: Vec<u32> = device
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                openmupp::usb::fake::Call::Read { timeout_ms, .. } => Some(timeout_ms),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(timeouts, [probe::VPP_TIMEOUT_MS]);
+        assert_eq!(
+            out,
+            "VPP: on at 12000 mV\nVPP_SENSE:  12005 mV (boost output)\nVPP_SENSE2: 11976 mV (J4 pin 19)\n"
+        );
+    }
+
+    #[test]
+    fn vpp_off_and_status() {
+        for (operation, code) in [("off", 0), ("status", 2)] {
+            let device = dap(&[0x85, 0, 0, 0, 0xF8, 0x11, 0, 0]);
+            let (status, out, _) = mupp(std::slice::from_ref(&device), &["vpp", operation]);
+            assert_eq!(status, 0);
+            assert_eq!(device.writes(), [vec![0x85, code]]);
+            assert!(out.starts_with("VPP: off\n"), "{out}");
+            assert!(out.contains("VPP_SENSE:  4600 mV"), "{out}");
+        }
+    }
+
+    #[test]
+    fn vpp_refused() {
+        let (status, out, err) = mupp(
+            &[dap(&[0x85, 1, 0, 0, 0, 0, 0, 0])],
+            &["vpp", "on", "14000"],
+        );
+        assert_eq!((status, out.as_str()), (1, ""));
+        assert!(err.contains("refused VPP"), "{err}");
+    }
+
+    #[test]
+    fn vpp_level_only_with_on() {
+        let usb = FakeUsb::new(&[]);
+        for argv in [
+            &["vpp", "on"][..],
+            &["vpp", "off", "5000"],
+            &["vpp", "status", "5000"],
+        ] {
+            assert_eq!(
+                run_arguments(&usb, argv),
+                (
+                    2,
+                    "give the level in mV with on, and only with on".to_owned()
+                ),
+                "{argv:?}"
+            );
+        }
+        for level in ["70000", "-1"] {
+            assert_eq!(
+                run_arguments(&usb, &["vpp", "on", level]),
+                (2, "the level is 0 to 65535 mV".to_owned()),
+                "{level}"
+            );
+        }
+    }
+
+    #[test]
+    fn vpp_setting_operations() {
+        for (operation, code, setting) in [("off", 0, 0), ("on", 1, 1), ("status", 2, 1)] {
+            let device = dap(&[0x83, 0, setting]);
+            let (status, out, _) = mupp(std::slice::from_ref(&device), &["vpp-setting", operation]);
+            assert_eq!(status, 0);
+            assert_eq!(device.writes(), [vec![0x83, code]]);
+            let shown = if setting == 1 { "on" } else { "off" };
+            assert_eq!(out, format!("VPP without an adapter: {shown}\n"));
+        }
+        let (status, out, err) = mupp(&[dap(&[0xFF])], &["vpp-setting", "on"]);
+        assert!(
+            status == 1 && out.is_empty() && err.contains("ID_DAP_Vendor3"),
+            "{err}"
+        );
+    }
+
+    /// The replies of v0.16: version, ID report, supply and bridge.
+    fn adapter_replies(overrides: &[(&[u8], &[u8])]) -> FakeDevice {
+        let mut replies: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+        replies.insert(vec![0x00, 0x09], b"\x00\x08v0.13.0\0".to_vec());
+        replies.insert(vec![0x84], vec![0x84, 0, 1, 1, 1, 6, 1]);
+        replies.insert(vec![0x82, 0x02], vec![0x82, 0, 0xE4, 0x0C, 0]);
+        replies.insert(vec![0x81, 0x04], vec![0x81, 0, 2, 2, 0]);
+        for (request, reply) in overrides {
+            replies.insert(request.to_vec(), reply.to_vec());
+        }
+        FakeDevice::new(0x1209, 0x0001)
+            .product("OpenMUPP CMSIS-DAP")
+            .replies(replies)
+    }
+
+    #[test]
+    fn adapter_prints_version_board_and_adapter() {
+        let device = adapter_replies(&[]);
+        let (status, out, _) = mupp(std::slice::from_ref(&device), &["adapter"]);
+        assert_eq!(status, 0);
+        assert_eq!(
+            out.lines().collect::<Vec<_>>(),
+            [
+                "Firmware: v0.13.0",
+                "Board:    OpenMUPP v1, revision 1",
+                "Adapter:  slot 6, Arm adapter",
+                "Connect:  allowed",
+                "Supply:   off",
+                "VTREF:    3300 mV, target supply found (above 1000 mV)",
+                "Bridge:   auto (board JTAG port), stored auto",
+            ]
+        );
+        assert_eq!(
+            device.writes(),
+            [
+                vec![0x00, 0x09],
+                vec![0x84],
+                vec![0x82, 0x02],
+                vec![0x81, 0x04]
+            ]
+        );
+    }
+
+    #[test]
+    fn adapter_with_old_or_partial_firmware() {
+        let device = adapter_replies(&[(&[0x82, 0x02], &[0xFF]), (&[0x81, 0x04], &[0x81, 0xFF])]);
+        let (status, out, _) = mupp(&[device], &["adapter"]);
+        assert_eq!(status, 0);
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines[4].contains("no ID_DAP_Vendor2"), "{out}");
+        assert_eq!(
+            lines[5],
+            "Bridge:   unknown (the firmware cannot read the mode: update it)"
+        );
+        // The image without the bridge
+        let device = adapter_replies(&[(&[0x81, 0x04], &[0xFF])]);
+        let (_, out, _) = mupp(&[device], &["adapter"]);
+        assert_eq!(
+            out.lines().last(),
+            Some("Bridge:   none (the image has no RISC-V bridge)")
+        );
+        // The responses of v0.13.0: no ID report, no supply state, no bridge read
+        let device = adapter_replies(&[
+            (&[0x82, 0x02], &[0x82, 0, 0xE4, 0x0C]),
+            (&[0x81, 0x04], &[0x81, 0xFF]),
+            (&[0x84], &[0xFF]),
+        ]);
+        let (status, out, _) = mupp(&[device], &["adapter"]);
+        assert_eq!(status, 0);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "Firmware: v0.13.0");
+        assert!(lines[1].contains("no board ID"), "{out}");
+        assert_eq!(
+            lines[2..],
+            [
+                "Supply:   unknown (the firmware sends no state: update it)",
+                "VTREF:    3300 mV",
+                "Bridge:   unknown (the firmware cannot read the mode: update it)"
+            ]
+        );
+    }
+
+    #[test]
+    fn adapter_failures() {
+        // A short ID reply
+        let (status, out, err) = mupp(&[adapter_replies(&[(&[0x84], &[0x84, 0])])], &["adapter"]);
+        assert_eq!((status, out.as_str()), (1, ""));
+        assert!(err.contains("unexpected response"), "{err}");
+        // No reply
+        let silent = FakeDevice::new(0x1209, 0x0001).product("OpenMUPP CMSIS-DAP");
+        assert_eq!(mupp(&[silent], &["adapter"]).0, 1);
+        // A bad info reply
+        assert_eq!(mupp(&[dap(&[0x84, 0])], &["adapter"]).0, 1);
     }
 }
