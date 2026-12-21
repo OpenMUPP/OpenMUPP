@@ -1,0 +1,116 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!--
+  WiX 3 source of the MSI with mupp.exe and mupp-gui.exe. "cargo wix -p mupp --no-build --install-version <version>"
+  builds it (packaging/host-rs/msi.ps1). It follows the template of cargo-wix, with the second program, the Start menu
+  entries and no license dialog. cargo-wix sets Version and CargoTargetBinDir. The workspace holds both programs in the
+  same directory target\release.
+  Do not change the GUIDs: UpgradeCode is the identity of the product.
+-->
+<?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
+    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?else ?>
+    <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
+<?endif ?>
+
+<Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'>
+
+    <Product
+        Id='*'
+        Name='OpenMUPP'
+        UpgradeCode='C249E7AF-392C-4BD7-ACAD-2AAD70FE99BC'
+        Manufacturer='OpenMUPP'
+        Language='1033'
+        Codepage='1252'
+        Version='$(var.Version)'>
+
+        <Package Id='*'
+            Keywords='Installer'
+            Description='Host tools of the OpenMUPP debug probe: mupp and mupp-gui'
+            Manufacturer='OpenMUPP'
+            InstallerVersion='450'
+            Languages='1033'
+            Compressed='yes'
+            InstallScope='perMachine'
+            SummaryCodepage='1252'
+            />
+
+        <MajorUpgrade
+            Schedule='afterInstallInitialize'
+            DowngradeErrorMessage='A newer version of [ProductName] is already installed. Setup will now exit.'/>
+
+        <Media Id='1' Cabinet='media1.cab' EmbedCab='yes' DiskPrompt='CD-ROM #1'/>
+        <Property Id='DiskPrompt' Value='OpenMUPP Installation'/>
+
+        <Directory Id='TARGETDIR' Name='SourceDir'>
+            <Directory Id='$(var.PlatformProgramFilesFolder)' Name='PFiles'>
+                <Directory Id='APPLICATIONFOLDER' Name='OpenMUPP'>
+                    <Component Id='Path' Guid='F5407581-4A6F-4698-847C-E1D0EF99F3B2' KeyPath='yes'>
+                        <Environment
+                            Id='PATH'
+                            Name='PATH'
+                            Value='[APPLICATIONFOLDER]'
+                            Permanent='no'
+                            Part='last'
+                            Action='set'
+                            System='yes'/>
+                    </Component>
+                    <Component Id='mupp' Guid='*'>
+                        <File Id='muppexe' Name='mupp.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\mupp.exe' KeyPath='yes'/>
+                    </Component>
+                    <Component Id='muppgui' Guid='*'>
+                        <File Id='muppguiexe' Name='mupp-gui.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\mupp-gui.exe' KeyPath='yes'/>
+                    </Component>
+                </Directory>
+            </Directory>
+            <Directory Id='ProgramMenuFolder'>
+                <Directory Id='StartMenuDir' Name='OpenMUPP'>
+                    <Component Id='StartMenu' Guid='*'>
+                        <Shortcut Id='GuiShortcut' Name='OpenMUPP GUI'
+                            Target='[APPLICATIONFOLDER]mupp-gui.exe' WorkingDirectory='APPLICATIONFOLDER'/>
+                        <!-- cmd searches the current directory first, so "mupp" works in this prompt -->
+                        <Shortcut Id='PromptShortcut' Name='OpenMUPP command prompt'
+                            Target='[SystemFolder]cmd.exe' Arguments='/k' WorkingDirectory='APPLICATIONFOLDER'/>
+                        <RemoveFolder Id='RemoveStartMenuDir' On='uninstall'/>
+                        <RegistryValue Root='HKCU' Key='Software\OpenMUPP' Name='StartMenu' Type='integer' Value='1' KeyPath='yes'/>
+                    </Component>
+                </Directory>
+            </Directory>
+        </Directory>
+
+        <Feature
+            Id='Binaries'
+            Title='Application'
+            Description='Installs mupp, mupp-gui and the Start menu entries.'
+            Level='1'
+            ConfigurableDirectory='APPLICATIONFOLDER'
+            AllowAdvertise='no'
+            Display='expand'
+            Absent='disallow'>
+            <ComponentRef Id='mupp'/>
+            <ComponentRef Id='muppgui'/>
+            <ComponentRef Id='StartMenu'/>
+
+            <Feature
+                Id='Environment'
+                Title='PATH Environment Variable'
+                Description='Add the installation folder to the PATH system environment variable. Then mupp runs from any folder.'
+                Level='1'
+                Absent='allow'>
+                <ComponentRef Id='Path'/>
+            </Feature>
+        </Feature>
+
+        <SetProperty Id='ARPINSTALLLOCATION' Value='[APPLICATIONFOLDER]' After='CostFinalize'/>
+        <Property Id='ARPHELPLINK' Value='https://github.com/OpenMUPP/OpenMUPP'/>
+
+        <UI>
+            <UIRef Id='WixUI_FeatureTree'/>
+            <!-- No license dialog -->
+            <Publish Dialog='WelcomeDlg' Control='Next' Event='NewDialog' Value='CustomizeDlg' Order='99'>1</Publish>
+            <Publish Dialog='CustomizeDlg' Control='Back' Event='NewDialog' Value='WelcomeDlg' Order='99'>1</Publish>
+        </UI>
+
+    </Product>
+
+</Wix>
