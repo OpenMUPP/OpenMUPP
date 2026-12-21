@@ -463,7 +463,7 @@ Without it, the version is the one of the workspace `Cargo.toml` (`0.1.0`).
 `version.sh` gives the value. On a tag build, it is the tag without `v`.
 Otherwise, it is the next patch version with `-dev.<commits since the last tag>+g<commit>`, for example `0.16.1-dev.12+g1234abc`.
 In the `.deb` and the `.rpm`, `-dev.` becomes `~dev.`, so that dpkg and rpm sort the development version before the release.
-The MSI has the numeric version `0.16.1.12`, or `0.16.0` for a release.
+The MSI has the numeric version `0.16.1` for a development version, and `0.16.0` for a release.
 
 The workflow runs on a pull request that changes `host-rs/`, `packaging/` or the workflow. `release.yml` calls it on a tag.
 It has these jobs:

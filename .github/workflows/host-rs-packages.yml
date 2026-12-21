@@ -69,6 +69,7 @@ jobs:
           # dpkg and rpm sort "~" before the release: 0.16.1~dev.12 is older than 0.16.1. A tag has no "-dev.".
           VERSION="${VERSION/-dev./~dev.}"
           export VERSION
+          mkdir -p build/host-rs
           for packager in deb rpm; do
             docker run --rm -v "$PWD:/src" -w /src -e VERSION goreleaser/nfpm:v2.41.1 \
               package --config packaging/host-rs/nfpm.yaml --packager "$packager" --target build/host-rs/
@@ -136,7 +137,7 @@ jobs:
       - name: makepkg
         run: |
           source packaging/arch/PKGBUILD-rs
-          pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}" desktop-file-utils xorg-server-xvfb xauth mesa
+          pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}" desktop-file-utils xorg-server-xvfb xorg-xauth mesa
           git config --global --add safe.directory '*'
           useradd -m builder
           chown -R builder .
