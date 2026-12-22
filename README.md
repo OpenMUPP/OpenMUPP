@@ -278,7 +278,8 @@ stm32flash -w openmupp-app-8k.bin -v -g 0x08002000 -S 0x08002000 /dev/ttyACM0
 
 A Mini can also keep its Versaloon bootloader.
 To start it, hold the key (PB9) down while you connect the board to USB.
-Then write the `app-8k` image (8 KB bootloader) or the `app-32k` image (32 KB bootloader) with `stm32flash` (see [docs/firmware-update.md](docs/firmware-update.md#write-the-firmware)).
+Then write the `app-8k` image (8 KB bootloader) with `stm32flash` (see [docs/firmware-update.md](docs/firmware-update.md#write-the-firmware)).
+On the tested Mini, the 32 KB bootloader is a USB mass-storage device (MSCBoot): copy the `app-32k` image to the drive as `flash.bin` (see [docs/firmware-update.md](docs/firmware-update.md#mini-with-the-32-kb-versaloon-bootloader-mscboot)).
 On the Mini, the serial port is bridged to PA9 (TX) and PA10 (RX).
 
 See [docs/boards.md](docs/boards.md) for the board definitions and how to add a board.
