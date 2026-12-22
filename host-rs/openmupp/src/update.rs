@@ -312,12 +312,31 @@ fn write_an3155<S: SerialPorts>(
     data: &[u8],
     context: &mut Context<'_, S>,
 ) -> Result<(), UpdateError> {
-    let path = context.wait("the serial port of the bootloader", |context| {
-        an3155::find_port(Some(serial), &context.ports.ports()).ok()
-    })?;
-    let mut port = match context.ports.open(&path) {
-        Ok(port) => port,
-        Err(error) => return fail_in_bootloader(format!("cannot open {path}: {error}")),
+    let mut open_error = None;
+    let port = context.wait("the serial port of the bootloader", |context| {
+        open_error = None;
+        let path = an3155::find_port(Some(serial), &context.ports.ports()).ok()?;
+        match context.ports.open(&path) {
+            Ok(port) => Some(port),
+            Err(error) => {
+                // The port shows before udev sets its owner and mode, so the open can fail at first
+                let hint = if error.kind() == io::ErrorKind::PermissionDenied {
+                    ". On Linux, run 'mupp setup'"
+                } else {
+                    ""
+                };
+                open_error = Some(format!(
+                    "cannot open {path} in {:.0} s: {error}{hint}",
+                    context.timeout.as_secs_f64()
+                ));
+                None
+            }
+        }
+    });
+    let mut port = match (port, open_error) {
+        (Ok(port), _) => port,
+        (Err(_), Some(message)) => return fail_in_bootloader(message),
+        (Err(error), None) => return Err(error),
     };
     let progress = &mut *context.progress;
     an3155::download(
