@@ -24,7 +24,7 @@ workspace = true
 [dev-dependencies]
 # Runs the window in the tests without a display
 egui_kittest = { version = "0.38", features = ["eframe"] }
-# Unpacks the test images in host/tests/data
+# Unpacks the test images in openmupp/tests/data
 flate2.workspace = true
 # Builds the manifest of the fake release API
 serde_json = "1"

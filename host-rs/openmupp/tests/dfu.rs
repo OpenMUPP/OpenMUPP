@@ -11,7 +11,7 @@ use openmupp::usb::fake::{Call, FakeDevice};
 use std::io::Read;
 use std::time::Duration;
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
 fn real_image() -> Vec<u8> {
     let mut data = Vec::new();

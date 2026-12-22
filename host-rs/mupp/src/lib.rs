@@ -2684,7 +2684,7 @@ UART:          single
         use serde_json::json;
         use std::io::Read;
 
-        const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+        const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../openmupp/tests/data");
 
         fn v1_data() -> Vec<u8> {
             let mut data = Vec::new();

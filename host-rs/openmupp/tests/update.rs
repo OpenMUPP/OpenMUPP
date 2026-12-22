@@ -10,7 +10,7 @@ use openmupp::update::{self, Context, Step, UpdateError};
 use std::io::Read;
 use std::time::Duration;
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
 fn gunzip(name: &str) -> Vec<u8> {
     let mut data = Vec::new();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::image with the real images of host/tests/data and damaged copies of them. Port of
+//! Tests of openmupp::image with the real images of tests/data and damaged copies of them. Port of
 //! host/tests/test_image.py. The expected texts are the texts of the Python image.check for the same images.
 
 use flate2::read::GzDecoder;
@@ -10,9 +10,9 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::LazyLock;
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
-/// Load the real image host/tests/data/<name>.gz: unpack it into a temporary file, load it, remove the file.
+/// Load the real image tests/data/<name>.gz: unpack it into a temporary file, load it, remove the file.
 fn load_real(name: &str) -> Image {
     let mut data = Vec::new();
     GzDecoder::new(std::fs::File::open(Path::new(DATA).join(format!("{name}.gz"))).unwrap())

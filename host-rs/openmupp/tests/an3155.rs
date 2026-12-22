@@ -9,7 +9,7 @@ use openmupp::update::an3155::{self, *};
 use std::io::Read;
 use std::time::Duration;
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
 fn mini_image() -> Vec<u8> {
     let mut text = String::new();
