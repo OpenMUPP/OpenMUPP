@@ -3,12 +3,9 @@ name: Release
 
 # A tag v* builds the release images (the -cmsis-dap and the -dual preset of each board with the app-8k image),
 # writes manifest.json and makes a DRAFT GitHub Release. A person publishes the draft.
-# It also builds the sdist and the wheel of the openmupp package (host/) and publishes them to PyPI with trusted
-# publishing (environment "pypi"). The .deb and the .rpm package of linux-packages.yml go into the draft release, with
-# the .deb, the .rpm and the MSI of the Rust host tools (host-rs-packages.yml). The Python tools have no Windows
-# installer for v0.16.0: Windows users install with pipx.
-# A manual run (workflow_dispatch) or a pull request that changes the release files does the same without the release and
-# PyPI steps: the images and the manifest are the artifact "release", the package files the artifact "python-dist".
+# The .deb, the .rpm and the MSI of the host tools (host-rs-packages.yml) go into the draft release.
+# A manual run (workflow_dispatch) or a pull request that changes the release files does the same without the release
+# step: the images and the manifest are the artifact "release".
 # docs/development.md ("Release") explains the job.
 on:
   push:
@@ -20,7 +17,6 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/host-rs-packages.yml
       - tools/make_release_manifest.py
-      - host/pyproject.toml
 
 permissions:
   contents: read
@@ -113,48 +109,7 @@ jobs:
           path: release/*
           retention-days: 30
 
-  # The sdist and the wheel of the openmupp package. build makes the wheel from the sdist, so this also tests the sdist.
-  python-dist:
-    needs: check-tag
-    if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # setuptools-scm reads the version from the tags
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.x"
-      - run: python -m pip install build twine
-      - run: python -m build --outdir dist host
-      - run: python -m twine check --strict dist/*
-      - name: Check the version
-        run: |
-          ls dist
-          # On a tag, the package version must be the tag: PyPI never accepts a version again
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
-            for f in "dist/openmupp-$version.tar.gz" "dist/openmupp-$version-py3-none-any.whl"; do
-              [ -f "$f" ] || { echo "::error::$f is missing: the package version is not the tag"; exit 1; }
-            done
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: python-dist
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 30
-
-  # The .deb and the .rpm package, tested on their distributions: the artifact "linux-packages"
-  linux-packages:
-    needs: check-tag
-    if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
-    uses: ./.github/workflows/linux-packages.yml
-
-  # The packages of the Rust host tools (.deb, .rpm and MSI), next to the Python packages until the Python tools are
-  # removed: the artifacts "host-rs-linux-packages" and "host-rs-msi"
+  # The packages of the host tools (.deb, .rpm and MSI): the artifacts "host-rs-linux-packages" and "host-rs-msi"
   host-rs-packages:
     needs: check-tag
     if: ${{ !cancelled() && (needs.check-tag.result == 'success' || needs.check-tag.result == 'skipped') }}
@@ -162,7 +117,7 @@ jobs:
 
   # Only this job has a write token. It runs no code of the repository.
   publish:
-    needs: [release, linux-packages, host-rs-packages]
+    needs: [release, host-rs-packages]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -171,10 +126,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release
-          path: release
-      - uses: actions/download-artifact@v8
-        with:
-          name: linux-packages
           path: release
       - uses: actions/download-artifact@v8
         with:
@@ -188,24 +139,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
-
-  # Only this job has an OIDC token. It runs no code of the repository. It waits for the draft release, so a failed
-  # firmware build publishes no package. The environment "pypi" can require a reviewer before the upload.
-  pypi:
-    needs: [python-dist, publish]
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/openmupp/
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: python-dist
-          path: dist
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          # A rerun after a partial upload does not fail on files that PyPI already holds
-          skip-existing: true
