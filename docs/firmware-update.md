@@ -224,8 +224,8 @@ The Mini uses one of these bootloaders:
 
 - The Versaloon bootloader uses 8 KB or 32 KB. The existing boards have it.
   The 8 KB bootloader runs the `app-8k` image.
-  The 32 KB bootloader is on the newer Mini, with 128 KB flash. It runs the `app-32k` image.
-  On the tested Mini, the 32 KB bootloader is "VSF MSCBoot BootLoader 0.1beta", a USB mass-storage device (see [Write the firmware](#write-the-firmware)).
+  The 32 KB bootloader is on the newer Mini, with 128 KB flash, and runs the `app-32k` image.
+  On the tested Mini, it is "VSF MSCBoot BootLoader 0.1beta", a USB mass-storage device (see [Mini with the 32 KB Versaloon bootloader (MSCBoot)](#mini-with-the-32-kb-versaloon-bootloader-mscboot)).
   Hold the key (PB9) down while you connect the board to USB to start it.
   It does not know the boot request, so `VERSALOON_FW_UPDATE` does not start it.
 - `openmupp-bootloader` uses 8 KB. It runs the `app-8k` image.
