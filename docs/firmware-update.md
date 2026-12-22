@@ -31,6 +31,7 @@ The command does these steps:
 5. It writes the image:
    - OpenMUPP v1: DFU 1.1. The command reports each DFU error, also `errVERIFY` (`dfu-util` 0.11 gives exit code 0 for it).
    - STM32F1 boards: AN3155 on the serial port with the ID `0483:5740` and the same serial number. It erases only the pages under the image, and it reads each block back. Then it starts the image with Go.
+     On Linux, the port shows before udev sets its permissions. Thus the command tries to open the port for up to 10 s.
 6. It waits for the firmware with the same serial number, reads its version and compares it with the version text in the image.
 
 The update keeps the stored personality and the bridge mode, because the settings page is behind the image.

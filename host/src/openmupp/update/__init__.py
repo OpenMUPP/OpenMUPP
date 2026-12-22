@@ -11,6 +11,7 @@ bootloader. The same update again, with the board (the bootloader of the
 STM32F1 boards cannot tell it), then completes it.
 """
 
+import errno
 import time
 
 from openmupp import image
@@ -127,17 +128,27 @@ def _open_serial(path):
 
 
 def _write_an3155(serial, data, progress, timeout_s, sleep, comports, open_port):
-    def find():
+    open_error = None
+
+    def find_and_open():
+        nonlocal open_error
+        open_error = None
         try:
-            return an3155.find_port(serial, comports)
+            path = an3155.find_port(serial, comports)
         except an3155.An3155Error:
             return None
+        try:
+            return open_port(path)
+        except OSError as error:
+            # The port shows before udev sets its owner and mode, so the open can fail at first
+            hint = ". On Linux, run 'mupp setup'" if error.errno == errno.EACCES else ""
+            open_error = "cannot open %s in %.0f s: %s%s" % (path, timeout_s, error, hint)
+            return None
 
-    path = _wait(find, "the serial port of the bootloader", timeout_s, sleep)
     try:
-        port = open_port(path)
-    except OSError as error:
-        raise UpdateError("cannot open %s: %s" % (path, error), True)
+        port = _wait(find_and_open, "the serial port of the bootloader", timeout_s, sleep)
+    except UpdateError as error:
+        raise UpdateError(open_error or str(error), True)
     try:
         an3155.download(port, data, progress=progress, sleep=sleep)
     except (an3155.An3155Error, OSError) as error:

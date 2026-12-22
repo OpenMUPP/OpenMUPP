@@ -3,6 +3,7 @@
 """Tests of openmupp.update.update() and "mupp update" with a fake probe, fake bootloaders and real images."""
 
 import contextlib
+import errno
 import gzip
 import io
 import tempfile
@@ -82,6 +83,8 @@ class World:
             self.bootloader = FakeDevice(0x0483, 0x5740, product="Bootloader", serial=SERIAL)
             self.port = FakeBootloaderPort(**bootloader)
         self.opened = []
+        # The number of opens that fail, as before udev sets the permissions of the port
+        self.denied_opens = 0
 
     def written(self):
         if self.board == "openmuppv1":
@@ -111,6 +114,9 @@ class World:
         return [port_info("/dev/ttyACM0", serial_number=SERIAL)] if self.state == "bootloader" and self.board != "openmuppv1" else []
 
     def open_port(self, path):
+        if self.denied_opens > 0:
+            self.denied_opens -= 1
+            raise PermissionError(errno.EACCES, "Permission denied")
         self.opened.append(path)
         self.port.close = lambda: self.opened.append("closed")
         return self.port
@@ -144,6 +150,22 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.update(world, firmware), MINI_VERSION)
         self.assertEqual(bytes(world.port.flash[0x2000:0x2000 + len(firmware.data)]), firmware.data)
         self.assertEqual(world.opened, ["/dev/ttyACM0", "closed"])
+
+    def test_waits_for_the_permissions_of_the_port(self):
+        world = World("mini")
+        world.denied_opens = 3
+        self.assertEqual(self.update(world, mini_image()), MINI_VERSION)
+        self.assertEqual(world.denied_opens, 0)
+        self.assertEqual(world.opened, ["/dev/ttyACM0", "closed"])
+
+    def test_port_without_permissions(self):
+        world = World("mini")
+        world.denied_opens = float("inf")
+        with self.assertRaises(update.UpdateError) as raised:
+            self.update(world, mini_image())
+        self.assertRegex(str(raised.exception), "^cannot open /dev/ttyACM0 in 0 s: .*Permission denied. On Linux, run 'mupp setup'$")
+        self.assertEqual((raised.exception.in_bootloader, raised.exception.retry, raised.exception.board), (True, True, "mini"))
+        self.assertEqual(world.opened, [])
 
     def test_mini_in_the_bootloader_needs_the_board(self):
         self.assert_fails(World("mini", state="bootloader"), mini_image(), "give it with --board", True)
