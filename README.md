@@ -312,7 +312,9 @@ To get the GUI there, run `pipx install "openmupp[gui]"`.
 
 [docs/development.md](docs/development.md#linux-packages) tells how the packages are made.
 
-On Windows, the release v0.16.0 has no installer. Install the tools with `pipx install "openmupp[gui]"`. This gives `mupp` and `mupp-gui`.
+The release also has packages of the Rust version of the tools (`mupp` and `mupp-gui`, with an MSI for Windows): see [host-rs/README.md](host-rs/README.md#install).
+
+On Windows, the release v0.16.0 has no installer of the Python tools. Install the tools with `pipx install "openmupp[gui]"`. This gives `mupp` and `mupp-gui`.
 The workflow that builds the installer still runs in pull requests: [docs/development.md](docs/development.md#windows-installer).
 
 The package installs `pyusb`, `pyserial` and `libusb-package`. On Windows, `libusb-package` supplies libusb.

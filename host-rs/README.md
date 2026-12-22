@@ -28,6 +28,22 @@ The Cargo workspace has these crates:
 - `mupp rig` asks the operator on the terminal. When the input ends before the answer, it stops with `cannot read the answer: end of input` and exit code 2. The Python tool stops with a traceback. The `wchisp` call has the same 120 s limit, and a missing `wchisp` gives the same message.
 - `mupp rig` replaces a control character in a log line of the rig with `?` by the character classes that Rust knows (control characters and white space other than the space, and the invisible format characters). Python replaces each character that `str.isprintable()` refuses, which can be a few more.
 
+## Install
+
+The GitHub Release has these packages of the Rust tools. They have `mupp`, `mupp-gui`, the udev rules (Linux), a menu entry and an icon. The Python packages are in the same release until the Python tools are removed. Both kinds of package install the same program names, so use only one kind.
+
+- Windows: `openmupp-<version>-x86_64.msi`. Double-click it, or run `msiexec /i openmupp-<version>-x86_64.msi`. It puts `mupp.exe` and `mupp-gui.exe` in `Program Files\OpenMUPP` and makes the Start menu entries "OpenMUPP GUI" and "OpenMUPP command prompt". The feature "PATH Environment Variable" (on by default) adds `mupp` to the `PATH`. The MSI links libusb into the programs and has no driver step. Remove it in "Installed apps".
+- Debian 12 or later, Ubuntu 22.04 or later: `sudo apt install ./openmupp_<version>_amd64.deb`.
+- Fedora: `sudo dnf install ./openmupp-<version>-1.x86_64.rpm`.
+- Arch Linux: run `makepkg -si -p PKGBUILD-rs` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
+
+The Linux packages need the libusb and the OpenSSL of the system. They recommend the graphics and window system libraries that `mupp-gui` loads at run time. The `.deb` and the `.rpm` are for x86-64.
+
+### Windows SmartScreen
+
+The MSI is not signed. When Windows SmartScreen shows "Windows protected your PC", select "More info", then "Run anyway".
+The warning is about the missing signature, not about a problem that Windows found. To check the file, compare its SHA-256 hash (`Get-FileHash <file>`) with the hash that GitHub shows for the release file.
+
 ## Build and test
 
 You need a Rust toolchain with `rustfmt` and `clippy` (for example from [rustup](https://rustup.rs)).
@@ -42,6 +58,8 @@ cargo run -p mupp -- --version
 cargo run -p mupp -- show
 cargo run -p mupp-gui
 ```
+
+The tools show the version of the workspace `Cargo.toml` (`0.1.0`). To build with another version, set `OPENMUPP_VERSION` for `cargo build`, for example `OPENMUPP_VERSION=0.16.0 cargo build --release`. The release builds do this with the release tag ([`packaging/host-rs/version.sh`](../packaging/host-rs/version.sh)).
 
 CI also runs these checks:
 
