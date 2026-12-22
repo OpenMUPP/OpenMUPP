@@ -295,7 +295,8 @@ Not tested: writing an `app-32k` image as `flash.bin`.
 2. Mount the drive if your system does not do it.
    The drive has the files `flash.bin` (98304 bytes) and `readme.txt`.
 3. Copy the `openmupp-app-32k.bin` image to the drive as `flash.bin`.
-4. Eject the drive, then reset the board, or disconnect it and connect it again. The firmware starts.
+4. Eject the drive.
+5. Reset the board, or disconnect it and connect it again. The firmware starts.
 
 Other batches of the Mini can have a 32 KB Versaloon bootloader with a serial port.
 For that variant only, write the image with `stm32flash`:
