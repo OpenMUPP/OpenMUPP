@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The firmware update procedure of "mupp update" (docs/firmware-update.md, "Update with mupp"). Port of
-//! `host/src/openmupp/update/`.
+//! The firmware update procedure of "mupp update" (docs/firmware-update.md, "Update with mupp").
 //!
 //! [`update`] reads the identity of the probe, checks the image for its board, starts the bootloader, writes the
 //! image with the writer of the board (DFU on OpenMUPP v1, AN3155 on the STM32F1 boards), waits for the firmware with

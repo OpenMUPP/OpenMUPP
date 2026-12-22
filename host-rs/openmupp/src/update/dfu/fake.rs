@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A fake DFU bootloader of OpenMUPP v1 for the tests. It follows src/protocol/DfuProtocol.cpp of
-//! openmupp-bootloader. Port of `FakeDfuBootloader` in `host/tests/test_dfu.py`.
+//! A fake DFU bootloader of OpenMUPP v1 for the tests. It follows src/protocol/DfuProtocol.cpp of openmupp-bootloader.
 
 use super::*;
 use crate::image::{self, Arch};

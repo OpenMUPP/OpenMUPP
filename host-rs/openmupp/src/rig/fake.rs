@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Fakes for the tests of the rig run: serial ports of a rig and a DUT, and a host with a fake wchisp and a fake
-//! operator. They follow docs/rig-protocol.md. Port of the fakes in `host/tests/test_rig_host.py`.
+//! operator. They follow docs/rig-protocol.md.
 
 use super::protocol::{Decoder, Endpoint, Frame, encode, make_reply, status};
 use super::{RigError, RigHost, RigPort};

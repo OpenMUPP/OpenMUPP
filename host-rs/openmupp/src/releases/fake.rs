@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A fake GitHub API of the releases for the tests: no network access. Port of `FakeGitHub` in
-//! `host/tests/test_releases.py`.
+//! A fake GitHub API of the releases for the tests: no network access.
 
 use super::{API, Fetch, MANIFEST, ReleaseError, sha256};
 use serde_json::{Value, json};

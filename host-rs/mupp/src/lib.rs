@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `mupp`: command line tool for OpenMUPP probes. Port of `host/src/openmupp/cli.py`.
+//! `mupp`: command line tool for OpenMUPP probes.
 //!
 //! A library, so that `mupp-gui` runs the same commands as the command line.
 

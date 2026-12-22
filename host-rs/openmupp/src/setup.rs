@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Host setup: the udev rules of Linux, and the check of the host for the probe (`mupp setup --check`).
-//! Port of `host/src/openmupp/setup.py`.
 //!
 //! The udev rules are the files of `etc/udev`, built into the program. `mupp setup` writes them to a
 //! private directory, copies them to /etc/udev/rules.d and reloads udev.

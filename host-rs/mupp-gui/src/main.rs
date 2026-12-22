@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `mupp-gui`: graphical tool for OpenMUPP probes. Port of `host/src/openmupp/gui/`.
+//! `mupp-gui`: graphical tool for OpenMUPP probes.
 
 mod actions;
 mod app;

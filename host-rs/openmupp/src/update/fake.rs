@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A fake probe for the tests of the update: the USB devices and the serial port of one probe that goes from the
-//! firmware to the bootloader and to the new firmware. Port of `World` in `host/tests/test_update.py`.
+//! firmware to the bootloader and to the new firmware.
 
 use super::SerialPorts;
 use super::an3155::fake::FakeBootloaderPort;

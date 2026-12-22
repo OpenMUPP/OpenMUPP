@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The protocol of the probe: the identity reply on EP0, the CMSIS-DAP vendor commands of the status view, and the
-//! text of their replies. docs/usb-device.md and docs/cmsis-dap.md describe the commands. Port of
-//! `host/src/openmupp/probe.py`.
+//! text of their replies. docs/usb-device.md and docs/cmsis-dap.md describe the commands.
 
 use crate::usb::{
     IDENTITY_LENGTH, IDENTITY_REQUEST, IDENTITY_REQUEST_TYPE, IN_ENDPOINT, OUT_ENDPOINT,
@@ -943,7 +942,7 @@ fn json_option(value: Option<String>) -> String {
     value.unwrap_or_else(|| "null".to_owned())
 }
 
-/// The states as a JSON list, as `json.dumps(states, indent=2)` of the Python tool writes it.
+/// The states as a JSON list, with an indent of 2 spaces.
 pub fn status_json(states: &[Status]) -> String {
     if states.is_empty() {
         return "[]".to_owned();
@@ -1384,8 +1383,7 @@ mod tests {
     }
 
     #[test]
-    fn json_of_python() {
-        // json.dumps([...], indent=2) of the Python tool
+    fn json_layout() {
         let status = Status {
             personality: "cmsis-dap".into(),
             usb_id: "1209:0001".into(),

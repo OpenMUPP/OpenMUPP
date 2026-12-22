@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The fake probes of the tests, with the replies of the Python tests in `host/tests/test_mupp.py`, and the test
-//! images.
+//! The fake probes of the tests and the test images.
 
 use flate2::read::GzDecoder;
 use openmupp::usb::fake::FakeDevice;

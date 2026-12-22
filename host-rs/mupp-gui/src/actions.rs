@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The status panel and the actions of the GUI, without egui. Port of `host/src/openmupp/gui/actions.py`.
+//! The status panel and the actions of the GUI, without egui.
 //!
 //! An action runs the mupp command, so the GUI has the same checks, waits and messages as the command line.
 

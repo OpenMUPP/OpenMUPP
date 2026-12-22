@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::update::an3155 with the fake serial port of openmupp::update::an3155::fake. Port of
-//! host/tests/test_an3155.py.
+//! Tests of openmupp::update::an3155 with the fake serial port of openmupp::update::an3155::fake.
 
 use flate2::read::GzDecoder;
 use openmupp::image;

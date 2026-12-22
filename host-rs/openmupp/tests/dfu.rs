@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::update::dfu with the fake DFU bootloader of openmupp::update::dfu::fake. Port of
-//! host/tests/test_dfu.py.
+//! Tests of openmupp::update::dfu with the fake DFU bootloader of openmupp::update::dfu::fake.
 
 use flate2::read::GzDecoder;
 use openmupp::image::{self, CRC_OFFSET, LENGTH_OFFSET, MAGIC, MAGIC_OFFSET};

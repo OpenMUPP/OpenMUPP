@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::image with the real images of tests/data and damaged copies of them. Port of
-//! host/tests/test_image.py. The expected texts are the texts of the Python image.check for the same images.
+//! Tests of openmupp::image with the real images of tests/data and damaged copies of them.
 
 use flate2::read::GzDecoder;
 use openmupp::image::{

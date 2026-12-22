@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The frame codec of the factory test rig. Port of `host/src/openmupp/rig/protocol.py`. It matches
-//! rig/common/RigProtocol.h and docs/rig-protocol.md: keep the three in step.
+//! The frame codec of the factory test rig. It matches rig/common/RigProtocol.h and docs/rig-protocol.md: keep the
+//! three in step.
 
 use std::fmt;
 

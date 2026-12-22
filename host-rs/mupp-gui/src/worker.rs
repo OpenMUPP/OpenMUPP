@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The worker thread: it does all USB access, so the window never waits for USB. Port of `ProbeWorker` in
-//! `host/src/openmupp/gui/window.py`.
+//! The worker thread: it does all USB access, so the window never waits for USB.
 
 use crate::actions::{run_action, run_setup};
 use crate::poll::{Row, poll};

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::update::update() with the fake probe of openmupp::update::fake and real images. Port of the
-//! class UpdateTest in host/tests/test_update.py.
+//! Tests of openmupp::update::update() with the fake probe of openmupp::update::fake and real images.
 
 use flate2::read::GzDecoder;
 use openmupp::image::{self, Image};
