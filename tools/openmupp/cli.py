@@ -170,16 +170,6 @@ supply is "off", "3.3V" or "5V", and supply_fault is true when a fault
 switched it off. Like "adapter", the command takes the fault report of the
 target supply: the fault shows one time.
 
-"setup" installs the udev rules of the package (70-openmupp-*.rules) in
-/etc/udev/rules.d and reloads udev, on Linux only. It uses pkexec, or runs
-the commands directly as root. Without pkexec, or when it fails, the command
-prints the commands for sudo. Then plug in the probe again.
-"setup --check" reports the problems of the host on each system: no libusb,
-missing or other udev rules (Linux), and firmware from before the identity
-request. A device with a probe USB ID whose strings the tool cannot read
-gives only a note: it can be a probe without access, or another device with
-the same ID (0483:5740, 1209:0001).
-
 "uart" sets the wire mode of the UART of the CMSIS-DAP personality. It sends
 ID_DAP_Vendor6 on the command interface:
 
@@ -192,68 +182,35 @@ must have it (15 kOhm or less). The mode stays after the script ends, until a re
 Only a board with UART_TX_DIR (OpenMUPP v1) has the command. See
 docs/uart-bridge.md, "Single-wire mode".
 
-"rig" is the host program of the factory test rig. It finds the rig and the
-DUT by a Ping on their serial ports, writes the DUT test image with wchisp
-(--image), relays the frames between the rig and the DUT, and shows the log
-lines and the result of the rig. It has no test logic. The exit code is 0 for
-PASS, 1 for FAIL and 2 for an error. See docs/rig-protocol.md.
-
 Usage:
-    mupp show
-    mupp status
-    mupp status --json
-    mupp setup
-    mupp setup --check
-    mupp switch cmsis-dap
-    mupp switch wch-link
-    mupp switch versaloon --serial 0123456789AB
-    mupp switch bootloader
-    mupp --id 1209:0001 show
-    mupp --id 1234:5678 --active wch-link switch versaloon
-    mupp bridge on
-    mupp bridge auto --serial 0123456789AB
-    mupp bridge off --store
-    mupp bridge status
-    mupp jtag-mode cjtag
-    mupp jtag-mode 4-wire --store
-    mupp jtag-mode status
-    mupp power on
-    mupp power off --serial 0123456789AB
-    mupp power status
-    mupp adapter
-    mupp uart single
-    mupp uart status
-    mupp vpp on 12000
-    mupp vpp off
-    mupp vpp status
-    mupp vpp-setting on
-    mupp vpp-setting status
-    mupp reset --serial 0123456789AB
-    mupp rig --image openmupp-dut.bin
-
-"update --file <image>" writes an app-8k image (.bin or .hex) to the probe:
-it reads the identity, checks the image header, the CRC and the size limit
-of the board (openmupp.image), starts the bootloader, writes the image (DFU
-on OpenMUPP v1, AN3155 on the STM32F1 boards), waits for the firmware with
-the same serial number and compares its version with the image. A probe
-that runs the bootloader of an STM32F1 board needs --board, because that
-bootloader cannot tell the board. After a failure, the probe stays in the
-bootloader: run the same command again. See docs/firmware-update.md,
-"Update with mupp".
-
-    mupp update --file openmupp-mini-dual-app-8k-Release-v0.16.0.bin
-    mupp update --file openmupp-app-8k.hex --board mini --serial 0123456789AB
-
-"update latest" reads manifest.json of the latest GitHub Release (or of the
-release --version vX.Y.Z), selects the image for the board, the image type
-and the personalities of the probe, downloads it to the cache directory,
-checks its SHA-256 and writes it as "update --file" does. "update --check"
-shows the installed and the latest version and changes nothing. Without
-network access, download the image and use --file. GITHUB_TOKEN gives access
-to a draft release. See docs/firmware-update.md, "Update from the releases".
-
-    mupp update latest
-    mupp update --check
+    mupp_probe.py show
+    mupp_probe.py status
+    mupp_probe.py status --json
+    mupp_probe.py switch cmsis-dap
+    mupp_probe.py switch wch-link
+    mupp_probe.py switch versaloon --serial 0123456789AB
+    mupp_probe.py switch bootloader
+    mupp_probe.py --id 1209:0001 show
+    mupp_probe.py --id 1234:5678 --active wch-link switch versaloon
+    mupp_probe.py bridge on
+    mupp_probe.py bridge auto --serial 0123456789AB
+    mupp_probe.py bridge off --store
+    mupp_probe.py bridge status
+    mupp_probe.py jtag-mode cjtag
+    mupp_probe.py jtag-mode 4-wire --store
+    mupp_probe.py jtag-mode status
+    mupp_probe.py power on
+    mupp_probe.py power off --serial 0123456789AB
+    mupp_probe.py power status
+    mupp_probe.py adapter
+    mupp_probe.py uart single
+    mupp_probe.py uart status
+    mupp_probe.py vpp on 12000
+    mupp_probe.py vpp off
+    mupp_probe.py vpp status
+    mupp_probe.py vpp-setting on
+    mupp_probe.py vpp-setting status
+    mupp_probe.py reset --serial 0123456789AB
 
 A device with a known ID, but with strings that the tool cannot read, is
 reported with its bus and address. On Linux this is a missing udev rule, and
@@ -271,11 +228,10 @@ The command interface is the interface with the bulk OUT endpoint 0x03:
 interface 0, or interface 1 in an image with the ST-Link interface
 (MUPP_CMSIS_DAP_SWIM) or with MUPP_AVR_USB_ID=medbg. On Windows, it needs the
 WinUSB driver.
-The unit tests in host/tests need no pyusb and no hardware.
+The unit tests in tools/tests need no pyusb and no hardware.
 """
 
 import argparse
-import functools
 import json
 import sys
 
@@ -310,7 +266,6 @@ from .probe import (
     check_vpp_reply,
     check_vpp_setting_reply,
     id_report_lines,
-    identity_text,
     info_text,
     jtag_mode_request,
     jtag_mode_text,
@@ -323,8 +278,6 @@ from .probe import (
     vpp_fields,
     vpp_request,
 )
-from . import image, releases, setup
-from . import update as updater
 from .usb import (
     BOOTLOADER,
     ENUMERATION_TIMEOUT_S,
@@ -485,30 +438,6 @@ def command_status(usb, args):
         print("No dongle found", file=sys.stderr)
         return 1
     return 1 if any(status["error"] for status in states) else 0
-
-
-def command_setup(usb, args):
-    if args.check:
-        problems, notes, count = setup.check(usb)
-        print("Probes found: %d" % count)
-        for problem in problems:
-            print(problem)
-        for note in notes:
-            print("Note: " + note)
-        if problems:
-            return 1
-        print("No problems found")
-        return 0
-    if not setup.is_linux():
-        print("On this system, mupp setup has nothing to install. Run mupp setup --check to find problems")
-        return 0
-    if setup.install_rules():
-        print("The udev rules are installed in %s. Plug in the probe again" % setup.RULES_DIR)
-        return 0
-    print("Run these commands to install the udev rules, then plug in the probe again:", file=sys.stderr)
-    for command in setup.install_commands(setup.rule_files()):
-        print("    sudo " + command, file=sys.stderr)
-    return 1
 
 
 def command_switch(usb, args):
@@ -676,104 +605,20 @@ def command_vpp_setting(usb, args):
     return 0
 
 
-UPDATE_STEPS = {
-    updater.CHECK: "Checking the image",
-    updater.BOOTLOADER_STEP: "Starting the bootloader",
-    updater.RESTART: "Starting the firmware",
-    updater.VERSION: "Reading the version",
-}
-
-
-def release_image(usb, args):
-    """The path of the release image for the probe, None after --check.
-
-    Raises updater.UpdateError and releases.ReleaseError.
-    """
-    identity = updater.read_probe(usb, args.serial)
-    found = releases.release(args.version)
-    manifest = releases.manifest(found)
-    entry = releases.select(manifest, identity["board"], identity["image"], identity["personalities"])
-    if args.check:
-        print("Installed: %s (%s)" % (identity["version"], identity_text(identity)))
-        print("%s: %s (%s)" % ("Release" if args.version else "Latest", manifest["version"], entry["file"]))
-        if identity["version"] != manifest["version"]:
-            print("Run 'mupp update latest%s' to install it." % (" --version " + args.version if args.version else ""))
-        return None
-    print("Downloading %s ..." % entry["file"])
-    return releases.download(found, entry)
-
-
-def command_update(usb, args, report=None):
-    """report(step, done, total) gets each progress step of the update, for the GUI."""
-    path = args.file
-    if path is None:
-        try:
-            path = release_image(usb, args)
-        except (updater.UpdateError, releases.ReleaseError) as error:
-            print("Cannot %s: %s" % ("check the release" if args.check else "get the release image", error), file=sys.stderr)
-            if getattr(error, "in_bootloader", False):
-                print("The probe runs the bootloader.", file=sys.stderr)
-            return 1
-        if path is None:
-            return 0
-    try:
-        firmware = image.load(path)
-    except (OSError, image.ImageError) as error:
-        print("Cannot read the image: %s" % error, file=sys.stderr)
-        return 1
-    tty = sys.stdout.isatty()
-    # True while the percentage line has no newline
-    open_line = [False]
-
-    def progress(step, done, total):
-        if report is not None:
-            report(step, done, total)
-        if step != updater.WRITE:
-            print(UPDATE_STEPS[step] + " ...")
-        elif done == 0:
-            print("Writing %d bytes ..." % total)
-        elif tty:
-            open_line[0] = done != total
-            print("\r%3d %%" % (100 * done // total), end="" if open_line[0] else "\n", flush=True)
-
-    try:
-        version = updater.update(usb, firmware, args.board, args.serial, progress)
-    except updater.UpdateError as error:
-        if open_line[0]:
-            print()
-        print("The update failed: %s" % error, file=sys.stderr)
-        if error.retry and args.file is None:
-            # The bootloader cannot tell the personalities: write the downloaded image
-            # With --serial, the hint keeps it: other probes can be connected (mupp-gui always gives it)
-            serial = " --serial %s" % args.serial if args.serial else ""
-            print("The probe stays in the bootloader. Run 'mupp update --file %s --board %s%s'" % (path, error.board, serial), file=sys.stderr)
-        elif error.retry:
-            # The STM32F1 bootloader cannot tell the board
-            board = " --board %s" % error.board if args.board is None and image.TARGETS[error.board].arch == "cortex-m3" else ""
-            print("The probe stays in the bootloader. Run the same command again%s" % (" with" + board if board else ""), file=sys.stderr)
-        elif error.in_bootloader:
-            print("The probe runs the bootloader.", file=sys.stderr)
-        return 1
-    print("The probe runs firmware %s" % version)
-    return 0
-
-
 def add_selection_options(parser, default):
     parser.add_argument("--serial", default=default, help="the serial number of the dongle (the chip UID)")
     parser.add_argument("--id", default=default, type=parse_usb_id, metavar="VID:PID", help="select the dongle by this USB ID (hexadecimal), without the product string check")
     parser.add_argument("--active", default=default, choices=sorted(set(PERSONALITIES) - {BOOTLOADER}), help="the personality of a dongle with an unknown --id")
 
 
-def main(argv=None, usb=None, progress=None):
-    """Runs the mupp command line argv. progress(step, done, total) gets the progress of "update" (see update.update())."""
+def main(argv=None, usb=None):
+    """Runs the command line argv."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_selection_options(parser, None)
     commands = parser.add_subparsers(dest="command", required=True)
     show = commands.add_parser("show", help="list the dongles with their personality, board, image type and firmware version")
     status = commands.add_parser("status", help="show the state of each dongle: personality, board, image, version, adapter, supply, VTREF, bridge and UART mode")
     status.add_argument("--json", action="store_true", help="write the fields as JSON")
-    setup_parser = commands.add_parser("setup", help="install the udev rules (Linux), or check the host with --check")
-    setup_parser.add_argument("--check", action="store_true", help="report the problems of the host: libusb, udev rules, old firmware, and devices without access")
     switch = commands.add_parser("switch", help="switch to a personality")
     switch.add_argument("personality", choices=sorted(PERSONALITIES))
     bridge = commands.add_parser("bridge", help="set or show the mode of the RISC-V bridge (CMSIS-DAP personality)")
@@ -793,15 +638,6 @@ def main(argv=None, usb=None, progress=None):
     vpp_setting = commands.add_parser("vpp-setting", help='store or show the setting "VPP without an adapter" (OpenMUPP v1)')
     vpp_setting.add_argument("operation", choices=tuple(VPP_SETTING_OPS))
     reset = commands.add_parser("reset", help="reset the dongle")
-    rig = commands.add_parser("rig", help="run the factory test rig: write the DUT test image, relay the rig to the DUT and show the result (OpenMUPP v1)")
-    rig.add_argument("--image", help="the DUT test image (.bin or .hex): write it to the DUT with wchisp before the test. Without it, the DUT runs the image already.")
-    update = commands.add_parser("update", help="write an app-8k firmware image through the bootloader and check the new firmware")
-    update.add_argument("source", nargs="?", choices=["latest"], help="latest: the image of the latest GitHub Release for the board and the personalities of the probe")
-    update.add_argument("--file", help="the image, .bin or .hex")
-    update.add_argument("--check", action="store_true", help="show the installed and the latest version, and change nothing")
-    update.add_argument("--version", help="with latest or --check: the release with this tag (vX.Y.Z), not the latest release")
-    update.add_argument("--board", choices=sorted(image.TARGETS), help="the board, for a probe that runs the bootloader of an STM32F1 board or firmware without the identity request")
-    update.add_argument("--serial", default=argparse.SUPPRESS, help="the serial number of the dongle (the chip UID)")
     # The options also work after the command. SUPPRESS keeps a value from
     # before the command.
     for subparser in (show, status, switch, bridge, jtag_mode, power, uart, adapter, vpp, vpp_setting, reset):
@@ -809,12 +645,6 @@ def main(argv=None, usb=None, progress=None):
     args = parser.parse_args(argv)
     if args.active is not None and (args.id is None or personality_of(*args.id) is not None):
         parser.error("--active needs --id with an ID that is unknown or shared")
-    if args.command == "update" and (args.id is not None or args.active is not None):
-        parser.error("update finds the probe by its standard IDs: use --serial, not --id or --active")
-    if args.command == "update" and (args.source is not None) + (args.file is not None) + args.check != 1:
-        parser.error("update needs one of latest, --file and --check")
-    if args.command == "update" and args.version is not None and args.file is not None:
-        parser.error("--version selects a release: use it with latest or --check, not with --file")
     if args.command == "bridge" and args.store and args.mode in ("stored", "status"):
         parser.error("--store needs off, on or auto")
     if args.command == "jtag-mode" and args.store and args.mode in ("stored", "status"):
@@ -823,10 +653,6 @@ def main(argv=None, usb=None, progress=None):
         parser.error("give the level in mV with on, and only with on")
     if args.command == "vpp" and args.millivolts is not None and not 0 <= args.millivolts <= 0xFFFF:
         parser.error("the level is 0 to 65535 mV")
-    if args.command == "rig":
-        # The rig uses serial ports, not libusb
-        from .rig import host as rig_host
-        return rig_host.command_rig(args)
     if usb is None:
         usb = import_usb()
-    return {"show": command_show, "status": command_status, "setup": command_setup, "switch": command_switch, "bridge": command_bridge, "jtag-mode": command_jtag_mode, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset, "update": functools.partial(command_update, report=progress)}[args.command](usb, args)
+    return {"show": command_show, "status": command_status, "switch": command_switch, "bridge": command_bridge, "jtag-mode": command_jtag_mode, "power": command_power, "uart": command_uart, "adapter": command_adapter, "vpp": command_vpp, "vpp-setting": command_vpp_setting, "reset": command_reset}[args.command](usb, args)
