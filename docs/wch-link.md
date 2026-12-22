@@ -93,7 +93,7 @@ For another chip, the connect fails.
 ## Use the probe
 
 On Linux, a udev rule gives a normal user access to the probe.
-Run `mupp setup`, or copy `host/src/openmupp/data/70-openmupp-wch-link.rules` to `/etc/udev/rules.d/`.
+Run `mupp setup`, or copy `etc/udev/70-openmupp-wch-link.rules` to `/etc/udev/rules.d/`.
 The file replaces `70-versaloon-wch-link.rules` of older versions.
 Its rule does not match the product string of older firmware.
 After a copy, reload the rules with `udevadm control --reload`. Then plug in the probe again.

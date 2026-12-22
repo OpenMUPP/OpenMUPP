@@ -27,7 +27,7 @@ contents:
     file_info:
       mode: 0755
   # The same files as "mupp setup" installs, so "mupp setup --check" accepts them
-  - src: host/src/openmupp/data/70-openmupp-*.rules
+  - src: etc/udev/70-openmupp-*.rules
     dst: /usr/lib/udev/rules.d/
     file_info:
       mode: 0644

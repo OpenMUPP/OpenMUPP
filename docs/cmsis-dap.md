@@ -62,7 +62,7 @@ The probe has the USB ID `1209:0001` and the product name `OpenMUPP CMSIS-DAP`.
 The host tools find the CMSIS-DAP v2 interface by the text `CMSIS-DAP` in its interface string.
 
 On Linux, a udev rule gives a normal user access to the probe.
-Run `mupp setup`, or copy `host/src/openmupp/data/70-openmupp-cmsis-dap.rules` to `/etc/udev/rules.d/`.
+Run `mupp setup`, or copy `etc/udev/70-openmupp-cmsis-dap.rules` to `/etc/udev/rules.d/`.
 The file number must stay below 73, because systemd applies the `uaccess` tag in `73-seat-late.rules`.
 The rule checks the product string, because other devices use the test ID too.
 The file has this line:

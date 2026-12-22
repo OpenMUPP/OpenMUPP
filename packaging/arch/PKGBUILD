@@ -43,7 +43,7 @@ package() {
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/target/release/mupp" "$srcdir/target/release/mupp-gui"
   # The same files as "mupp setup" installs, so "mupp setup --check" accepts them. pacman reloads the udev
   # rules, but it does not apply them to a connected probe: plug in the probe again after the installation.
-  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$_root"/host/src/openmupp/data/70-openmupp-*.rules
+  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$_root"/etc/udev/70-openmupp-*.rules
   # The licenses of the fonts in mupp-gui
   install -Dm644 "$_root/host-rs/mupp/wix/FONT-LICENSES.txt" "$pkgdir/usr/share/licenses/$pkgname/FONT-LICENSES.txt"
   install -Dm644 "$_root/packaging/linux/openmupp.desktop" "$pkgdir/usr/share/applications/openmupp.desktop"

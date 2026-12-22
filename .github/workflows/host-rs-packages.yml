@@ -16,7 +16,7 @@ on:
       - packaging/arch/**
       - packaging/linux/**
       - host-rs/**
-      - host/src/openmupp/data/**
+      - etc/udev/**
 
 permissions:
   contents: read

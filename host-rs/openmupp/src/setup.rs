@@ -2,7 +2,7 @@
 //! Host setup: the udev rules of Linux, and the check of the host for the probe (`mupp setup --check`).
 //! Port of `host/src/openmupp/setup.py`.
 //!
-//! The udev rules are the files of `host/src/openmupp/data`, built into the program. `mupp setup` writes them to a
+//! The udev rules are the files of `etc/udev`, built into the program. `mupp setup` writes them to a
 //! private directory, copies them to /etc/udev/rules.d and reloads udev.
 
 use crate::probe::request_identity;
@@ -26,23 +26,23 @@ const SETUP_HINT: &str = "run 'mupp setup'";
 pub const RULE_FILES: [(&str, &[u8]); 5] = [
     (
         "70-openmupp-avr.rules",
-        include_bytes!("../../../host/src/openmupp/data/70-openmupp-avr.rules"),
+        include_bytes!("../../../etc/udev/70-openmupp-avr.rules"),
     ),
     (
         "70-openmupp-bootloader.rules",
-        include_bytes!("../../../host/src/openmupp/data/70-openmupp-bootloader.rules"),
+        include_bytes!("../../../etc/udev/70-openmupp-bootloader.rules"),
     ),
     (
         "70-openmupp-cmsis-dap.rules",
-        include_bytes!("../../../host/src/openmupp/data/70-openmupp-cmsis-dap.rules"),
+        include_bytes!("../../../etc/udev/70-openmupp-cmsis-dap.rules"),
     ),
     (
         "70-openmupp-swim.rules",
-        include_bytes!("../../../host/src/openmupp/data/70-openmupp-swim.rules"),
+        include_bytes!("../../../etc/udev/70-openmupp-swim.rules"),
     ),
     (
         "70-openmupp-wch-link.rules",
-        include_bytes!("../../../host/src/openmupp/data/70-openmupp-wch-link.rules"),
+        include_bytes!("../../../etc/udev/70-openmupp-wch-link.rules"),
     ),
 ];
 
@@ -297,8 +297,8 @@ mod tests {
     #[test]
     fn package_has_the_rules() {
         let names: Vec<&str> = RULE_FILES.iter().map(|(name, _)| *name).collect();
-        // the Python tool installs each 70-openmupp-*.rules file of the data directory
-        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/src/openmupp/data");
+        // each 70-openmupp-*.rules file of etc/udev is in the program
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../etc/udev");
         let mut files: Vec<String> = fs::read_dir(data)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
