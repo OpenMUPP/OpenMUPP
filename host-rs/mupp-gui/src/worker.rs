@@ -2,7 +2,7 @@
 //! The worker thread: it does all USB access, so the window never waits for USB. Port of `ProbeWorker` in
 //! `host/src/openmupp/gui/window.py`.
 
-use crate::actions::run_action;
+use crate::actions::{run_action, run_setup};
 use crate::poll::{Row, poll};
 use crate::services::Services;
 use crate::state::Request;
@@ -20,7 +20,7 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
 pub enum Reply {
     /// The result of a poll: the rows and the text of the status bar.
     Probes(Vec<Row>, String),
-    /// The result of an action: ok and the output of mupp.
+    /// The result of an action or of the setup: ok and the output of mupp.
     Done(bool, String),
     /// The progress of an update: (step, bytes done, bytes total) as [`openmupp::update::Context::progress`].
     Progress(Step, usize, usize),
@@ -68,6 +68,11 @@ impl Worker {
                         send(Reply::Done(ok, text));
                         // Read the fields again after the action
                         dap_serial = Some(serial);
+                    }
+                    // The worker waits here for the password dialog of pkexec, so the window stays free
+                    Ok(Request::Setup { check }) => {
+                        let (ok, text) = run_setup(&usb, &mut services, check);
+                        send(Reply::Done(ok, text));
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,

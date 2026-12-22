@@ -3,7 +3,7 @@
 
 use crate::poll::{COLUMNS, row_texts};
 use crate::services::Services;
-use crate::state::{CLOSE_NOTE, GuiState, Request};
+use crate::state::{GuiState, Request};
 use crate::worker::{Reply, Worker};
 use eframe::egui;
 use openmupp::usb::Usb;
@@ -118,16 +118,33 @@ impl App {
         request
     }
 
-    /// Keeps the window open during an update and shows [`CLOSE_NOTE`].
+    /// The setup panel: the host, not one probe. Returns the request of a button.
+    fn setup_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        let mut request = None;
+        ui.strong("Setup");
+        ui.label(self.state.setup_text());
+        ui.add_enabled_ui(!self.state.busy(), |ui| {
+            ui.horizontal(|ui| {
+                for (label, arguments) in self.state.setup_buttons() {
+                    if ui.button(&label).clicked() {
+                        request = self.state.start_setup(&label, arguments);
+                    }
+                }
+            });
+        });
+        request
+    }
+
+    /// Keeps the window open during an update or the setup and shows the note of the state.
     fn check_close(&mut self, ctx: &egui::Context) {
         if ctx.input(|input| input.viewport().close_requested()) && !self.state.close_requested() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if !self.state.close_note() {
+        let Some(note) = self.state.close_note() else {
             return;
-        }
+        };
         let modal = egui::Modal::new(egui::Id::unique("close_note")).show(ctx, |ui| {
-            ui.label(CLOSE_NOTE);
+            ui.label(note);
             ui.button("OK").clicked()
         });
         if modal.inner || modal.should_close() {
@@ -138,40 +155,45 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let mut requests = Vec::new();
         for reply in self.worker.replies() {
             match reply {
                 Reply::Probes(rows, message) => self.state.show_probes(rows, message),
-                Reply::Done(ok, text) => self.state.action_done(ok, text),
+                Reply::Done(ok, text) => requests.extend(self.state.action_done(ok, text)),
                 Reply::Progress(step, done, total) => self.state.show_progress(step, done, total),
             }
         }
         self.check_close(ui.ctx());
-        let mut requests = Vec::new();
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.label(self.state.message());
         });
         egui::CentralPanel::default().show(ui, |ui| {
-            let enabled = !self.state.busy();
-            // The worker does the action, so it also does no poll until the action ends
-            ui.add_enabled_ui(enabled, |ui| requests.extend(self.probe_list(ui)));
-            ui.separator();
-            ui.monospace(self.state.status_text());
-            ui.add_enabled_ui(enabled, |ui| {
-                if ui.button("Refresh").clicked() {
-                    requests.extend(self.state.refresh());
-                }
-                ui.horizontal_wrapped(|ui| {
-                    for (label, arguments) in self.state.buttons() {
-                        if ui.button(&label).clicked() {
-                            requests.extend(self.state.start_action(&label, arguments));
-                        }
+            // The panels are higher than a small window
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let enabled = !self.state.busy();
+                // The worker does the action, so it also does no poll until the action ends
+                ui.add_enabled_ui(enabled, |ui| requests.extend(self.probe_list(ui)));
+                ui.separator();
+                ui.monospace(self.state.status_text());
+                ui.add_enabled_ui(enabled, |ui| {
+                    if ui.button("Refresh").clicked() {
+                        requests.extend(self.state.refresh());
                     }
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, arguments) in self.state.buttons() {
+                            if ui.button(&label).clicked() {
+                                requests.extend(self.state.start_action(&label, arguments));
+                            }
+                        }
+                    });
                 });
+                ui.separator();
+                requests.extend(self.firmware_panel(ui));
+                ui.separator();
+                requests.extend(self.setup_panel(ui));
+                ui.separator();
+                ui.label(self.state.result());
             });
-            ui.separator();
-            requests.extend(self.firmware_panel(ui));
-            ui.separator();
-            ui.label(self.state.result());
         });
         for request in requests {
             self.worker.send(request);
@@ -183,6 +205,7 @@ impl eframe::App for App {
 mod tests {
     use super::*;
     use crate::fake::FakeServices;
+    use crate::state::CLOSE_NOTE;
     use crate::test_data::{TempDir, cmsis_dap, cmsis_dap_with, dap_replies, image_file, v1_image};
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -478,14 +501,7 @@ mod tests {
         for label in ["Refresh", "Check latest", "Update", "Update from file"] {
             assert!(!enabled(&harness, label), "{label}");
         }
-        harness
-            .input_mut()
-            .viewports
-            .entry(egui::ViewportId::ROOT)
-            .or_default()
-            .events
-            .push(egui::ViewportEvent::Close);
-        harness.run_steps(2);
+        request_close(&mut harness);
         assert!(harness.query_by_label(CLOSE_NOTE).is_some());
         harness.get_by_label("OK").click();
         harness.run_steps(2);
@@ -493,6 +509,136 @@ mod tests {
         hold.store(false, Ordering::SeqCst);
         wait_for(&mut harness, |harness| {
             result(harness).ends_with(&format!("The probe runs firmware {V1_VERSION}"))
+        });
+        assert!(harness.state_mut().state.close_requested());
+    }
+
+    /// Sends a close request of the window manager and checks that the frame cancels it.
+    fn request_close(harness: &mut Harness<'static, App>) {
+        harness
+            .input_mut()
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .events
+            .push(egui::ViewportEvent::Close);
+        harness.step();
+        let commands = &harness.output().viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(
+            commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::CancelClose)),
+            "{commands:?}"
+        );
+        harness.step();
+    }
+
+    /// The window on probe A, with the fake installation into an empty udev rule directory, and exit code code of
+    /// pkexec. Returns the rule directory and the hold of the installation.
+    fn setup_window(code: i32) -> (Harness<'static, App>, TempDir, Arc<AtomicBool>) {
+        let rules = TempDir::new("rules");
+        let mut services = FakeServices::new();
+        services.install.rules_dir = Some(rules.0.clone());
+        services.install.code = code;
+        let hold = services.hold.clone();
+        let usb = FakeUsb::new(&[cmsis_dap("A")]);
+        let harness = Harness::builder()
+            .with_size(egui::vec2(720.0, 720.0))
+            .build_eframe(move |cc| App::new(&cc.egui_ctx, usb, services));
+        (harness, rules, hold)
+    }
+
+    fn setup_text(harness: &Harness<App>) -> String {
+        harness.state().state().setup_text().to_owned()
+    }
+
+    #[test]
+    fn check_setup() {
+        let (mut harness, _rules, _hold) = setup_window(0);
+        harness.run();
+        assert!(harness.query_by_label(crate::state::SETUP_HINT).is_some());
+        harness.get_by_label("Check setup").click();
+        wait_for(&mut harness, |harness| {
+            setup_text(harness).contains("No udev rules 70-openmupp-avr.rules")
+        });
+        assert!(setup_text(&harness).starts_with("Probes found: 1\n"));
+        // Problems are the result of the check, not a failure
+        assert_eq!(result(&harness), "");
+        assert!(enabled(&harness, "Check setup"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn setup_installs_the_rules_and_checks_again() {
+        let (mut harness, _rules, _hold) = setup_window(0);
+        harness.run();
+        harness.get_by_label("Install udev rules").click();
+        wait_for(&mut harness, |harness| {
+            setup_text(harness).contains("No problems found")
+        });
+        assert!(
+            result(&harness).starts_with("The udev rules are installed in /etc/udev/rules.d"),
+            "{}",
+            result(&harness)
+        );
+        assert!(!harness.state().state().busy());
+        assert!(enabled(&harness, "Install udev rules") && enabled(&harness, "Check setup"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_setup_shows_the_reason_and_the_commands() {
+        let (mut harness, _rules, _hold) = setup_window(126);
+        harness.run();
+        harness.get_by_label("Install udev rules").click();
+        wait_for(&mut harness, |harness| {
+            result(harness).starts_with("Failed: ")
+        });
+        let text = result(&harness);
+        assert!(text.contains("the password dialog was cancelled"), "{text}");
+        assert!(text.contains("sudo install -m 644 "), "{text}");
+        assert!(setup_text(&harness).contains("No udev rules 70-openmupp-avr.rules"));
+        // The staged rules stay for the sudo commands: remove them
+        let source = text
+            .split("sudo install -m 644 ")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .unwrap();
+        std::fs::remove_dir_all(std::path::Path::new(source).parent().unwrap()).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn close_waits_for_the_password_dialog() {
+        use crate::state::SETUP_CLOSE_NOTE;
+        let (mut harness, _rules, hold) = setup_window(0);
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("A").is_some()
+        });
+        harness.get_by_label("A").click();
+        wait_for(&mut harness, |harness| status_has(harness, "Board:"));
+        hold.store(true, Ordering::SeqCst);
+        harness.get_by_label("Install udev rules").click();
+        harness.run_steps(2);
+        assert!(harness.state().state().setting_up());
+        // The other actions wait for the end of the setup
+        for label in [
+            "Refresh",
+            "Reset",
+            "Check setup",
+            "Install udev rules",
+            "Check latest",
+        ] {
+            assert!(!enabled(&harness, label), "{label}");
+        }
+        request_close(&mut harness);
+        assert!(harness.query_by_label(SETUP_CLOSE_NOTE).is_some());
+        harness.get_by_label("OK").click();
+        harness.run_steps(2);
+        assert!(harness.query_by_label(SETUP_CLOSE_NOTE).is_none());
+        hold.store(false, Ordering::SeqCst);
+        wait_for(&mut harness, |harness| {
+            setup_text(harness).contains("No problems found")
         });
         assert!(harness.state_mut().state.close_requested());
     }
