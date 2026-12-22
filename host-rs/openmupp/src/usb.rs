@@ -2,8 +2,8 @@
 //! USB access to the probe: the USB IDs of the personalities and the bootloaders, the device search and the
 //! claim of an interface.
 //!
-//! The functions use the [`Usb`] and [`UsbDevice`] traits. [`LibUsb`] implements them with libusb, and
-//! `fake::FakeUsb` implements them for the tests. Port of `host/src/openmupp/usb.py`.
+//! The functions use the [`Usb`] and [`UsbDevice`] traits. [`LibUsb`] implements them with libusb, and `fake::FakeUsb`
+//! implements them for the tests.
 
 mod libusb;
 
@@ -182,7 +182,7 @@ impl UsbError {
 }
 
 impl fmt::Display for UsbError {
-    /// The texts of the libusb backend of pyusb, so that the output matches the Python tool.
+    /// The texts of the libusb backend of pyusb.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             UsbError::Io => "Input/Output Error",

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A fake serial port of openmupp-bootloader on a 64 KB STM32F103 for the tests. It follows
-//! src/protocol/An3155Protocol.cpp of openmupp-bootloader. Port of `FakeBootloaderPort` in
-//! `host/tests/test_an3155.py`.
+//! src/protocol/An3155Protocol.cpp of openmupp-bootloader.
 
 use super::*;
 use crate::image::{self, Arch};

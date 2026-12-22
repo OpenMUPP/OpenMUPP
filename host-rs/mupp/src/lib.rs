@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `mupp`: command line tool for OpenMUPP probes. Port of `host/src/openmupp/cli.py`.
+//! `mupp`: command line tool for OpenMUPP probes.
 //!
 //! A library, so that `mupp-gui` runs the same commands as the command line.
 
@@ -2684,7 +2684,7 @@ UART:          single
         use serde_json::json;
         use std::io::Read;
 
-        const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+        const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../openmupp/tests/data");
 
         fn v1_data() -> Vec<u8> {
             let mut data = Vec::new();

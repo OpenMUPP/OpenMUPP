@@ -1,6 +1,6 @@
 # Test images
 
-Real firmware images for `test_image.py`. The files are compressed with `gzip` to keep the repository small.
+Real firmware images for `tests/image.rs` and the other tests of the host tools. The files are compressed with `gzip` to keep the repository small.
 
 | File | Source |
 |---|---|

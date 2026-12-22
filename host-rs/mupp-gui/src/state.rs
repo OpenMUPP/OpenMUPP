@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The state of the window, without egui, so that the tests need no window. Port of the logic of `MainWindow` in
-//! `host/src/openmupp/gui/window.py`.
+//! The state of the window, without egui, so that the tests need no window.
 
 use crate::actions::{
     Arguments, SETUP_CHECK, actions, can_read_release, recovery_command, setup_actions,

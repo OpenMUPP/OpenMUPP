@@ -1,12 +1,12 @@
-# OpenMUPP host tools in Rust
+# OpenMUPP host tools
 
-This directory holds the Rust version of the host tools. The Python host tools in [`../host`](../host) stay the supported tools until the Rust tools replace them.
+This directory has the source of the host tools `mupp` and `mupp-gui`. They are written in Rust.
 
 The Cargo workspace has these crates:
 
-- `openmupp`: the library that the tools use. It has the USB access, the identity request, the frame codec and the host run of the factory test rig, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader, the AN3155 writer for the bootloader of the STM32F1 boards (over the USB serial port), the firmware update procedure, the access to the GitHub Releases (HTTPS with the TLS library of the operating system) and the host setup (the udev rules, built into the program). Its tests use a fake USB device, a fake serial port, a fake release API and the test images in [`../host/tests/data`](../host/tests/data), so they need no hardware and no network.
+- `openmupp`: the library that the tools use. It has the USB access, the identity request, the frame codec and the host run of the factory test rig, the status reads, the check of firmware images (`.bin` and `.hex` files), the DFU writer of the OpenMUPP v1 bootloader, the AN3155 writer for the bootloader of the STM32F1 boards (over the USB serial port), the firmware update procedure, the access to the GitHub Releases (HTTPS with the TLS library of the operating system) and the host setup (the udev rules, built into the program). Its tests use a fake USB device, a fake serial port, a fake release API and the test images in [`openmupp/tests/data`](openmupp/tests/data), so they need no hardware and no network.
 - `mupp`: the command line tool. It has the commands `show`, `status`, `setup`, `switch`, `reset`, `bridge`, `jtag-mode`, `power`, `uart`, `adapter`, `vpp`, `vpp-setting`, `rig` and `update`. `mupp <command> --help` shows the options of a command (see also [Behavior notes](#behavior-notes)). The commands are in the library of this crate, so `mupp-gui` runs the same commands.
-- `mupp-gui`: the graphical tool, made with egui (eframe). It has the probe list, the status panel, the action buttons of the probe (personality switch, supply, bridge, UART mode and reset) and the firmware panel (check of the latest release, update from the latest release or from a file, with progress). It also has the setup panel: the check of the host and, on Linux, the installation of the udev rules with `pkexec`. A worker thread does all USB access. The tests start the window without a display (`egui_kittest`).
+- `mupp-gui`: the graphical tool, made with egui (eframe). It has the probe list, the status panel, the action buttons of the probe (personality switch, supply, bridge, UART mode and reset) and the firmware panel (check of the latest release, update from the latest release or from a file, with progress). It also has the setup panel: the check of the host and, on Linux, the installation of the udev rules with `pkexec`. A worker thread does all USB access. The tests start the window without a display (`egui_kittest`). [docs/mupp-gui.md](../docs/mupp-gui.md) describes the use.
 
 ## Behavior notes
 
@@ -30,12 +30,14 @@ The Cargo workspace has these crates:
 
 ## Install
 
-The GitHub Release has these packages of the Rust tools. They have `mupp`, `mupp-gui`, the udev rules (Linux), a menu entry and an icon. The Python packages are in the same release until the Python tools are removed. Both kinds of package install the same program names, so use only one kind.
+The GitHub Release has the packages for Windows, Debian, Ubuntu and Fedora. They have `mupp`, `mupp-gui`, the udev rules (Linux), a menu entry and an icon.
+
+If you installed the earlier Python package `openmupp` with `pipx`, remove it first: `pipx uninstall openmupp`. It has programs with the same names.
 
 - Windows: `openmupp-<version>-x86_64.msi`. Double-click it, or run `msiexec /i openmupp-<version>-x86_64.msi`. It puts `mupp.exe` and `mupp-gui.exe` in `Program Files\OpenMUPP` and makes the Start menu entries "OpenMUPP GUI" and "OpenMUPP command prompt". The feature "PATH Environment Variable" (on by default) adds `mupp` to the `PATH`. The MSI links libusb into the programs and has no driver step. Remove it in "Installed apps".
 - Debian 12 or later, Ubuntu 22.04 or later: `sudo apt install ./openmupp_<version>_amd64.deb`.
 - Fedora: `sudo dnf install ./openmupp-<version>-1.x86_64.rpm`.
-- Arch Linux: run `makepkg -si -p PKGBUILD-rs` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
+- Arch Linux: run `makepkg -si` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
 
 The Linux packages need the libusb and the OpenSSL of the system. They recommend the graphics and window system libraries that `mupp-gui` loads at run time. The `.deb` and the `.rpm` are for x86-64.
 

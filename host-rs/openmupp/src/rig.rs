@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The host program of the factory test rig. Port of `host/src/openmupp/rig/host.py`. It has no test logic. It finds
-//! the rig and the DUT, writes the DUT test image with wchisp, relays the frames between the rig and the DUT, and
-//! shows the log and the result of the rig to the operator. See docs/rig-protocol.md.
+//! The host program of the factory test rig. It has no test logic. It finds the rig and the DUT, writes the DUT test
+//! image with wchisp, relays the frames between the rig and the DUT, and shows the log and the result of the rig to
+//! the operator. See docs/rig-protocol.md.
 //!
 //! The serial ports, the wchisp call, the questions to the operator and the sleep are in the [`RigHost`] trait, so the
 //! tests use fakes.

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Tests of the mupp command and its modules. They need no pyusb and no hardware.
+"""Tests of mupp_probe.py and its modules in tools/openmupp. They need no pyusb and no hardware.
 
-Run: pytest host
+Run: python3 -m unittest discover -s tools -p "test_*.py"
 """
 
 import argparse
@@ -10,13 +10,16 @@ import contextlib
 import errno
 import io
 import json
+import os
 import sys
 import types
 import unittest
 from unittest import mock
 
-from openmupp import cli, probe
-from openmupp import usb as usbio
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from openmupp import cli, probe  # noqa: E402
+from openmupp import usb as usbio  # noqa: E402
 
 
 class PersonalityOfTest(unittest.TestCase):
@@ -1404,12 +1407,6 @@ class CommandStatusTest(unittest.TestCase):
         self.assertIn("VTREF:         3300 mV\n", out)
         self.assertNotIn("Error", out)
         self.assertEqual(device.interface_calls, ["claim", "release", "dispose"])
-
-    def test_identity_only(self):
-        device = self.cmsis_dap(ctrl_reply=DAP_IDENTITY_REPLY)
-        status = probe.read_status(fake_usb([device]), "cmsis-dap", device, dap=False)
-        self.assertEqual((status["board"], status["version"], status["adapter"], status["error"]), ("openmuppv1", "v0.16.0", None, None))
-        self.assertEqual((device.writes, device.interface_calls), ([], ["dispose"]))
 
     def test_old_cmsis_dap_firmware(self):
         result, states = self.json_status([self.cmsis_dap(OLD_DAP_REPLIES, ctrl_error=stall())])

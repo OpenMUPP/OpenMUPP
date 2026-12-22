@@ -10,7 +10,7 @@ This document specifies the messages between its three parts:
 The C++ implementation is `rig/common/RigProtocol.h`.
 The rig firmware and the DUT test image ([rig-dut-image.md](rig-dut-image.md)) include it.
 The C++ unit tests are in `tests/TestRigProtocol.cpp`.
-The host program ([rig-host.md](rig-host.md)) has a Python codec, `host/src/openmupp/rig/protocol.py`, with the same tests in `host/tests/test_rig_protocol.py`.
+The host program ([rig-host.md](rig-host.md)) has a Rust codec with the same tests, `host-rs/openmupp/src/rig/protocol.rs`.
 
 ## Links
 

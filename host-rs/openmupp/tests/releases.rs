@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::releases with a fake GitHub API: no network access. Port of host/tests/test_releases.py. The
-//! tests of the HTTP client use a local HTTP server.
+//! Tests of openmupp::releases with a fake GitHub API: no network access. The tests of the HTTP client use a local
+//! HTTP server.
 
 use openmupp::releases::fake::{FakeGitHub, MINI_DUAL, V1_DAP, VERSION, entry, file_name};
 use openmupp::releases::{self, Fetch, GitHub, ReleaseError};

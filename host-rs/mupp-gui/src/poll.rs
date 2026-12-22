@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The probe list of the GUI, without egui. Port of `host/src/openmupp/gui/poll.py`.
+//! The probe list of the GUI, without egui.
 
 use openmupp::probe::{Status, read_status};
 use openmupp::usb::{Selection, Usb, UsbDevice, find_devices, get_string};

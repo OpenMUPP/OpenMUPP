@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::update::dfu with the fake DFU bootloader of openmupp::update::dfu::fake. Port of
-//! host/tests/test_dfu.py.
+//! Tests of openmupp::update::dfu with the fake DFU bootloader of openmupp::update::dfu::fake.
 
 use flate2::read::GzDecoder;
 use openmupp::image::{self, CRC_OFFSET, LENGTH_OFFSET, MAGIC, MAGIC_OFFSET};
@@ -11,7 +10,7 @@ use openmupp::usb::fake::{Call, FakeDevice};
 use std::io::Read;
 use std::time::Duration;
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
 fn real_image() -> Vec<u8> {
     let mut data = Vec::new();

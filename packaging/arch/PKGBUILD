@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Arch Linux package of the OpenMUPP host tools, from the files of this checkout. Run makepkg in this directory:
+# Arch Linux package of the host tools (host-rs/): mupp, mupp-gui and the udev rules, from the files of this checkout.
+# Run makepkg in this directory:
 #   makepkg -si
 # makepkg writes the version of pkgver() into this file. Do not commit that change.
 # An AUR package must use a source array with the Git URL instead of the checkout.
@@ -7,39 +8,44 @@ pkgname=openmupp
 pkgver=0.0.0
 pkgrel=1
 pkgdesc="Host tools of the OpenMUPP debug probe: mupp, mupp-gui and the udev rules"
-arch=(any)
+arch=(x86_64 aarch64)
 url="https://github.com/OpenMUPP/OpenMUPP"
 license=(GPL-3.0-or-later)
-depends=(python python-pyusb python-pyserial pyside6)
-makedepends=(git python-build python-installer python-setuptools python-setuptools-scm python-wheel)
+# The window system and graphics libraries: mupp-gui loads them at run time
+depends=(gcc-libs glibc libusb openssl libglvnd libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11)
+makedepends=(cargo git pkgconf)
 
 # The root of the checkout
 _root="$(realpath "$startdir/../..")"
 
-prepare() {
-  rm -rf host
-  cp -r "$_root/host" host
-  # Old build output of the checkout
-  rm -rf host/build host/dist
+# The build in the directory of the checkout has no Git data in $srcdir, so the version comes from the checkout
+_version() {
+  "$_root/packaging/host-rs/version.sh" "$@"
 }
 
 pkgver() {
-  # The version of the Python package, from the Git tags (setuptools-scm)
-  cd "$_root/host"
-  python -m setuptools_scm
+  # The Arch form of a development version (0.16.0.r12.g1234abc) sorts before the next release
+  _version arch
+}
+
+prepare() {
+  cd "$_root/host-rs"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 }
 
 build() {
-  cd host
-  # The copy has no Git data, so setuptools-scm gets the version of pkgver()
-  SETUPTOOLS_SCM_PRETEND_VERSION="$pkgver" python -m build --wheel --no-isolation
+  cd "$_root/host-rs"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  OPENMUPP_VERSION="$(_version)" cargo build --frozen --release -p mupp -p mupp-gui
 }
 
 package() {
-  python -m installer --destdir="$pkgdir" host/dist/*.whl
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/target/release/mupp" "$srcdir/target/release/mupp-gui"
   # The same files as "mupp setup" installs, so "mupp setup --check" accepts them. pacman reloads the udev
   # rules, but it does not apply them to a connected probe: plug in the probe again after the installation.
-  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$_root"/host/src/openmupp/data/70-openmupp-*.rules
+  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$_root"/etc/udev/70-openmupp-*.rules
+  # The licenses of the fonts in mupp-gui
+  install -Dm644 "$_root/host-rs/mupp/wix/FONT-LICENSES.txt" "$pkgdir/usr/share/licenses/$pkgname/FONT-LICENSES.txt"
   install -Dm644 "$_root/packaging/linux/openmupp.desktop" "$pkgdir/usr/share/applications/openmupp.desktop"
   install -Dm644 "$_root/packaging/linux/openmupp.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/openmupp.svg"
 }

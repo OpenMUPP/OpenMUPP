@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Firmware images for the updater: load a .bin or .hex file, and check it. Port of
-//! `host/src/openmupp/image.py`.
+//! Firmware images for the updater: load a .bin or .hex file, and check it.
 //!
 //! [`check`] accepts only an image that the bootloader of the board starts: an app-8k image with the application
 //! image header of openmupp-bootloader, in the size limit of the board. The header is at offset 0x1C of the image:

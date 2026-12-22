@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests of openmupp::update::update() with the fake probe of openmupp::update::fake and real images. Port of the
-//! class UpdateTest in host/tests/test_update.py.
+//! Tests of openmupp::update::update() with the fake probe of openmupp::update::fake and real images.
 
 use flate2::read::GzDecoder;
 use openmupp::image::{self, Image};
@@ -10,7 +9,7 @@ use openmupp::update::{self, Context, Step, UpdateError};
 use std::io::Read;
 use std::time::Duration;
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
 fn gunzip(name: &str) -> Vec<u8> {
     let mut data = Vec::new();

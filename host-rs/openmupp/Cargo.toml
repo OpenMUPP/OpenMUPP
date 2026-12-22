@@ -27,7 +27,7 @@ fake = []
 workspace = true
 
 [dev-dependencies]
-# Unpacks the test images in host/tests/data
+# Unpacks the test images in tests/data
 flate2.workspace = true
 # The integration tests in tests/ use the fakes
 openmupp = { path = ".", features = ["fake"] }

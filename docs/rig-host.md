@@ -2,7 +2,7 @@
 
 The factory test rig tests each OpenMUPP v1 board after assembly (see [rig-protocol.md](rig-protocol.md)).
 The **host program** runs on the test PC.
-It is the command `mupp rig` of the `openmupp` package in `host/`.
+It is the command `mupp rig` (see [host-rs/README.md](../host-rs/README.md)).
 It has no test logic: the rig firmware decides PASS or FAIL.
 
 The host program does these tasks:
@@ -15,7 +15,7 @@ The host program does these tasks:
 
 ## Requirements
 
-- The `openmupp` package, with `pyserial` (see [host/README.md](../host/README.md)).
+- The host tools (see [Tools](../README.md#tools)).
 - The external command `wchisp` in the `PATH`, to write the DUT test image.
   The host program needs it only with `--image`.
 
@@ -48,7 +48,7 @@ The host program checks each serial port with a USB ID and a product string:
 | DUT | `1209:0001` | "OpenMUPP DUT test image" |
 
 A port with another product string gets no data.
-Some systems give no product string, for example Windows with `pyserial`.
+Not each system gives the product string.
 The host program then sends a Ping to each port with one of these USB IDs (`1209:0001` is also the ID of the probe images).
 Thus on such a system, disconnect each other OpenMUPP probe from the test PC.
 Else its UART bridge port gets the 7 bytes of the Ping on its target UART.
@@ -85,15 +85,14 @@ The host program drops the frames that arrive during the discovery.
 
 ## Code
 
-| Module | Purpose |
+| File | Purpose |
 |---|---|
-| `openmupp.rig.protocol` | The frame codec. It matches `rig/common/RigProtocol.h`. |
-| `openmupp.rig.host` | The discovery, the `wchisp` call, the relay and the operator output. |
+| `host-rs/openmupp/src/rig/protocol.rs` | The frame codec. It matches `rig/common/RigProtocol.h`. |
+| `host-rs/openmupp/src/rig.rs` | The discovery, the `wchisp` call, the relay and the operator output. |
 
 ## Tests
 
-The unit tests are `host/tests/test_rig_protocol.py` and `host/tests/test_rig_host.py`.
-They need no hardware, no `pyserial` and no `wchisp`.
+The unit tests are in the same files. They need no hardware and no `wchisp`.
 The codec tests use the cases and the frame vectors of `tests/TestRigProtocol.cpp`.
 The host tests use fake serial ports and a fake `wchisp` call.
 

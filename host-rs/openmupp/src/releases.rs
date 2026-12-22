@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The firmware of the GitHub Releases for "mupp update latest" (docs/firmware-update.md, "Update from the releases").
-//! Port of `host/src/openmupp/releases.py`.
 //!
 //! [`release`] reads the latest release, or the release of one tag, from the GitHub API. [`manifest`] reads its
 //! manifest.json (docs/development.md, "Release"). [`select`] finds the image for the board, the image type and the

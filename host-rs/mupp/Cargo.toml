@@ -16,7 +16,7 @@ openmupp.workspace = true
 workspace = true
 
 [dev-dependencies]
-# Unpacks the test images in host/tests/data
+# Unpacks the test images in openmupp/tests/data
 flate2.workspace = true
 # Builds the manifest of the fake release API
 serde_json = "1"

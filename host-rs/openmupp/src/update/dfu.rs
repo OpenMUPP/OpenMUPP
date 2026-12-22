@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! DFU 1.1 writer for the DFU bootloader of OpenMUPP v1 (1209:0001, "OpenMUPP Bootloader"). Port of
-//! `host/src/openmupp/update/dfu.py`.
+//! DFU 1.1 writer for the DFU bootloader of OpenMUPP v1 (1209:0001, "OpenMUPP Bootloader").
 //!
 //! The bootloader (dependencies/openmupp-bootloader, src/protocol/DfuProtocol.h) writes block n of a download at the
 //! application start + n * 1024. Each block has wTransferSize (1024) bytes, only the last block can be shorter. After

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Checks an installed package (.deb, .rpm or Arch) of the Rust host tools without a probe. The CI runs it after the
+# Checks an installed package (.deb, .rpm or Arch) of the host tools without a probe. The CI runs it after the
 # installation, with the expected version in EXPECT_VERSION (the semantic version of version.sh).
 set -uxo pipefail
 

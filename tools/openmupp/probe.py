@@ -48,7 +48,7 @@ POWER_NOT_SUPPORTED = 0xFF
 # The supply in bits 0-1 of the state byte, and the fault bit
 SUPPLY_STATES = {0: "off", 1: "on at 3.3 V", 2: "on at 5 V"}
 POWER_STATE_FAULT = 0x80
-# The text of a supply fault in each view. mupp-gui finds a fault in the output of "mupp power" by this text.
+# The text of a supply fault in each view.
 SUPPLY_FAULT_TEXT = ", a fault switched it off"
 # The short names of the supply states for "status"
 SUPPLY_NAMES = {0: "off", 1: "3.3V", 2: "5V"}
@@ -514,11 +514,10 @@ def read_dap_status(device, status):
         status["uart"] = UART_MODE_NAMES[reply[2]]
 
 
-def read_status(usb, name, device, dap=True):
+def read_status(usb, name, device):
     """The state of a probe as a dict with the keys STATUS_FIELDS.
 
     name is the personality of find_devices(). A field that the personality or the firmware does not have is None.
-    dap=False reads only the identity on EP0 and does not claim the interface, so a debugger can keep the probe.
     "error" is the reason when a request failed, else None. The power read takes the fault report of the supply,
     as the "adapter" command does.
     """
@@ -532,7 +531,7 @@ def read_status(usb, name, device, dap=True):
             if name == UNKNOWN:
                 status["personality"] = identity["active"]
             status.update((key, identity[key]) for key in ("board", "image", "personalities", "version"))
-        if dap and status["personality"] == "cmsis-dap":
+        if status["personality"] == "cmsis-dap":
             with claimed_interface(usb, device):
                 read_dap_status(device, status)
     except (ProbeError, usb.core.USBError, NotImplementedError) as error:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# nfpm configuration of the .deb and the .rpm package of the Rust host tools. Run nfpm in the root of the repository
+# nfpm configuration of the .deb and the .rpm package of the host tools. Run nfpm in the root of the repository
 # after "cargo build --release --locked -p mupp -p mupp-gui" in host-rs/, with the package version in VERSION:
 #   VERSION=0.16.0 nfpm package -f packaging/host-rs/nfpm.yaml -p deb -t build/host-rs/
 name: openmupp
@@ -27,7 +27,7 @@ contents:
     file_info:
       mode: 0755
   # The same files as "mupp setup" installs, so "mupp setup --check" accepts them
-  - src: host/src/openmupp/data/70-openmupp-*.rules
+  - src: etc/udev/70-openmupp-*.rules
     dst: /usr/lib/udev/rules.d/
     file_info:
       mode: 0644

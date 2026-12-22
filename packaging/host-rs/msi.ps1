@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds the MSI of the Rust host tools. Run it in the root of the repository, with a Rust toolchain, WiX 3 and
+# Builds the MSI of the host tools. Run it in the root of the repository, with a Rust toolchain, WiX 3 and
 # cargo-wix (cargo install cargo-wix --locked). Output: build/host-rs/openmupp-<version>-x86_64.msi
 # The version is the semantic version for the binaries (OPENMUPP_VERSION) and the numeric version for the MSI.
 $ErrorActionPreference = "Stop"

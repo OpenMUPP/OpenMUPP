@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The fake probes of the tests, with the replies of the Python tests in `host/tests/test_mupp.py`, and the test
-//! images.
+//! The fake probes of the tests and the test images.
 
 use flate2::read::GzDecoder;
 use openmupp::usb::fake::FakeDevice;
@@ -39,7 +38,7 @@ pub fn cmsis_dap(serial: &str) -> FakeDevice {
     cmsis_dap_with(serial, dap_replies())
 }
 
-const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/tests/data");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../openmupp/tests/data");
 
 /// The CMSIS-DAP app-8k image of OpenMUPP v1, for the [`openmupp::update::fake::World`] of "openmuppv1".
 pub fn v1_image() -> Vec<u8> {

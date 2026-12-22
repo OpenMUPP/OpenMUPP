@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! ST AN3155 writer for openmupp-bootloader on the STM32F1 boards (USB CDC port 0483:5740). Port of
-//! `host/src/openmupp/update/an3155.py`.
+//! ST AN3155 writer for openmupp-bootloader on the STM32F1 boards (USB CDC port 0483:5740).
 //!
 //! The bootloader (dependencies/openmupp-bootloader, src/protocol/An3155Protocol.h) speaks AN3155 version 3.1 over
 //! the USB serial port. It accepts Write Memory, the erase and Go only for the application area from 0x08002000, and

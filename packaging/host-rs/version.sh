@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Prints the version of the Rust host tools, from the Git tags (the Python tools use setuptools-scm in the same way).
+# Prints the version of the host tools, from the Git tags.
 #   version.sh          semantic version: 0.16.0 on a release, 0.16.1-dev.12+g1234abc after 12 commits since v0.16.0
 #   version.sh msi      numeric version for the MSI (cargo-wix takes three numbers): 0.16.0 on a release, 0.16.1 for a
 #                       development version
