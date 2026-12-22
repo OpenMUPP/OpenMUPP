@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: host-rs packages
 
-# The packages of the Rust host tools (host-rs/): the .deb and the .rpm (nfpm), the Arch package (packaging/arch/PKGBUILD)
+# The packages of the host tools (host-rs/): the .deb and the .rpm (nfpm), the Arch package (packaging/arch/PKGBUILD)
 # and the Windows MSI (cargo-wix). Each package is installed and tested, without a probe. The artifacts
 # "host-rs-linux-packages" (.deb and .rpm) and "host-rs-msi" have the files. release.yml calls this workflow on a tag
 # and attaches the artifacts to the draft release. The version is the tag, or a development version (version.sh).
-# docs/development.md ("Packages of the Rust host tools") explains the jobs.
+# docs/development.md ("Packages of the host tools") explains the jobs.
 on:
   workflow_call:
   workflow_dispatch:

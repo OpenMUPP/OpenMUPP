@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: host-rs
 
-# The checks of the Rust host tools in host-rs/. docs/development.md ("Continuous integration") explains each job.
+# The checks of the host tools in host-rs/. docs/development.md ("Continuous integration") explains each job.
 on:
   push:
     branches: [dev]
