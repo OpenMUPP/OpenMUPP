@@ -15,7 +15,7 @@ for file in /usr/lib/udev/rules.d/70-openmupp-cmsis-dap.rules /usr/share/applica
     test -f "$file" || { echo "$file is missing"; exit 1; }
 done
 # The license texts of the fonts in mupp-gui (the Arch package has them in /usr/share/licenses)
-ls /usr/share/doc/openmupp/FONT-LICENSES.txt /usr/share/licenses/openmupp/FONT-LICENSES.txt 2>/dev/null | grep -q . ||
+test -f /usr/share/doc/openmupp/FONT-LICENSES.txt || test -f /usr/share/licenses/openmupp/FONT-LICENSES.txt ||
     { echo "FONT-LICENSES.txt is missing"; exit 1; }
 if command -v desktop-file-validate >/dev/null; then
     desktop-file-validate /usr/share/applications/openmupp.desktop || exit 1

@@ -59,7 +59,7 @@
                         <File Id='muppexe' Name='mupp.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\mupp.exe' KeyPath='yes'/>
                     </Component>
                     <Component Id='fontlicenses' Guid='*'>
-                        <File Id='fontlicensesfile' Name='FONT-LICENSES.txt' DiskId='1' Source='wix\FONT-LICENSES.txt' KeyPath='yes'/>
+                        <File Id='fontlicensesfile' Name='FONT-LICENSES.txt' DiskId='1' Source='$(sys.SOURCEFILEDIR)FONT-LICENSES.txt' KeyPath='yes'/>
                     </Component>
                     <Component Id='muppgui' Guid='*'>
                         <File Id='muppguiexe' Name='mupp-gui.exe' DiskId='1' Source='$(var.CargoTargetBinDir)\mupp-gui.exe' KeyPath='yes'/>
