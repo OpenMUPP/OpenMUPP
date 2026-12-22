@@ -65,6 +65,8 @@ pub struct World {
     pub dfu: Option<FakeDfuBootloader>,
     pub port: Arc<Mutex<FakeBootloaderPort>>,
     pub opened: Arc<Mutex<Vec<String>>>,
+    /// The number of opens that fail, as before udev sets the permissions of the port.
+    pub denied_opens: Arc<Mutex<usize>>,
 }
 
 impl World {
@@ -100,6 +102,7 @@ impl World {
             dfu,
             port: Arc::new(Mutex::new(FakeBootloaderPort::new())),
             opened: Arc::new(Mutex::new(Vec::new())),
+            denied_opens: Arc::new(Mutex::new(0)),
         }
     }
 
@@ -125,6 +128,7 @@ impl World {
             dfu: self.dfu.is_some(),
             port: self.port.clone(),
             opened: self.opened.clone(),
+            denied_opens: self.denied_opens.clone(),
         }
     }
 
@@ -181,6 +185,7 @@ pub struct WorldPorts {
     dfu: bool,
     port: Arc<Mutex<FakeBootloaderPort>>,
     opened: Arc<Mutex<Vec<String>>>,
+    denied_opens: Arc<Mutex<usize>>,
 }
 
 /// The open fake port. It notes "closed" when it is dropped.
@@ -221,6 +226,11 @@ impl SerialPorts for WorldPorts {
     }
 
     fn open(&mut self, device: &str) -> io::Result<OpenPort> {
+        let mut denied = self.denied_opens.lock().unwrap();
+        if *denied > 0 {
+            *denied -= 1;
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         self.opened.lock().unwrap().push(device.to_owned());
         Ok(OpenPort {
             port: self.port.clone(),

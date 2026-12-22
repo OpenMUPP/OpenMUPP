@@ -117,6 +117,30 @@ fn mini() {
 }
 
 #[test]
+fn waits_for_the_permissions_of_the_port() {
+    let world = World::new("mini");
+    *world.denied_opens.lock().unwrap() = 3;
+    assert_eq!(run(&world, &mini_image(), None).0.unwrap(), MINI_VERSION);
+    assert_eq!(*world.denied_opens.lock().unwrap(), 0);
+    assert_eq!(*world.opened.lock().unwrap(), ["/dev/ttyACM0", "closed"]);
+}
+
+#[test]
+fn port_without_permissions() {
+    let world = World::new("mini");
+    *world.denied_opens.lock().unwrap() = usize::MAX;
+    let error = fails(
+        &world,
+        &mini_image(),
+        None,
+        "cannot open /dev/ttyACM0 in 0 s: permission denied. On Linux, run 'mupp setup'",
+        true,
+    );
+    assert_eq!((error.retry, error.board.as_deref()), (true, Some("mini")));
+    assert!(world.opened.lock().unwrap().is_empty());
+}
+
+#[test]
 fn mini_in_the_bootloader_needs_the_board() {
     let world = World::new("mini").in_state(State::Bootloader);
     fails(
