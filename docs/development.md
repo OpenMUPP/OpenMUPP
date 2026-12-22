@@ -452,7 +452,7 @@ The files:
 |---|---|
 | `packaging/host-rs/version.sh` | Prints the version from the Git tags. `version-test.sh` tests it. |
 | `packaging/host-rs/nfpm.yaml` | The nfpm configuration of the `.deb` and the `.rpm` package. It reuses the udev rules, the `.desktop` file, the icon and `udev-reload.sh` of the Python packages. |
-| `host-rs/mupp/wix/FONT-LICENSES.txt` | The license texts of the fonts that `mupp-gui` contains (the egui default fonts: OFL-1.1, Ubuntu Font Licence, MIT). Each package installs it: `/usr/share/doc/openmupp/` (`.deb`, `.rpm`), `/usr/share/licenses/openmupp/` (Arch), next to the programs (MSI). |
+| `host-rs/mupp/wix/FONT-LICENSES.txt` | The license texts of the fonts that `mupp-gui` contains (the egui default fonts: OFL-1.1, Ubuntu Font Licence, MIT). Each package installs it: `/usr/share/licenses/openmupp/` (`.deb`, `.rpm`, Arch; not `/usr/share/doc`, because the Ubuntu container images exclude it), next to the programs (MSI). |
 | `packaging/host-rs/smoke-test.sh` | The test of an installed Linux package, without a probe. |
 | `packaging/arch/PKGBUILD-rs` | The Arch Linux package. It builds with `cargo`. Use it with `makepkg -p PKGBUILD-rs`. |
 | `host-rs/mupp/wix/main.wxs` | The WiX 3 source of the MSI, for `cargo wix`. |

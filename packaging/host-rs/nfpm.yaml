@@ -33,7 +33,7 @@ contents:
       mode: 0644
   # The licenses of the fonts in mupp-gui
   - src: host-rs/mupp/wix/FONT-LICENSES.txt
-    dst: /usr/share/doc/openmupp/FONT-LICENSES.txt
+    dst: /usr/share/licenses/openmupp/FONT-LICENSES.txt
     file_info:
       mode: 0644
   - src: packaging/linux/openmupp.desktop
