@@ -19,7 +19,7 @@ The Cargo workspace has these crates:
 - During the wait of `mupp switch` and `mupp reset` for the dongle to enumerate again, a failed USB device list counts as "no dongle yet", and the tool tries again until the time ends. The waits of `mupp update` do the same.
 - When `mupp update` cannot list the USB devices, it shows `cannot list the USB devices: <error>`.
 - When `mupp update latest` fails after the start of the write, it prints a `mupp update --file` command after `Run: `. This command always has `--serial` with the serial number of the probe. A path with a space or another special character is in quotes: single quotes, or double quotes on Windows.
-- When the firmware does not confirm the start of the bootloader, `mupp update` shows no error for this. It waits for the bootloader.
+- When the firmware does not confirm the start of the bootloader, `mupp update` does not show `No status stage (...)` or `No reply (...)` (`mupp switch` shows these messages). `mupp update` waits for the bootloader.
 - `mupp update latest` refuses a release tag that is not a valid directory name (for example with a `/`).
 - The status panel of `mupp-gui` shows the age of the CMSIS-DAP fields (for example `read 5 s ago`).
 - The firmware panel of `mupp-gui` has a text field for the path of the image file. It has no file dialog: egui has none, and a dialog crate adds many dependencies.
