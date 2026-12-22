@@ -35,7 +35,9 @@
             SummaryCodepage='1252'
             />
 
+        <!-- Development builds share the numeric version of the next release, so an equal version also replaces (ICE61) -->
         <MajorUpgrade
+            AllowSameVersionUpgrades='yes'
             Schedule='afterInstallInitialize'
             DowngradeErrorMessage='A newer version of [ProductName] is already installed. Setup will now exit.'/>
 
