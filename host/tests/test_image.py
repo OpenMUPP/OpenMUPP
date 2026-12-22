@@ -58,6 +58,7 @@ class RealImagesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             cls.mini = image.load(real_file("mini-cmsis-dap-app-8k.hex", temp))
             cls.v1 = image.load(real_file("openmuppv1-cmsis-dap-app-8k.bin", temp))
+            cls.clone = image.load(real_file("stlinkv2miniclone-cmsis-dap-app-8k.bin", temp))
 
     def test_mini_hex(self):
         self.assertEqual(self.mini.start_address, 0x08002000)
@@ -67,6 +68,12 @@ class RealImagesTest(unittest.TestCase):
     def test_openmuppv1_bin(self):
         self.assertIsNone(self.v1.start_address)
         self.assertEqual(image.check(self.v1, "openmuppv1").length, len(self.v1.data))
+
+    def test_stlinkv2miniclone_bin(self):
+        # A data byte 0x07 is directly before the board name (issue #309)
+        self.assertIn(b"\x07stlinkv2miniclone\0", self.clone.data)
+        self.assertNotIn(b"\0stlinkv2miniclone\0", self.clone.data)
+        self.assertEqual(image.check(self.clone, "stlinkv2miniclone").length, len(self.clone.data))
 
     def test_ch32_hex_at_the_flash_alias(self):
         # The CH32 images link at 0x00002000, the alias of 0x08002000
@@ -128,8 +135,18 @@ class RealImagesTest(unittest.TestCase):
     def test_image_of_another_stm32f1_board(self):
         # The STM32F1 boards have the same start address and size limit
         self.assert_refused(self.mini, "stlinkv21", "the image is not for stlinkv21")
-        data = restamp(self.mini.data.replace(b"\0mini\0", b"\0xxxx\0"))
+        # The C string and the copy in the identity reply
+        self.assertEqual(self.mini.data.count(b"mini"), 2)
+        data = restamp(self.mini.data.replace(b"mini", b"xxxx"))
         self.assert_refused(image.Image(data, 0x08002000), "mini", "does not have the board name 'mini'")
+
+    def test_board_name_in_a_longer_text(self):
+        self.assert_refused(self.clone, "stlinkv21", "does not have the board name 'stlinkv21'")
+        # "mini" is a part of "stlinkv2miniclone"
+        self.assert_refused(self.clone, "mini", "does not have the board name 'mini'")
+        for text in (b"xmini\0", b"\0minix"):
+            data = restamp(self.clone.data + text + bytes(-len(text) % 4))
+            self.assert_refused(image.Image(data, None), "mini", "does not have the board name 'mini'")
 
     def test_unknown_board(self):
         with self.assertRaisesRegex(image.ImageError, "does not know the board 'weacth523'"):
