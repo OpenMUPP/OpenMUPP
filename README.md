@@ -286,49 +286,29 @@ See [docs/boards.md](docs/boards.md) for the board definitions and how to add a 
 
 ## Tools
 
-The Python package `openmupp` in `host/` gives the command `mupp`.
-It needs Python 3.9 or later. Install the released version from PyPI:
+The host tools are the command `mupp` and the graphical tool `mupp-gui` (see [docs/mupp-gui.md](docs/mupp-gui.md)).
+The GitHub Release has a package for each of these systems:
 
-```sh
-pipx install openmupp
-```
+- Windows: double-click `openmupp-<version>-x86_64.msi`.
+- Debian 12 or later, Ubuntu 22.04 or later: `sudo apt install ./openmupp_<version>_amd64.deb`.
+- Fedora: `sudo dnf install ./openmupp-<version>-1.x86_64.rpm`.
 
-To install the version of your checkout, run this command in the root of the repository:
+On Arch Linux, run `makepkg -si` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
 
-```sh
-pipx install ./host
-```
+The Linux packages have the udev rules that give access to the probe, so `mupp setup` is not necessary.
+[host-rs/README.md](host-rs/README.md) has the details of the packages, and tells how to build the tools from the source.
 
-On Linux, you can install a package instead. It has `mupp`, `mupp-gui`, the udev rules, a menu entry and an icon.
-The package uses Python, pyusb, pyserial and PySide6 of the distribution.
-The udev rules of the package give access to the probe, so `mupp setup` is not necessary.
+The scripts in `tools/` are for the development. They are not part of a release.
+`tools/mupp_probe.py` has the `mupp` commands that show and change the state of the probe.
+It runs from the checkout without an installation, for example `tools/mupp_probe.py show`.
+It does not have the commands `setup`, `update` and `rig`. It needs `pyusb`, and on Windows also `libusb-package`.
 
-- Debian 12 or later, Ubuntu 22.04 or later: `sudo apt install ./openmupp_<version>_all.deb` with the file from the GitHub Release.
-- Fedora: `sudo dnf install ./openmupp-<version>-1.noarch.rpm` with the file from the GitHub Release.
-- Arch Linux: run `makepkg -si` in `packaging/arch/` of the checkout. Then plug in a connected probe again.
-
-Debian 12, Ubuntu 22.04 and Ubuntu 24.04 have no PySide6 package. On these systems, `mupp` works, but `mupp-gui` does not start.
-The menu entry then shows a desktop notification. Run `mupp-gui` in a terminal to see the steps.
-To get the GUI there, run `pipx install "openmupp[gui]"`.
-
-[docs/development.md](docs/development.md#linux-packages) tells how the packages are made.
-
-The release also has packages of the Rust version of the tools (`mupp` and `mupp-gui`, with an MSI for Windows): see [host-rs/README.md](host-rs/README.md#install).
-
-On Windows, the release v0.16.0 has no installer of the Python tools. Install the tools with `pipx install "openmupp[gui]"`. This gives `mupp` and `mupp-gui`.
-The workflow that builds the installer still runs in pull requests: [docs/development.md](docs/development.md#windows-installer).
-
-The package installs `pyusb`, `pyserial` and `libusb-package`. On Windows, `libusb-package` supplies libusb.
-`tools/mupp_probe.py` runs the same commands from the checkout without an installation, for example `tools/mupp_probe.py show`.
-The extra `gui` also gives the GUI `mupp-gui`: `pipx install "openmupp[gui]"`. It installs PySide6.
-See [host/README.md](host/README.md) for the tests of the package.
-
-The other host tools in `tools/` need Python 3.
+The scripts need Python 3.
 Each script is executable. On Windows, start it with `py`.
 
 | Tool | Function | Needs |
 |---|---|---|
-| `mupp` (or `tools/mupp_probe.py`) | `show` lists the probes and their personality. `status` shows one view per probe: the personality, the USB ID, the serial number, the board, the image type, the firmware version, the adapter, the target supply, VTREF, the bridge mode and the UART mode. A field that the personality does not have shows `-`. `status --json` writes the same fields as JSON for scripts. Like `adapter`, `status` takes the fault report of the target supply: the fault shows one time. `switch <personality>` switches a multi image to `versaloon`, `cmsis-dap`, `wch-link` or `swim`. `switch bootloader` starts the bootloader. `bridge off`, `on`, `auto` and `stored` set the mode of the RISC-V bridge of a CMSIS-DAP image. `bridge --store` also stores the mode: the mode after a USB reset and at power-up (see [docs/cmsis-dap.md](docs/cmsis-dap.md#bridge-switch)). `power on` switches the target supply of a CMSIS-DAP image on at 3.3 V, `off` switches it off, and `status` shows the target voltage (see [docs/cmsis-dap.md](docs/cmsis-dap.md#target-power)). `vpp on <mV>`, `off` and `status` set or show VPP on OpenMUPP v1, for the hardware test (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-control)). `vpp-setting on`, `off` and `status` store or show the setting "VPP without an adapter" (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-without-an-adapter)). `uart normal`, `single` and `status` set or show the wire mode of the UART on OpenMUPP v1 (see [docs/cmsis-dap.md](docs/cmsis-dap.md#uart-wire-mode)). `jtag-mode 4-wire`, `cjtag`, `auto`, `stored` and `status` set or show the JTAG wire mode on OpenMUPP v1, and `--store` also stores it (see [docs/cmsis-dap.md](docs/cmsis-dap.md#cjtag)). `adapter` shows the firmware version, the board revision and the adapter of a CMSIS-DAP image (see [docs/cmsis-dap.md](docs/cmsis-dap.md#board-id-and-adapter-id)). `update --file <image>` writes an `app-8k` image through the bootloader and checks the new firmware (see [docs/firmware-update.md](docs/firmware-update.md#update-with-mupp)). `update latest` writes the image of the latest GitHub Release for the board and the personalities of the probe, and `update --check` shows the installed and the latest version (see [Update from the releases](docs/firmware-update.md#update-from-the-releases)). `reset` resets the probe in each personality (see [docs/usb-device.md](docs/usb-device.md#switch-request-on-ep0)). `setup` installs the udev rules on Linux (`70-openmupp-*.rules` in `etc/udev/`) with `pkexec`, or prints the `sudo` commands. `setup --check` reports the problems of the host: no libusb, missing or other udev rules and firmware from before the identity request. A device with a probe USB ID that the tool cannot read gives only a note, because other devices can have the same ID. `--id VID:PID` selects a probe by its USB ID. | `pyusb`, `pyserial` |
+| `mupp` | `show` lists the probes and their personality. `status` shows one view per probe: the personality, the USB ID, the serial number, the board, the image type, the firmware version, the adapter, the target supply, VTREF, the bridge mode and the UART mode. A field that the personality does not have shows `-`. `status --json` writes the same fields as JSON for scripts. Like `adapter`, `status` takes the fault report of the target supply: the fault shows one time. `switch <personality>` switches a multi image to `versaloon`, `cmsis-dap`, `wch-link` or `swim`. `switch bootloader` starts the bootloader. `bridge off`, `on`, `auto` and `stored` set the mode of the RISC-V bridge of a CMSIS-DAP image. `bridge --store` also stores the mode: the mode after a USB reset and at power-up (see [docs/cmsis-dap.md](docs/cmsis-dap.md#bridge-switch)). `power on` switches the target supply of a CMSIS-DAP image on at 3.3 V, `off` switches it off, and `status` shows the target voltage (see [docs/cmsis-dap.md](docs/cmsis-dap.md#target-power)). `vpp on <mV>`, `off` and `status` set or show VPP on OpenMUPP v1, for the hardware test (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-control)). `vpp-setting on`, `off` and `status` store or show the setting "VPP without an adapter" (see [docs/cmsis-dap.md](docs/cmsis-dap.md#vpp-without-an-adapter)). `uart normal`, `single` and `status` set or show the wire mode of the UART on OpenMUPP v1 (see [docs/cmsis-dap.md](docs/cmsis-dap.md#uart-wire-mode)). `jtag-mode 4-wire`, `cjtag`, `auto`, `stored` and `status` set or show the JTAG wire mode on OpenMUPP v1, and `--store` also stores it (see [docs/cmsis-dap.md](docs/cmsis-dap.md#cjtag)). `adapter` shows the firmware version, the board revision and the adapter of a CMSIS-DAP image (see [docs/cmsis-dap.md](docs/cmsis-dap.md#board-id-and-adapter-id)). `update --file <image>` writes an `app-8k` image through the bootloader and checks the new firmware (see [docs/firmware-update.md](docs/firmware-update.md#update-with-mupp)). `update latest` writes the image of the latest GitHub Release for the board and the personalities of the probe, and `update --check` shows the installed and the latest version (see [Update from the releases](docs/firmware-update.md#update-from-the-releases)). `reset` resets the probe in each personality (see [docs/usb-device.md](docs/usb-device.md#switch-request-on-ep0)). `setup` installs the udev rules on Linux (`70-openmupp-*.rules` in `etc/udev/`) with `pkexec`, or prints the `sudo` commands. `setup --check` reports the problems of the host: no libusb, missing or other udev rules and firmware from before the identity request. A device with a probe USB ID that the tool cannot read gives only a note, because other devices can have the same ID. `--id VID:PID` selects a probe by its USB ID. | none |
 | `tools/mupp_combine_images.py` | Combines the bootloader and an application image into one flash image from `0x08000000`, for a new board. The build uses it to make `openmupp-with-bootloader.bin`. | none |
 
 [docs/test-tools.md](docs/test-tools.md) describes the hardware tests, the benchmarks and the decoders in `tools/hwtest/` and `tools/analysis/`.
@@ -347,6 +327,7 @@ Each script is executable. On Windows, start it with `py`.
 - [docs/uart-bridge.md](docs/uart-bridge.md): the USB-to-UART bridge, and the serial port test script.
 - [docs/debug-log.md](docs/debug-log.md): the debug log over the serial port in a `Debug` build.
 - [docs/clock-pacing.md](docs/clock-pacing.md): how the SWD, JTAG and RVSWD engines time their clock, with measurements on the wire.
+- [docs/mupp-gui.md](docs/mupp-gui.md): the use of the graphical tool `mupp-gui`.
 - [docs/firmware-update.md](docs/firmware-update.md): the bootloader, the firmware update and the flash layout.
 - [docs/cmake.md](docs/cmake.md): the CMake options and the CMake presets.
 - [docs/rig-firmware.md](docs/rig-firmware.md): the rig firmware of the factory test rig for OpenMUPP v1.
