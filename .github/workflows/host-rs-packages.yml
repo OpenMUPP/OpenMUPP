@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: host-rs packages
 
-# The packages of the Rust host tools (host-rs/): the .deb and the .rpm (nfpm), the Arch package (packaging/arch/PKGBUILD-rs)
+# The packages of the Rust host tools (host-rs/): the .deb and the .rpm (nfpm), the Arch package (packaging/arch/PKGBUILD)
 # and the Windows MSI (cargo-wix). Each package is installed and tested, without a probe. The artifacts
 # "host-rs-linux-packages" (.deb and .rpm) and "host-rs-msi" have the files. release.yml calls this workflow on a tag
 # and attaches the artifacts to the draft release. The version is the tag, or a development version (version.sh).
@@ -136,14 +136,14 @@ jobs:
       # makepkg does not run as root
       - name: makepkg
         run: |
-          source packaging/arch/PKGBUILD-rs
+          source packaging/arch/PKGBUILD
           pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}" desktop-file-utils xorg-server-xvfb xorg-xauth mesa
           git config --global --add safe.directory '*'
           useradd -m builder
           chown -R builder .
           runuser -u builder -- git config --global --add safe.directory '*'
           cd packaging/arch
-          runuser -u builder -- makepkg --noconfirm -p PKGBUILD-rs
+          runuser -u builder -- makepkg --noconfirm
           pacman -U --noconfirm ./openmupp-*.pkg.tar.zst
       - run: EXPECT_VERSION=$(packaging/host-rs/version.sh) packaging/host-rs/smoke-test.sh
 

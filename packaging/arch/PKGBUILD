@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Arch Linux package of the Rust host tools (host-rs/): mupp, mupp-gui and the udev rules, from the files of this
-# checkout. Run makepkg in this directory with this file:
-#   makepkg -si -p PKGBUILD-rs
+# Arch Linux package of the host tools (host-rs/): mupp, mupp-gui and the udev rules, from the files of this checkout.
+# Run makepkg in this directory:
+#   makepkg -si
 # makepkg writes the version of pkgver() into this file. Do not commit that change.
-# It replaces the Python package (PKGBUILD) when S12 removes that one. An AUR package must use a source array with the
-# Git URL instead of the checkout.
+# An AUR package must use a source array with the Git URL instead of the checkout.
 pkgname=openmupp
 pkgver=0.0.0
 pkgrel=1
