@@ -26,7 +26,7 @@ The Cargo workspace has these crates:
 - After a failed update from a file, `mupp-gui` shows the terminal command with the quotes of `mupp update latest`: single quotes, or double quotes on Windows.
 - An error message for a file that `mupp update --file` cannot read has the text of the operating system, for example `Cannot read the image: No such file or directory (os error 2)`.
 - `mupp rig` asks the operator on the terminal. When the input ends before the answer, it stops with `cannot read the answer: end of input` and exit code 2. The `wchisp` call has a limit of 120 s. When `wchisp` is missing, the message tells that it is not installed or not in the `PATH`.
-- `mupp rig` replaces these characters in a log line of the rig with `?`: control characters, white space other than the space, and invisible format characters.
+- `mupp rig` replaces these characters in a log line of the rig with `?`: control characters, white space other than the space, and the format characters U+00AD, U+200B to U+200F, U+2028 to U+202E, U+2060 to U+206F and U+FEFF. Other format characters and unassigned characters stay in the line.
 
 ## Install
 
