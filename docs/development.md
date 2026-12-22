@@ -466,7 +466,7 @@ Otherwise, it is the next patch version with `-dev.<commits since the last tag>+
 In the `.deb` and the `.rpm`, `-dev.` becomes `~dev.`, so that dpkg and rpm sort the development version before the release.
 The MSI has the numeric version `0.16.1` for a development version, and `0.16.0` for a release.
 
-The workflow runs on a pull request that changes `host-rs/`, `packaging/` or the workflow. `release.yml` calls it on a tag.
+The workflow runs on a pull request that changes `host-rs/`, `packaging/host-rs/`, `packaging/arch/`, `packaging/linux/`, the udev rules (`host/src/openmupp/data/`) or the workflow. `release.yml` calls it on a tag.
 It has these jobs:
 
 - `version-test`: runs `version-test.sh`.
