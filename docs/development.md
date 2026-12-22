@@ -465,6 +465,7 @@ Without it, the version is the one of the workspace `Cargo.toml` (`0.1.0`).
 Otherwise, it is the next patch version with `-dev.<commits since the last tag>+g<commit>`, for example `0.16.1-dev.12+g1234abc`.
 In the `.deb` and the `.rpm`, `-dev.` becomes `~dev.`, so that dpkg and rpm sort the development version before the release.
 The MSI has the numeric version `0.16.1` for a development version, and `0.16.0` for a release.
+The `pkgver` of the Arch package is `0.16.0.r12.g1234abc` for a development version, so that pacman sorts it before the next release.
 
 The workflow runs on a pull request that changes `host-rs/`, `packaging/host-rs/`, `packaging/arch/`, `packaging/linux/`, the udev rules (`host/src/openmupp/data/`) or the workflow. `release.yml` calls it on a tag.
 It has these jobs:

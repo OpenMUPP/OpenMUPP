@@ -12,6 +12,8 @@ check semver v0.16.0-0-gabc1234 0.16.0
 check semver v0.16.0-12-gabc1234 0.16.1-dev.12+gabc1234
 check msi v0.16.0-12-gabc1234 0.16.1
 check msi v0.16.0-0-gabc1234 0.16.0
+check arch v0.16.0-12-gabc1234 0.16.0.r12.gabc1234
+check arch v0.16.0-0-gabc1234 0.16.0
 [ "$(GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.17.2 ./version.sh)" = 0.17.2 ]
 # Not "! command": set -e ignores its status
 if GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.17 ./version.sh 2>/dev/null; then echo "version.sh accepts v0.17"; exit 1; fi

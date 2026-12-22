@@ -4,6 +4,7 @@
 #   version.sh          semantic version: 0.16.0 on a release, 0.16.1-dev.12+g1234abc after 12 commits since v0.16.0
 #   version.sh msi      numeric version for the MSI (cargo-wix takes three numbers): 0.16.0 on a release, 0.16.1 for a
 #                       development version
+#   version.sh arch     Arch pkgver: 0.16.0 on a release, 0.16.0.r12.g1234abc (sorts before 0.16.1) otherwise
 # On a tag build (GITHUB_REF_TYPE=tag), the version is the tag without "v". Run it in the checkout, with all tags.
 # The second argument replaces the output of "git describe --long" (for the test version-test.sh).
 set -euo pipefail
@@ -28,6 +29,8 @@ if [ "$commits" -eq 0 ]; then
     echo "$major.$minor.$patch"
 elif [ "$mode" = msi ]; then
     echo "$major.$minor.$((patch + 1))"
+elif [ "$mode" = arch ]; then
+    echo "$major.$minor.$patch.r$commits.g$sha"
 else
     echo "$major.$minor.$((patch + 1))-dev.$commits+g$sha"
 fi
