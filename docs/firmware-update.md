@@ -287,6 +287,8 @@ The start address of the image must be the end of the bootloader.
 On the tested Mini (STM32F103CB), the 32 KB Versaloon bootloader is not a serial port, so `stm32flash` does not work with it.
 It is a USB mass-storage device.
 
+Not tested: writing an `app-32k` image as `flash.bin`.
+
 1. Hold the key (PB9) down while you connect the board to USB.
    The board shows "VSF MSCBoot BootLoader 0.1beta": USB ID `0483:5720`, product `MSCBoot`.
    No `/dev/ttyACM*` port shows.
@@ -295,7 +297,6 @@ It is a USB mass-storage device.
 3. Copy the `openmupp-app-32k.bin` image to the drive as `flash.bin`.
 4. Eject the drive, then reset the board, or disconnect it and connect it again. The firmware starts.
 
-Not tested: writing an `app-32k` image as `flash.bin`.
 Other batches of the Mini can have a 32 KB Versaloon bootloader with a serial port.
 For that variant only, write the image with `stm32flash`:
 
