@@ -521,13 +521,15 @@ pub fn check(image: &Image, board: &str, image_type: &str) -> Result<Header, Ima
         )));
     }
     // The header has no board field, and the STM32F1 boards have the same target. The firmware has
-    // board::current.name as a C string. Limit: a linker that merges the name into the tail of another string hides
-    // it; then the board needs a field in the reserved header word.
+    // board::current.name as a C string after any data byte, and in the identity reply between two length bytes
+    // (1 to 29). Thus the name must stand between bytes that are not printable. Limit: a build with neither copy
+    // needs a board field in the reserved header word.
     let length = word(&image.data, LENGTH_OFFSET);
-    let name = [b"\0", target.board.as_bytes(), b"\0"].concat();
+    let name = target.board.as_bytes();
+    let printable = |byte: u8| (b' '..=b'~').contains(&byte);
     if !image.data[..length as usize]
-        .windows(name.len())
-        .any(|w| w == name)
+        .windows(name.len() + 2)
+        .any(|w| &w[1..=name.len()] == name && !printable(w[0]) && !printable(w[name.len() + 1]))
     {
         return Err(ImageError(format!(
             "the image is not for {0}: it does not have the board name {1}",

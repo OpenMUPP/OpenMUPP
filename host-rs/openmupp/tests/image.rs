@@ -28,6 +28,8 @@ fn load_real(name: &str) -> Image {
 
 static MINI: LazyLock<Image> = LazyLock::new(|| load_real("mini-cmsis-dap-app-8k.hex"));
 static V1: LazyLock<Image> = LazyLock::new(|| load_real("openmuppv1-cmsis-dap-app-8k.bin"));
+static CLONE: LazyLock<Image> =
+    LazyLock::new(|| load_real("stlinkv2miniclone-cmsis-dap-app-8k.bin"));
 
 /// Intel HEX text of data at start, as objcopy writes it.
 fn to_hex(data: &[u8], start: u64) -> String {
@@ -105,6 +107,16 @@ fn openmuppv1_bin() {
         })
     );
     assert_eq!(V1.data.len(), 135204);
+}
+
+#[test]
+fn stlinkv2miniclone_bin() {
+    // A data byte 0x07 is directly before the board name (issue #309)
+    let has = |text: &[u8]| CLONE.data.windows(text.len()).any(|w| w == text);
+    assert!(has(b"\x07stlinkv2miniclone\0"));
+    assert!(!has(b"\0stlinkv2miniclone\0"));
+    let header = check(&CLONE, "stlinkv2miniclone").unwrap();
+    assert_eq!(header.length as usize, CLONE.data.len());
 }
 
 #[test]
@@ -275,8 +287,11 @@ fn image_of_another_stm32f1_board() {
         Err("the image is not for stlinkv21: it does not have the board name 'stlinkv21'".into())
     );
     let mut data = MINI.data.clone();
-    let at = data.windows(6).position(|w| w == b"\0mini\0").unwrap();
-    data[at + 1..at + 5].copy_from_slice(b"xxxx");
+    // The C string and the copy in the identity reply
+    for _ in 0..2 {
+        let at = data.windows(4).position(|w| w == b"mini").unwrap();
+        data[at..at + 4].copy_from_slice(b"xxxx");
+    }
     let renamed = Image {
         data: restamp(&data),
         start_address: Some(0x0800_2000),
@@ -285,6 +300,22 @@ fn image_of_another_stm32f1_board() {
         check(&renamed, "mini"),
         Err("the image is not for mini: it does not have the board name 'mini'".into())
     );
+}
+
+#[test]
+fn board_name_in_a_longer_text() {
+    assert_eq!(
+        check(&CLONE, "stlinkv21"),
+        Err("the image is not for stlinkv21: it does not have the board name 'stlinkv21'".into())
+    );
+    // "mini" is a part of "stlinkv2miniclone"
+    let refused =
+        Err("the image is not for mini: it does not have the board name 'mini'".to_string());
+    assert_eq!(check(&CLONE, "mini"), refused);
+    for text in [b"xmini\0\0\0", b"\0minix\0\0"] {
+        let data = [&CLONE.data[..], text].concat();
+        assert_eq!(check(&bin(restamp(&data)), "mini"), refused);
+    }
 }
 
 #[test]
