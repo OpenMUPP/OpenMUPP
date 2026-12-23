@@ -75,10 +75,10 @@ A screen reader reads the title and the button, for example "RISC-V bridge: Off"
 | Group | Buttons | Function |
 |---|---|---|
 | Personality | One for each personality of the firmware image | Selects the USB protocol of the probe, and thus the tools that can use it. A click on the active personality does nothing. An image with one personality does not have this group. |
-| Target power | "3.3 V", "5 V", "Off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
+| Target power | "Off", "3.3 V", "5 V", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
 | UART | "Normal", "Single wire" | Selects two wires (TX and RX), or one wire on the TX pin. |
-| RISC-V bridge | "Off", "On", "Auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
-| JTAG wire | "4-wire", "cJTAG", "Auto" | Selects 4-wire JTAG or 2-pin cJTAG. Only OpenMUPP v1 has this group (see [JTAG wire](#jtag-wire)). |
+| RISC-V bridge | "Auto", "Off", "On" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
+| JTAG wire | "Auto", "4-wire", "cJTAG" | Selects 4-wire JTAG or 2-pin cJTAG. Only OpenMUPP v1 has this group (see [JTAG wire](#jtag-wire)). |
 
 The GUI shows only the groups that the active personality and the firmware support.
 
@@ -107,9 +107,9 @@ It lets the JTAG commands of CMSIS-DAP debug a CH32V target on the WCH debug wir
 
 | Mode | Function |
 |---|---|
+| Auto | The probe finds the target at the first JTAG command after each connect. |
 | Off | JTAG goes to the JTAG pins. |
 | On | JTAG always goes to the bridge, for a CH32V target. |
-| Auto | The probe finds the target at the first JTAG command after each connect. |
 
 The group marks the button of the mode that is active now. When the stored mode is another mode, the group also shows it, for example "Stored: Auto".
 The stored mode is the mode at power-up and after a USB reset.
@@ -118,9 +118,9 @@ The stored mode is the mode at power-up and after a USB reset.
 
 | Mode | Function |
 |---|---|
+| Auto | The probe finds the wire at the first JTAG command after each connect. The group then also shows the wire of the last port start, for example "cJTAG at the last port start". Before the first port start, it shows no wire. |
 | 4-wire | JTAG on TCK, TMS, TDI and TDO. |
 | cJTAG | 2-pin JTAG on TCK and TMS (see [cJTAG](cmsis-dap.md#cjtag)). |
-| Auto | The probe finds the wire at the first JTAG command after each connect. The group then also shows the wire of the last port start, for example "cJTAG at the last port start". Before the first port start, it shows no wire. |
 
 The group marks the button of the mode that is active now.
 The firmware does not tell the stored mode, so the GUI cannot show it.

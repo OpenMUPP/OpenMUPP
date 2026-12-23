@@ -135,9 +135,9 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         let has_5v = has_5v_supply(status.board.as_deref());
         // The operations have the names of the supply states
         let mut buttons: Vec<_> = [
+            ("Off", "off", "The probe does not supply the target"),
             ("3.3 V", "3.3V", "The probe supplies the target with 3.3 V"),
             ("5 V", "5V", "The probe supplies the target with 5 V"),
-            ("Off", "off", "The probe does not supply the target"),
         ]
         .into_iter()
         .filter(|(_, operation, _)| has_5v || *operation != "5V")
@@ -198,16 +198,16 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
     if let Some(bridge) = &status.bridge {
         let title = "RISC-V bridge";
         let modes = [
+            (
+                "Auto",
+                "auto",
+                "The probe finds the target at the first JTAG command after each connect",
+            ),
             ("Off", "off", "JTAG goes to the JTAG pins"),
             (
                 "On",
                 "on",
                 "JTAG always goes to the bridge: OpenOCD and probe-rs can debug a CH32V target",
-            ),
-            (
-                "Auto",
-                "auto",
-                "The probe finds the target at the first JTAG command after each connect",
             ),
         ];
         let stored = status.bridge_stored.as_ref().filter(|s| *s != bridge);
@@ -239,14 +239,14 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
             store_text: Some("The firmware does not tell the stored mode."),
             // (label, name of the mode in the status, mode of the command, tooltip)
             buttons: [
-                ("4-wire", "4-wire", "4-wire", "TCK, TMS, TDI and TDO"),
-                ("cJTAG", "cJTAG", "cjtag", "2-pin JTAG on TCK and TMS"),
                 (
                     "Auto",
                     "auto",
                     "auto",
                     "The probe finds the wire at the first JTAG command after each connect",
                 ),
+                ("4-wire", "4-wire", "4-wire", "TCK, TMS, TDI and TDO"),
+                ("cJTAG", "cJTAG", "cjtag", "2-pin JTAG on TCK and TMS"),
             ]
             .map(|(label, name, mode, tooltip)| {
                 setting(title, label, tooltip, jtag == name, &["jtag-mode", mode])
@@ -409,17 +409,17 @@ mod tests {
                 "Personality: versaloon",
                 "Personality: cmsis-dap",
                 "Personality: wch-link",
+                "Target power: Off",
                 "Target power: 3.3 V",
                 "Target power: 5 V",
-                "Target power: Off",
                 "UART: Normal",
                 "UART: Single wire",
+                "RISC-V bridge: Auto",
                 "RISC-V bridge: Off",
                 "RISC-V bridge: On",
-                "RISC-V bridge: Auto",
+                "JTAG wire: Auto",
                 "JTAG wire: 4-wire",
-                "JTAG wire: cJTAG",
-                "JTAG wire: Auto"
+                "JTAG wire: cJTAG"
             ]
         );
         let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
@@ -432,7 +432,7 @@ mod tests {
         }
         let first = |group: usize| all[group].buttons[0].arguments.clone().unwrap();
         assert_eq!(first(0), ["switch", "versaloon"]);
-        assert_eq!(first(1), ["power", "3.3V"]);
+        assert_eq!(first(1), ["power", "off"]);
     }
 
     fn power_buttons(board: Option<&str>, supply: &str) -> Vec<Button> {
@@ -535,7 +535,7 @@ mod tests {
                 .into_iter()
                 .map(|button| button.label)
                 .collect();
-            assert_eq!(labels, ["3.3 V", "Off"], "{board:?}");
+            assert_eq!(labels, ["Off", "3.3 V"], "{board:?}");
         }
         let confirm: Vec<_> = power_buttons(Some("openmuppv1"), "off")
             .into_iter()
@@ -543,7 +543,7 @@ mod tests {
             .collect();
         assert_eq!(
             confirm,
-            [("3.3V", false), ("5V", true), ("off", false)]
+            [("off", false), ("3.3V", false), ("5V", true)]
                 .map(|(operation, confirm)| (operation.to_owned(), confirm))
         );
     }
