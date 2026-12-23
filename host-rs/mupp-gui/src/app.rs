@@ -13,6 +13,12 @@ use openmupp::usb::Usb;
 /// the second click of a double click must not confirm it, and must not close it unread.
 const CONFIRM_DELAY: f64 = 1.0;
 
+/// The checkbox of a group whose setting the probe can store, and the text below it that tells what a click does.
+const STORE_LABEL: &str = "Also store the mode";
+const STORE_OFF_TEXT: &str = "A click sets the mode only until the next USB reset or power-up. Then the stored mode is active again.";
+const STORE_ON_TEXT: &str =
+    "A click sets the mode and stores it: it is also the mode after a USB reset and at power-up.";
+
 pub struct App {
     state: GuiState,
     worker: Worker,
@@ -148,7 +154,20 @@ impl App {
                             }
                         }
                     });
+                    if group.can_store {
+                        let mut store = self.state.stores(group.title);
+                        if ui.checkbox(&mut store, STORE_LABEL).changed() {
+                            self.state.set_store(group.title, store);
+                        }
+                    }
                 });
+                if group.can_store {
+                    ui.label(if self.state.stores(group.title) {
+                        STORE_ON_TEXT
+                    } else {
+                        STORE_OFF_TEXT
+                    });
+                }
             });
         }
         request
@@ -339,7 +358,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     /// High enough for all panels: a click needs the button in view.
-    const WINDOW_SIZE: egui::Vec2 = egui::vec2(720.0, 1000.0);
+    const WINDOW_SIZE: egui::Vec2 = egui::vec2(720.0, 1200.0);
 
     fn window(devices: &[FakeDevice]) -> Harness<'static, App> {
         let usb = FakeUsb::new(devices);
@@ -588,7 +607,7 @@ mod tests {
             "Supplies the target with 3.3 V or 5 V from the probe.",
             "Now: 3.3V",
             "RISC-V bridge",
-            "Now: auto",
+            "Now: auto, stored auto",
             "UART",
             "Now: single",
         ] {
@@ -597,7 +616,9 @@ mod tests {
         // The value and the buttons of a group are together, the next group is below them
         let y = |label: &str| harness.get_by_label(label).rect().center().y;
         assert!(y("Target power") < y("Power 3.3 V") && y("Power off") < y("RISC-V bridge"));
-        assert!(y("RISC-V bridge") < y("Bridge auto") && y("Bridge auto") < y("UART"));
+        assert!(
+            y("RISC-V bridge") < y("RISC-V bridge auto") && y("RISC-V bridge auto") < y("UART")
+        );
         // The value follows an action
         let mut replies = dap_replies();
         for operation in [0x00, 0x02] {
@@ -617,6 +638,46 @@ mod tests {
         assert!(harness.query_by_label("Now: 3.3V").is_none());
         assert_eq!(marked(&harness, "Power 3.3 V"), None);
         assert_eq!(marked(&harness, "Power off"), on);
+    }
+
+    #[test]
+    fn bridge_mode_with_and_without_the_store() {
+        let mut replies = dap_replies();
+        // The state after each click: on now with auto stored, then off and stored
+        let after = |mode: u8, stored: u8| vec![0x81, 0, mode, stored, 0];
+        replies.insert(vec![0x81, 0x01], vec![0x81, 0]);
+        replies.insert(vec![0x81, 0x80], vec![0x81, 0]);
+        let device = cmsis_dap_with("A", replies.clone());
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        assert!(harness.query_by_label(STORE_OFF_TEXT).is_some());
+        replies.insert(vec![0x81, 0x04], after(1, 2));
+        let _ = device.clone().replies(replies.clone());
+        harness.get_by_label("RISC-V bridge on").click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("Now: on, stored auto").is_some()
+        });
+        assert_eq!(result(&harness), "The RISC-V bridge is on");
+        assert!(device.writes().contains(&vec![0x81, 0x01]));
+        assert!(status_has(&harness, "RISC-V bridge: on, stored auto"));
+        // The checkbox alone sends nothing
+        let written = device.writes();
+        harness.get_by_label(STORE_LABEL).click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label(STORE_ON_TEXT).is_some()
+        });
+        assert!(harness.query_by_label(STORE_OFF_TEXT).is_none());
+        assert_eq!(device.writes(), written);
+        replies.insert(vec![0x81, 0x04], after(0, 0));
+        let _ = device.clone().replies(replies);
+        harness.get_by_label("RISC-V bridge off").click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("Now: off, stored off").is_some()
+        });
+        assert_eq!(result(&harness), "The RISC-V bridge is off, stored");
+        assert!(device.writes().contains(&vec![0x81, 0x80]));
+        // The checkbox stays: the text still tells what the next click does
+        assert!(harness.query_by_label(STORE_ON_TEXT).is_some());
     }
 
     #[test]

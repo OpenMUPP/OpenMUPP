@@ -809,7 +809,10 @@ pub struct Status {
     /// True when a fault switched the supply off.
     pub supply_fault: Option<bool>,
     pub vtref_mv: Option<u16>,
+    /// The mode of the RISC-V bridge now.
     pub bridge: Option<String>,
+    /// The mode of the RISC-V bridge at power-up and after a USB reset.
+    pub bridge_stored: Option<String>,
     pub uart: Option<String>,
     /// The reason when a request failed.
     pub error: Option<String>,
@@ -845,6 +848,7 @@ fn read_dap_status<D: UsbDevice>(device: &mut D, status: &mut Status) -> Result<
     // [0x81][0xFF]: firmware without the read
     if reply[0] != DAP_INVALID && reply[1] == 0 {
         status.bridge = bridge_mode_name(reply[2]).map(str::to_owned);
+        status.bridge_stored = bridge_mode_name(reply[3]).map(str::to_owned);
     }
     let reply = dap_transfer(device, &[DAP_VENDOR6, UART_STATUS])?;
     if reply.first() != Some(&DAP_INVALID) {
@@ -897,6 +901,15 @@ pub fn read_status<D: UsbDevice>(
     status
 }
 
+/// The mode of the RISC-V bridge and the stored mode, for example "on, stored auto". None: no bridge, or not read.
+pub fn bridge_text(status: &Status) -> Option<String> {
+    let mode = status.bridge.as_ref()?;
+    Some(match &status.bridge_stored {
+        Some(stored) => format!("{mode}, stored {stored}"),
+        None => mode.clone(),
+    })
+}
+
 /// The lines of the status view of one probe. "-" is a field that the probe does not have.
 pub fn status_text(status: &Status) -> Vec<String> {
     let mut supply = status.supply.clone();
@@ -917,7 +930,7 @@ pub fn status_text(status: &Status) -> Vec<String> {
         ("Adapter", status.adapter.clone()),
         ("Supply", supply),
         ("VTREF", status.vtref_mv.map(|mv| format!("{mv} mV"))),
-        ("Bridge", status.bridge.clone()),
+        ("RISC-V bridge", bridge_text(status)),
         ("UART", status.uart.clone()),
     ];
     let mut lines: Vec<String> = fields
@@ -1001,6 +1014,10 @@ pub fn status_json(states: &[Status]) -> String {
                 ),
                 ("vtref_mv", status.vtref_mv.map(|mv| mv.to_string())),
                 ("bridge", status.bridge.as_deref().map(json_string)),
+                (
+                    "bridge_stored",
+                    status.bridge_stored.as_deref().map(json_string),
+                ),
                 ("uart", status.uart.as_deref().map(json_string)),
                 ("error", status.error.as_deref().map(json_string)),
             ];
@@ -1214,6 +1231,7 @@ mod tests {
                 supply_fault: Some(false),
                 vtref_mv: Some(3300),
                 bridge: Some("auto".into()),
+                bridge_stored: Some("auto".into()),
                 uart: Some("single".into()),
                 error: None,
             }
@@ -1399,7 +1417,7 @@ mod tests {
                 "Adapter:       -",
                 "Supply:        -",
                 "VTREF:         3300 mV",
-                "Bridge:        -",
+                "RISC-V bridge: -",
                 "UART:          -",
                 "Error:         Operation timed out",
             ]
@@ -1442,6 +1460,7 @@ mod tests {
     "supply_fault": false,
     "vtref_mv": 3300,
     "bridge": null,
+    "bridge_stored": null,
     "uart": null,
     "error": null
   },
@@ -1458,6 +1477,7 @@ mod tests {
     "supply_fault": true,
     "vtref_mv": null,
     "bridge": null,
+    "bridge_stored": null,
     "uart": null,
     "error": null
   }

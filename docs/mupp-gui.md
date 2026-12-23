@@ -20,7 +20,7 @@ A failed read also shows `-`. The status bar then shows the error.
 
 Select a probe to see its status panel. The panel shows the fields of `mupp status`.
 The identity fields update each second.
-The CMSIS-DAP fields are the adapter, the supply, VTREF, the bridge mode and the UART mode.
+The CMSIS-DAP fields are the adapter, the supply, VTREF, the mode of the RISC-V bridge and the UART mode.
 To read them, the GUI claims the USB interface. A claim can make the start of a debugger fail.
 Thus the GUI reads these fields only at these times:
 
@@ -41,7 +41,7 @@ A group has a title, a short text that tells what the setting does, and the butt
 |---|---|---|
 | Personality | "Switch to ..." | Selects the USB protocol of the probe, and thus the tools that can use it. |
 | Target power | "Power 3.3 V", "Power 5 V", "Power off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
-| RISC-V bridge | "Bridge off", "Bridge on", "Bridge auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP. |
+| RISC-V bridge | "RISC-V bridge off", "RISC-V bridge on", "RISC-V bridge auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
 | UART | "UART normal", "UART single" | Selects two wires (TX and RX), or one wire on the TX pin. |
 | Reset | "Reset probe" | Restarts the probe. This group has no value. |
 
@@ -66,6 +66,28 @@ The firmware can refuse a switch-on. The result then shows the possible causes, 
 The firmware reports a supply fault in one reply only.
 The status panel and the group keep the text "a fault switched it off" until you click "Clear fault", or until a switch-on at 3.3 V or 5 V succeeds.
 "Clear fault" is there only after a supply fault.
+
+### RISC-V bridge
+
+The RISC-V bridge is not the UART bridge.
+It lets the JTAG commands of CMSIS-DAP debug a CH32V target on the WCH debug wires (see [RISC-V DTM bridge](cmsis-dap.md#risc-v-dtm-bridge)).
+
+| Mode | Function |
+|---|---|
+| Off | JTAG goes to the JTAG pins. |
+| On | JTAG always goes to the bridge, for a CH32V target. |
+| Auto | The probe finds the target at the first JTAG command after each connect. |
+
+The group marks the button of the mode that is active now. "Now:" also shows the stored mode, for example "on, stored auto".
+The stored mode is the mode at power-up and after a USB reset.
+
+"Also store the mode" selects what a click on a mode does. The text below it tells the same:
+
+- **Not selected:** the click sets the mode only until the next USB reset or power-up (`mupp bridge <mode>`).
+- **Selected:** the click also stores the mode (`mupp bridge <mode> --store`).
+
+The checkbox alone sends nothing to the probe. To store the mode that is active now, select the checkbox and click the marked button.
+The checkbox is clear again when you select another probe, or when the probe goes away.
 
 ## Firmware panel
 
