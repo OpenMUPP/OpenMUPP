@@ -230,7 +230,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         let title = "JTAG wire";
         result.push(Group {
             title,
-            text: "Must match the JTAG of the target",
+            text: "JTAG wires to the target",
             note: status
                 .jtag_wire
                 .as_ref()

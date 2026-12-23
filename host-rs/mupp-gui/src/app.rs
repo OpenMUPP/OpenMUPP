@@ -988,9 +988,12 @@ mod tests {
     fn each_group_has_one_line_of_text() {
         let mut harness = full_window(DEFAULT_SIZE, dap_replies());
         // Also in the smallest window with three columns, and in one column
-        for width in [DEFAULT_SIZE.x, 692.0, 460.0] {
+        for width in [DEFAULT_SIZE.x, 693.0, 460.0] {
             harness.set_size(egui::vec2(width, 1000.0));
             harness.run_steps(3);
+            let top = |name: &str| harness.get_by_label(name).rect().top();
+            let three_columns = top("Personality: cmsis-dap") == top("UART: Normal");
+            assert_eq!(three_columns, width > 460.0, "{width}");
             let groups = harness.state().state().groups();
             assert_eq!(groups.len(), 5);
             for group in groups {
