@@ -19,6 +19,7 @@ A failed read also shows `-`. The status bar then shows the error.
 ### Check for probes
 
 The list shows only the probes that the GUI can access.
+On Linux, the status bar tells you to click "Check for probes" when a device gives no access.
 When a probe is missing or does not work, click "Check for probes" below the list.
 The GUI then searches for probes again and does the checks of `mupp setup --check`.
 It does this check only after a click, and not at the start.

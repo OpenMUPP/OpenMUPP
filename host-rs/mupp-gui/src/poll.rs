@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The probe list of the GUI, without egui.
 
+use crate::state::CHECK_LABEL;
 use openmupp::probe::{Status, read_status};
 use openmupp::usb::{Selection, Usb, UsbDevice, find_devices, get_string};
 
@@ -52,8 +53,7 @@ pub fn poll<U: Usb>(usb: &U, dap_serial: Option<&str>) -> (Vec<Row>, String) {
     if !found.unreadable.is_empty() {
         // On Windows, a probe that another program (for example a debugger) has open is also not readable
         messages.push(format!(
-            "{} device(s) in use by another program or without access: on Linux, run 'mupp setup' and plug in the \
-             probe again",
+            "{} device(s) in use by another program or without access: on Linux, click \"{CHECK_LABEL}\"",
             found.unreadable.len()
         ));
     }
@@ -161,7 +161,7 @@ mod tests {
         let denied = FakeDevice::new(0x1209, 0x0001).product_error(UsbError::Access);
         let (rows, message) = poll(&FakeUsb::new(&[denied]), None);
         assert!(rows.is_empty());
-        assert!(message.contains("mupp setup"), "{message}");
+        assert!(message.ends_with("click \"Check for probes\""), "{message}");
     }
 
     #[test]
