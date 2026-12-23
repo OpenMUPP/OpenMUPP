@@ -213,6 +213,11 @@ impl eframe::App for App {
         }
         self.check_close(ui.ctx());
         egui::Panel::bottom("status_bar").show(ui, |ui| {
+            // Here, not after the panels: the result of a click stays in view in a small window
+            if !self.state.result().is_empty() {
+                ui.label(self.state.result());
+                ui.separator();
+            }
             ui.label(self.state.message());
         });
         egui::CentralPanel::default().show(ui, |ui| {
@@ -239,8 +244,6 @@ impl eframe::App for App {
                 requests.extend(self.firmware_panel(ui));
                 ui.separator();
                 requests.extend(self.setup_panel(ui));
-                ui.separator();
-                ui.label(self.state.result());
             });
         });
         for request in requests {
@@ -494,6 +497,24 @@ mod tests {
         });
         assert!(device.writes().contains(&vec![0x86, 0x00]));
         assert!(!harness.state().state().busy());
+    }
+
+    #[test]
+    fn result_stays_in_view_in_a_small_window() {
+        let mut harness = window(&[cmsis_dap("A")]);
+        harness.set_size(egui::vec2(720.0, 400.0));
+        select(&mut harness);
+        let arguments = vec!["uart".to_owned(), "status".to_owned()];
+        let request = harness
+            .state_mut()
+            .state
+            .start_action("UART", Some(arguments));
+        harness.state().worker.send(request.unwrap());
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("UART mode: single wire").is_some()
+        });
+        let result = harness.get_by_label("UART mode: single wire").rect();
+        assert!(result.bottom() < 400.0, "{result:?}");
     }
 
     #[test]
