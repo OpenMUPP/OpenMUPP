@@ -938,10 +938,9 @@ fn jtag_text(status: &Status) -> Option<String> {
     })
 }
 
-/// VTREF for a status view, for example "3300 mV". Below VTREF_MIN_MV it is "0 mV"; status_json() has the measured value.
-pub fn vtref_text(status: &Status) -> Option<String> {
-    let mv = status.vtref_mv?;
-    Some(format!("{} mV", if mv < VTREF_MIN_MV { 0 } else { mv }))
+/// VTREF as text, for example "3300 mV". Below VTREF_MIN_MV it is "0 mV"; status_json() has the measured value.
+pub fn vtref_text(mv: u16) -> String {
+    format!("{} mV", if mv < VTREF_MIN_MV { 0 } else { mv })
 }
 
 /// The lines of the status view of one probe. "-" is a field that the probe does not have.
@@ -963,7 +962,7 @@ pub fn status_text(status: &Status) -> Vec<String> {
         ("Version", status.version.clone()),
         ("Adapter", status.adapter.clone()),
         ("Supply", supply),
-        ("VTREF", vtref_text(status)),
+        ("VTREF", status.vtref_mv.map(vtref_text)),
         ("RISC-V bridge", bridge_text(status)),
         ("UART", status.uart.clone()),
         ("JTAG wire", jtag_text(status)),
@@ -1497,17 +1496,16 @@ mod tests {
 
     #[test]
     fn small_vtref_shows_zero() {
-        let status = |vtref_mv| Status {
-            vtref_mv,
+        assert_eq!(vtref_text(5), "0 mV");
+        assert_eq!(vtref_text(99), "0 mV");
+        assert_eq!(vtref_text(100), "100 mV");
+        let status = Status {
+            vtref_mv: Some(5),
             ..Status::default()
         };
-        let text = |vtref_mv| vtref_text(&status(vtref_mv));
-        assert_eq!(text(None), None);
-        assert_eq!(text(Some(5)).as_deref(), Some("0 mV"));
-        assert_eq!(text(Some(99)).as_deref(), Some("0 mV"));
-        assert_eq!(text(Some(100)).as_deref(), Some("100 mV"));
+        assert!(status_text(&status).contains(&"VTREF:         0 mV".to_owned()));
         // The JSON keeps the measured value
-        assert!(status_json(&[status(Some(5))]).contains("\"vtref_mv\": 5,"));
+        assert!(status_json(&[status]).contains("\"vtref_mv\": 5,"));
     }
 
     #[test]

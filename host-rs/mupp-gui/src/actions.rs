@@ -281,7 +281,7 @@ pub fn details(status: &Status) -> Vec<(&'static str, String)> {
     if status.personality == Personality::CmsisDap.name() {
         result.extend([
             ("Adapter", status.adapter.clone()),
-            ("VTREF", vtref_text(status)),
+            ("VTREF", status.vtref_mv.map(vtref_text)),
         ]);
     }
     result
