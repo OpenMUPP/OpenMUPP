@@ -273,6 +273,7 @@ impl App {
                 }
             }
         });
+        ui.label(group.text);
         // Only the buttons wait for the end of an action: the texts stay readable
         ui.add_enabled_ui(!self.state.busy(), |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -979,6 +980,27 @@ mod tests {
             for label in ["Reset probe", "UART: Single wire", "Update from file"] {
                 let rect = harness.get_by_label(label).rect();
                 assert!(window.contains_rect(rect), "{label} {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_group_has_one_line_of_text() {
+        let mut harness = full_window(DEFAULT_SIZE, dap_replies());
+        // Also in the smallest window with three columns, and in one column
+        for width in [DEFAULT_SIZE.x, 692.0, 460.0] {
+            harness.set_size(egui::vec2(width, 1000.0));
+            harness.run_steps(3);
+            let groups = harness.state().state().groups();
+            assert_eq!(groups.len(), 5);
+            for group in groups {
+                let rows = harness.output().shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == group.text => {
+                        Some(t.galley.rows.len())
+                    }
+                    _ => None,
+                });
+                assert_eq!(rows, Some(1), "{width} {}", group.text);
             }
         }
     }

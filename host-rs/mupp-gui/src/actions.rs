@@ -19,6 +19,8 @@ fn arguments(words: &[&str]) -> Arguments {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub title: &'static str,
+    /// What the setting is for, on one line of a column.
+    pub text: &'static str,
     /// What the mark of the active button does not show, for example another stored mode.
     pub note: Option<String>,
     /// The note is a supply fault.
@@ -106,6 +108,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         let title = "Personality";
         result.push(Group {
             title,
+            text: "Sets which tools can use the probe",
             note: None,
             fault: false,
             store_text: None,
@@ -162,6 +165,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         }
         result.push(Group {
             title,
+            text: "Supplies the target from the probe",
             note: match (known, fault) {
                 (true, false) => None,
                 (true, true) => Some(FAULT_NOTE.to_owned()),
@@ -177,6 +181,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         let title = "UART";
         result.push(Group {
             title,
+            text: "Serial port wires to the target",
             note: None,
             fault: false,
             store_text: None,
@@ -208,6 +213,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         let stored = status.bridge_stored.as_ref().filter(|s| *s != bridge);
         result.push(Group {
             title,
+            text: "CH32V debug through CMSIS-DAP",
             note: stored
                 .and_then(|stored| modes.iter().find(|(_, mode, _)| stored == mode))
                 .map(|(label, ..)| format!("Stored: {label}")),
@@ -224,6 +230,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         let title = "JTAG wire";
         result.push(Group {
             title,
+            text: "Must match the JTAG of the target",
             note: status
                 .jtag_wire
                 .as_ref()
