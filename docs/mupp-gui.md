@@ -113,7 +113,7 @@ The stored mode is the mode at power-up and after a USB reset.
 |---|---|
 | 4-wire | JTAG on TCK, TMS, TDI and TDO. |
 | cJTAG | 2-pin JTAG on TCK and TMS (see [cJTAG](cmsis-dap.md#cjtag)). |
-| Auto | The probe finds the wire at the first JTAG command after each connect. "Now:" then also shows the wire of the last port start. |
+| Auto | The probe finds the wire at the first JTAG command after each connect. "Now:" then also shows the wire of the last port start. Before the first port start, it shows only "auto". |
 
 The group marks the button of the mode that is active now.
 The firmware does not tell the stored mode, so the GUI cannot show it.
