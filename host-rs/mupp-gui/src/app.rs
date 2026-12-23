@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The window of mupp-gui: it shows the [`GuiState`] and sends the requests to the [`Worker`].
 
-use crate::actions::WARNING_5V;
+use crate::actions::{Button, Group, WARNING_5V};
 use crate::poll::{COLUMNS, row_texts};
 use crate::services::Services;
 use crate::state::{CHECK_LABEL, GuiState, INSTALL_LABEL, READ_LABEL, Request};
@@ -19,6 +19,42 @@ const STORE_LABEL: &str = "Store as default";
 const STORE_TEXT: &str = "Not selected: a click on a mode sets it only until the next USB reset or power-up. Then the stored mode is active again.\n\
     Selected: a click on a mode also stores it. It is then also the mode after a USB reset and at power-up.";
 
+/// The size of the window at the start. An OpenMUPP v1 and a list of three probes need no scrollbar. A 1366x768 screen has
+/// space for it.
+pub const DEFAULT_SIZE: egui::Vec2 = egui::vec2(760.0, 480.0);
+/// The smallest width of a group: a wider window has more columns.
+const GROUP_WIDTH: f32 = 220.0;
+const MAX_COLUMNS: usize = 3;
+/// The smallest width of the status panel at the right of the probe list. A smaller window has it below the list.
+const DETAILS_WIDTH: f32 = 230.0;
+/// The smallest width of the result of the check below the probe list.
+const LIST_WIDTH: f32 = 300.0;
+/// The smallest width of a firmware panel with one row. A smaller window has two rows.
+const FIRMWARE_WIDTH: f32 = 560.0;
+/// The width of the button to the right of the text field for the image file.
+const IMAGE_BUTTON_WIDTH: f32 = 120.0;
+/// The width for the names in the status panel. The rest is for the values.
+const DETAILS_NAME_WIDTH: f32 = 70.0;
+/// The space between the parts of the window.
+const GAP: f32 = 8.0;
+
+/// Gives a button its tooltip. A screen reader reads no title of the group and no tooltip, so it gets the name and the
+/// tooltip as the description.
+fn explain(response: egui::Response, name: &str, tooltip: &str) -> egui::Response {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.set_label(name);
+        node.set_description(tooltip);
+    });
+    // egui opens a tooltip only for the pointer. A click also gives the focus, but no direction.
+    let keyboard = response
+        .focused_via()
+        .is_some_and(|via| via != egui::FocusDirection::None);
+    if keyboard && !response.hovered() {
+        response.show_tooltip_text(tooltip);
+    }
+    response.on_hover_text(tooltip)
+}
+
 pub struct App {
     state: GuiState,
     worker: Worker,
@@ -26,6 +62,9 @@ pub struct App {
     image_path: String,
     /// The egui time of the opening of the 5 V warning. None: it is not open.
     warned_at: Option<f64>,
+    /// The last frame needed a scrollbar: (horizontal, vertical).
+    #[cfg(test)]
+    scrolls: egui::Vec2b,
 }
 
 impl App {
@@ -41,6 +80,8 @@ impl App {
             worker: Worker::start(usb, services, move || ctx.request_repaint()),
             image_path: String::new(),
             warned_at: None,
+            #[cfg(test)]
+            scrolls: egui::Vec2b::FALSE,
         }
     }
 
@@ -49,8 +90,8 @@ impl App {
         &self.state
     }
 
-    /// The probe list. Returns the request of a new selection.
-    fn probe_list(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+    /// The probe list. Returns its width and the request of a new selection.
+    fn probe_list(&mut self, ui: &mut egui::Ui) -> (f32, Option<Request>) {
         // The rows that can be selected. Their full width is known only after the grid.
         let mut targets = Vec::new();
         let grid = egui::Grid::new("probes")
@@ -124,58 +165,134 @@ impl App {
                 clicked = Some(serial);
             }
         }
-        clicked.and_then(|serial| self.state.select(Some(serial)))
+        let request = clicked.and_then(|serial| self.state.select(Some(serial)));
+        (width.span(), request)
     }
 
-    /// The groups of the action buttons. Returns the request of a button.
+    /// The status panel: the fields that neither the list nor a group shows, and the buttons for the whole probe.
+    /// Returns the request of a button.
+    fn details_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        if let Some(text) = self.state.placeholder() {
+            // At the height of the column titles of the list
+            ui.horizontal(|ui| ui.label(text));
+            return None;
+        }
+        let width = ui.available_width() - DETAILS_NAME_WIDTH;
+        let grid = egui::Grid::new("details").num_columns(2);
+        grid.max_col_width(width).show(ui, |ui| {
+            for (name, value) in self.state.details() {
+                ui.label(name);
+                let color = ui.visuals().widgets.inactive.text_color();
+                // The names of some adapters are longer than the panel
+                ui.add(egui::Label::new(egui::RichText::new(value).color(color)).wrap());
+                ui.end_row();
+            }
+        });
+        let mut request = None;
+        ui.add_enabled_ui(!self.state.busy(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if self.state.has_dap_fields() {
+                    let button = explain(ui.button(READ_LABEL), READ_LABEL,
+                        "Claims the USB interface: the start of a debugger can fail during the read",
+                    );
+                    if button.clicked() {
+                        request = self.state.refresh();
+                    }
+                }
+                if let Some(button) = self.state.reset_button() {
+                    request = request.take().or(self.action_button(ui, button));
+                }
+            });
+        });
+        // Below the buttons: egui makes their IDs from the order, and a new ID loses the keyboard focus
+        if let Some(error) = self.state.read_error() {
+            ui.colored_label(ui.visuals().warn_fg_color, error);
+        }
+        request
+    }
+
+    /// Returns the request of the button after a click.
+    fn action_button(&mut self, ui: &mut egui::Ui, button: Button) -> Option<Request> {
+        let mut widget = egui::Button::new(&button.label);
+        // selected(false) would make each button a toggle for a screen reader
+        if button.active {
+            widget = widget.selected(true);
+        }
+        let response = explain(ui.add(widget), &button.name, button.tooltip);
+        if response.clicked() {
+            return self.state.click(button);
+        }
+        None
+    }
+
+    /// The groups of the action buttons, in columns of equal width. Returns the request of a button.
     fn action_groups(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
-        for group in self.state.groups() {
-            ui.group(|ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(group.title);
-                    if let Some(value) = &group.value {
-                        ui.label(format!("Now: {value}"));
-                    }
-                });
-                ui.label(group.text);
-                // Only the buttons wait for the end of an action: the texts stay readable
-                ui.add_enabled_ui(!self.state.busy(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for button in group.buttons {
-                            let mut widget = egui::Button::new(&button.label);
-                            // selected(false) would make each button a toggle for a screen reader
-                            if button.active {
-                                widget = widget.selected(true);
-                            }
-                            let response = ui.add(widget);
-                            // A screen reader reads the button without the title of the group
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
-                                node.set_label(button.name.as_str());
-                            });
-                            if response.clicked() {
-                                request = self.state.click(button);
-                            }
-                        }
+        let mut groups = self.state.groups().into_iter().peekable();
+        ui.spacing_mut().item_spacing.x = GAP;
+        let count = ((ui.available_width() + GAP) / (GROUP_WIDTH + GAP)) as usize;
+        let count = count.clamp(1, MAX_COLUMNS);
+        while groups.peek().is_some() {
+            ui.add_space(GAP - ui.spacing().item_spacing.y);
+            ui.columns(count, |columns| {
+                let mut rects = Vec::new();
+                for (ui, group) in columns.iter_mut().zip(groups.by_ref().take(count)) {
+                    let frame = egui::Frame::new().inner_margin(GAP);
+                    let shown = frame.show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.vertical(|ui| self.action_group(ui, group)).inner
                     });
-                    if group.can_store {
-                        let mut store = self.state.stores(group.title);
-                        let response = ui
-                            .checkbox(&mut store, STORE_LABEL)
-                            .on_hover_text(STORE_TEXT);
-                        // A screen reader reads no title and no tooltip
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_label(format!("{}: {STORE_LABEL}", group.title));
-                            node.set_description(STORE_TEXT);
-                        });
-                        if response.changed() {
-                            self.state.set_store(group.title, store);
-                        }
-                    }
-                });
+                    request = request.take().or(shown.inner);
+                    rects.push(shown.response.rect);
+                }
+                // The groups of a row have the same height
+                let bottom = rects.iter().map(egui::Rect::bottom).fold(0.0, f32::max);
+                for rect in rects {
+                    let visuals = columns[0].visuals().widgets.noninteractive;
+                    columns[0].painter().rect_stroke(
+                        rect.with_max_y(bottom),
+                        visuals.corner_radius,
+                        visuals.bg_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                }
             });
         }
+        request
+    }
+
+    fn action_group(&mut self, ui: &mut egui::Ui, group: Group) -> Option<Request> {
+        let mut request = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(group.title);
+            if let Some(note) = group.note {
+                if group.fault {
+                    ui.colored_label(ui.visuals().warn_fg_color, note);
+                } else {
+                    ui.label(note);
+                }
+            }
+        });
+        ui.label(group.text);
+        // Only the buttons wait for the end of an action: the texts stay readable
+        ui.add_enabled_ui(!self.state.busy(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for button in group.buttons {
+                    request = request.take().or(self.action_button(ui, button));
+                }
+            });
+            if let Some(text) = group.store_text {
+                let mut store = self.state.stores(group.title);
+                let response = explain(
+                    ui.checkbox(&mut store, STORE_LABEL),
+                    &format!("{}: {STORE_LABEL}", group.title),
+                    &format!("{STORE_TEXT}\n{text}"),
+                );
+                if response.changed() {
+                    self.state.set_store(group.title, store);
+                }
+            }
+        });
         request
     }
 
@@ -212,48 +329,21 @@ impl App {
         None
     }
 
-    /// The firmware panel. The installed version is in the status panel. Returns the request of a button.
+    /// The firmware panel. The installed version is in the probe list. Returns the request of a button.
     fn firmware_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
-        ui.strong("Firmware");
+        if ui.available_width() >= FIRMWARE_WIDTH {
+            ui.horizontal(|ui| {
+                request = self.release_buttons(ui);
+                request = request.take().or(self.image_field(ui));
+            });
+        } else {
+            ui.horizontal(|ui| request = self.release_buttons(ui));
+            ui.horizontal(|ui| request = request.take().or(self.image_field(ui)));
+        }
         if !self.state.firmware().is_empty() {
             ui.label(self.state.firmware());
         }
-        let release = self.state.can_use_release();
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(release, egui::Button::new("Check latest"))
-                .clicked()
-            {
-                request = self.state.check_latest();
-            }
-            if ui
-                .add_enabled(release, egui::Button::new("Update"))
-                .on_hover_text("Update to the latest release")
-                .clicked()
-            {
-                request = self.state.start_update(None);
-            }
-        });
-        ui.horizontal(|ui| {
-            // A text field, not a file dialog: egui has none, and a dialog crate brings many dependencies
-            let label = ui.label("Image file:");
-            ui.add_enabled(
-                !self.state.busy(),
-                egui::TextEdit::singleline(&mut self.image_path).hint_text(".bin or .hex image"),
-            )
-            .labelled_by(label.id);
-            let path = self.image_path.trim();
-            if ui
-                .add_enabled(
-                    self.state.can_update_from_file() && !path.is_empty(),
-                    egui::Button::new("Update from file"),
-                )
-                .clicked()
-            {
-                request = self.state.start_update(Some(path));
-            }
-        });
         if let Some((done, total)) = self.state.progress() {
             let bar = if total > 0 {
                 egui::ProgressBar::new(done as f32 / total as f32).show_percentage()
@@ -265,11 +355,52 @@ impl App {
         request
     }
 
+    /// The title of the firmware panel and the buttons for the latest release. Returns the request of a button.
+    fn release_buttons(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        let release = self.state.can_use_release();
+        ui.strong("Firmware");
+        let check = ui.add_enabled(release, egui::Button::new("Check latest"));
+        let update = explain(
+            ui.add_enabled(release, egui::Button::new("Update")),
+            "Update",
+            "Update to the latest release",
+        );
+        if check.clicked() {
+            return self.state.check_latest();
+        }
+        if update.clicked() {
+            return self.state.start_update(None);
+        }
+        None
+    }
+
+    /// The path of an image file and its button. Returns the request of the button.
+    fn image_field(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        // A text field, not a file dialog: egui has none, and a dialog crate brings many dependencies
+        let label = ui.label("Image file:");
+        ui.add_enabled(
+            !self.state.busy(),
+            egui::TextEdit::singleline(&mut self.image_path)
+                .hint_text(".bin or .hex image")
+                .desired_width(ui.available_width() - IMAGE_BUTTON_WIDTH),
+        )
+        .labelled_by(label.id);
+        let path = self.image_path.trim();
+        let button = ui.add_enabled(
+            self.state.can_update_from_file() && !path.is_empty(),
+            egui::Button::new("Update from file"),
+        );
+        if button.clicked() {
+            return self.state.start_update(Some(path));
+        }
+        None
+    }
+
     /// The check for probes, at the probe list: its buttons and its result. Returns the request of a button.
     fn check_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
-        ui.add_enabled_ui(!self.state.busy(), |ui| {
-            ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(!self.state.busy(), |ui| {
                 if ui.button(CHECK_LABEL).clicked() {
                     request = self.state.check_probes();
                 }
@@ -278,8 +409,15 @@ impl App {
                 }
             });
         });
-        if let Some(text) = self.state.check_text() {
-            ui.label(text);
+        if let Some((summary, problems)) = self.state.check_text() {
+            ui.label(summary);
+            for problem in problems {
+                if problem.starts_with("Note: ") {
+                    ui.label(problem);
+                } else {
+                    ui.colored_label(ui.visuals().warn_fg_color, problem);
+                }
+            }
         }
         request
     }
@@ -299,6 +437,50 @@ impl App {
         if modal.inner || modal.should_close() {
             self.state.dismiss_close_note();
         }
+    }
+}
+
+impl App {
+    /// All panels above the status bar. Returns the requests of the buttons.
+    fn panels(&mut self, ui: &mut egui::Ui) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let enabled = !self.state.busy();
+        // The columns round their widths up: one point less keeps the horizontal scrollbar away
+        let width = ui.available_width() - 1.0;
+        let mut beside = false;
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                // The worker does the action, so it also does no poll until the action ends
+                let list = ui.add_enabled_ui(enabled, |ui| self.probe_list(ui)).inner;
+                requests.extend(list.1);
+                ui.add_space(GAP);
+                // The result of the check is as wide as the list
+                ui.set_max_width(list.0.max(LIST_WIDTH));
+                requests.extend(self.check_panel(ui));
+            });
+            ui.add_space(2.0 * GAP);
+            beside = ui.available_width() >= DETAILS_WIDTH;
+            if beside {
+                ui.vertical(|ui| requests.extend(self.details_panel(ui)));
+            }
+        });
+        // A list that is wider than the window does not make the other panels wider
+        ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
+            if !beside {
+                ui.separator();
+                // One widget for the IDs of the groups, with or without an error in the panel
+                ui.vertical(|ui| requests.extend(self.details_panel(ui)));
+            }
+            requests.extend(self.action_groups(ui));
+            ui.add_space(GAP - ui.spacing().item_spacing.y);
+            egui::Frame::group(ui.style())
+                .inner_margin(GAP)
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    requests.extend(self.firmware_panel(ui));
+                });
+        });
+        requests
     }
 }
 
@@ -322,29 +504,22 @@ impl eframe::App for App {
             }
             ui.label(self.state.message());
         });
-        egui::CentralPanel::default().show(ui, |ui| {
-            // The panels are higher than a small window
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let enabled = !self.state.busy();
-                // The worker does the action, so it also does no poll until the action ends
-                ui.add_enabled_ui(enabled, |ui| requests.extend(self.probe_list(ui)));
-                requests.extend(self.check_panel(ui));
-                ui.separator();
-                ui.monospace(self.state.status_text());
-                if self.state.has_dap_fields() {
-                    let button = ui
-                        .add_enabled(enabled, egui::Button::new(READ_LABEL))
-                        .on_hover_text(
-                            "Claims the USB interface: the start of a debugger can fail during the read",
-                        );
-                    if button.clicked() {
-                        requests.extend(self.state.refresh());
-                    }
-                }
-                requests.extend(self.action_groups(ui));
-                ui.separator();
-                requests.extend(self.firmware_panel(ui));
+        // The highlight of the list is wider than its texts: the scroll area must not cut it
+        let margin = 2.0;
+        let frame = egui::Frame::central_panel(ui.style());
+        let frame = frame.inner_margin(frame.inner_margin - egui::Margin::same(margin as i8));
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            // The fallback for a small window
+            let _area = egui::ScrollArea::both().show(ui, |ui| {
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| requests.extend(self.panels(ui)));
             });
+            #[cfg(test)]
+            {
+                let (content, view) = (_area.content_size, _area.inner_rect.size());
+                self.scrolls = egui::Vec2b::new(content.x > view.x, content.y > view.y);
+            }
         });
         for request in requests {
             self.worker.send(request);
@@ -402,7 +577,7 @@ mod tests {
     fn select_for_update(harness: &mut Harness<App>, path: &str) {
         wait_for(harness, |harness| harness.query_by_label(SERIAL).is_some());
         harness.get_by_label(SERIAL).click();
-        wait_for(harness, |harness| status_has(harness, "Board:"));
+        wait_for(harness, |harness| status_has(harness, "USB ID:"));
         harness.state_mut().image_path = path.to_owned();
         harness.run();
     }
@@ -432,14 +607,19 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!(
-            "timeout; status panel:\n{}\nresult: {}",
-            harness.state().state().status_text(),
+            "timeout; status panel:\n{:?}\nresult: {}",
+            harness.state().state().details(),
             harness.state().state().result()
         );
     }
 
     fn status_has(harness: &Harness<App>, text: &str) -> bool {
-        harness.state().state().status_text().contains(text)
+        let state = harness.state().state();
+        let details = state.details().into_iter();
+        details
+            .map(|(name, value)| format!("{name}: {value}"))
+            .chain(state.read_error())
+            .any(|line| line.contains(text))
     }
 
     fn claims(device: &FakeDevice) -> usize {
@@ -462,9 +642,7 @@ mod tests {
     fn select(harness: &mut Harness<App>) {
         wait_for(harness, |harness| harness.query_by_label("A").is_some());
         harness.get_by_label("A").click();
-        wait_for(harness, |harness| {
-            status_has(harness, "Supply:        3.3V")
-        });
+        wait_for(harness, |harness| status_has(harness, "VTREF: 3300 mV"));
     }
 
     /// The window with the probes A and B, and the name of their rows for a screen reader.
@@ -615,9 +793,7 @@ mod tests {
         });
         assert!(device.writes().contains(&vec![0x86, 0x00]));
         assert!(!harness.state().state().busy());
-        wait_for(&mut harness, |harness| {
-            harness.query_by_label("Now: Normal").is_some()
-        });
+        wait_for(&mut harness, |harness| marked(harness, "UART: Normal"));
         assert!(marked(&harness, "UART: Normal") && !marked(&harness, "UART: Single wire"));
     }
 
@@ -647,6 +823,10 @@ mod tests {
             ("Single wire", 1),
             ("4-wire", 1),
             ("cJTAG", 1),
+            // The two texts are in the list and on the button
+            ("cmsis-dap", 2),
+            ("Reset probe", 1),
+            ("Reset", 0),
             (STORE_LABEL, 2),
         ] {
             assert_eq!(texts.iter().filter(|t| *t == text).count(), count, "{text}");
@@ -656,44 +836,82 @@ mod tests {
 
     #[test]
     fn store_checkbox_explains_itself_in_its_tooltip() {
+        const STORE_BRIDGE: &str = "Not selected: a click on a mode sets it only until the next USB reset or power-up. Then the stored mode is active again.\n\
+            Selected: a click on a mode also stores it. It is then also the mode after a USB reset and at power-up.\n\
+            The group shows the stored mode when another mode is active.";
         let mut harness = window(&[cmsis_dap("A")]);
         select(&mut harness);
-        let shown = |harness: &Harness<App>| drawn(harness).iter().any(|text| text == STORE_TEXT);
+        let shown = |harness: &Harness<App>| drawn(harness).iter().any(|text| text == STORE_BRIDGE);
         assert!(!shown(&harness));
         let checkbox = harness.get_by_label("RISC-V bridge: Store as default");
         let description = checkbox.accesskit_node().description();
-        assert_eq!(description.as_deref(), Some(STORE_TEXT));
+        assert_eq!(description.as_deref(), Some(STORE_BRIDGE));
         checkbox.hover();
         wait_for(&mut harness, shown);
     }
 
+    /// Presses Tab until the button with this name has the focus.
+    fn tab_to(harness: &mut Harness<App>, name: &str) {
+        for _ in 0..40 {
+            harness.key_press(egui::Key::Tab);
+            harness.run_steps(2);
+            if harness.get_by_label(name).is_focused() {
+                return;
+            }
+        }
+        panic!("no focus on {name}");
+    }
+
     #[test]
-    fn groups_show_a_title_a_text_and_the_value() {
+    fn keyboard_focus_shows_the_explanation() {
         let device = cmsis_dap("A");
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
-        for label in [
-            "Now: cmsis-dap",
-            "Target power",
-            "Supplies the target with 3.3 V or 5 V from the probe.",
-            "Now: 3.3V",
-            "RISC-V bridge",
-            "Now: auto, stored auto",
-            "UART",
-            "Now: Single wire",
+        for (name, text) in [
+            (READ_LABEL, "Claims the USB interface"),
+            ("RISC-V bridge: On", "JTAG always goes to the bridge"),
+            ("RISC-V bridge: Auto", "The probe finds the target"),
+            ("RISC-V bridge: Store as default", "Not selected: "),
         ] {
-            assert!(harness.query_by_label(label).is_some(), "{label}");
+            let shown = |harness: &Harness<App>| drawn(harness).iter().any(|t| t.starts_with(text));
+            assert!(!shown(&harness), "{name}");
+            tab_to(&mut harness, name);
+            wait_for(&mut harness, shown);
         }
-        // The value and the buttons of a group are together, the next group is below them
-        let y = |label: &str| harness.get_by_label(label).rect().center().y;
-        assert!(
-            y("Target power") < y("Target power: 3.3 V")
-                && y("Target power: Off") < y("RISC-V bridge")
-        );
-        assert!(
-            y("RISC-V bridge") < y("RISC-V bridge: Auto") && y("RISC-V bridge: Auto") < y("UART")
-        );
-        // The value follows an action
+        // The focus of a click has no direction: it does not open the tooltip
+        harness.get_by_label("RISC-V bridge: On").focus();
+        harness.run_steps(3);
+        assert!(!drawn(&harness).iter().any(|t| t.starts_with("JTAG always")));
+    }
+
+    #[test]
+    fn failed_read_keeps_the_keyboard_focus() {
+        for width in [460.0, 560.0, 760.0] {
+            for name in [READ_LABEL, "Reset probe", "UART: Normal", "Check latest"] {
+                let device = cmsis_dap("A");
+                let mut harness = window(std::slice::from_ref(&device));
+                harness.set_size(egui::vec2(width, 1000.0));
+                select(&mut harness);
+                tab_to(&mut harness, name);
+                let read = |harness: &mut Harness<App>| {
+                    let request = harness.state().state.refresh().unwrap();
+                    harness.state().worker.send(request);
+                };
+                let failed = |harness: &Harness<App>| status_has(harness, "The last read failed");
+                let _ = device.clone().claim_error(UsbError::Busy);
+                read(&mut harness);
+                wait_for(&mut harness, failed);
+                harness.run_steps(3);
+                assert!(harness.get_by_label(name).is_focused(), "{width} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn mark_follows_an_action() {
+        let device = cmsis_dap("A");
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
         let mut replies = dap_replies();
         for operation in [0x00, 0x02] {
             replies.insert(vec![0x82, operation], vec![0x82, 0, 0, 0, 0]);
@@ -702,12 +920,138 @@ mod tests {
         assert!(marked(&harness, "Target power: 3.3 V"));
         assert!(!marked(&harness, "Target power: Off"));
         harness.get_by_label("Target power: Off").click();
-        wait_for(&mut harness, |harness| {
-            harness.query_by_label("Now: off").is_some()
-        });
-        assert!(harness.query_by_label("Now: 3.3V").is_none());
+        wait_for(&mut harness, |harness| marked(harness, "Target power: Off"));
         assert!(!marked(&harness, "Target power: 3.3 V"));
-        assert!(marked(&harness, "Target power: Off"));
+    }
+
+    #[test]
+    fn active_personality_button_does_nothing() {
+        let device = cmsis_dap("A");
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        assert!(marked(&harness, "Personality: cmsis-dap"));
+        assert!(!marked(&harness, "Personality: wch-link"));
+        let written = device.writes();
+        harness.get_by_label("Personality: cmsis-dap").click();
+        let read = identities(&device);
+        wait_for(&mut harness, |_| identities(&device) >= read + 2);
+        assert_eq!(result(&harness), "");
+        assert_eq!(device.writes(), written);
+    }
+
+    /// Three probes with serial numbers and a board name of the usual length. The last one, an OpenMUPP v1, has all
+    /// groups.
+    fn full_window(size: egui::Vec2, replies: Replies) -> Harness<'static, App> {
+        let serials = [
+            "000000000000000000000000",
+            "51FF6C064971504843131787",
+            FULL_SERIAL,
+        ];
+        let mut devices = serials.map(|serial| cmsis_dap_with(serial, replies.clone()));
+        devices[0] = devices[0]
+            .clone()
+            .control_reply(b"\x01\x01\x01\x07\x11stlinkv2miniclone\x07v0.16.0");
+        let mut harness = window(&devices);
+        harness.set_size(size);
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label(FULL_SERIAL).is_some()
+        });
+        harness.get_by_label(FULL_SERIAL).click();
+        wait_for(&mut harness, |harness| status_has(harness, "s ago"));
+        harness.run_steps(3);
+        harness
+    }
+    type Replies = std::collections::HashMap<Vec<u8>, Vec<u8>>;
+    const FULL_SERIAL: &str = "DCC88CADF85060C739E339E3";
+
+    #[test]
+    fn default_window_needs_no_scrollbar() {
+        // The longest texts: a fault, another stored mode, a found wire and a long adapter name
+        let mut long = dap_replies();
+        long.insert(vec![0x82, 0x02], vec![0x82, 0, 0, 0, 0x80]);
+        long.insert(vec![0x81, 0x04], vec![0x81, 0, 2, 1, 1]);
+        long.insert(vec![0x87, 0x7F], vec![0x87, 0, 2, 0]);
+        long.insert(vec![0x84], vec![0x84, 0, 1, 2, 1, 1, 1]);
+        for replies in [dap_replies(), long] {
+            let harness = full_window(DEFAULT_SIZE, replies);
+            assert_eq!(harness.state().scrolls, egui::Vec2b::FALSE);
+            // Without a scrollbar, a panel can still be behind the edge
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, DEFAULT_SIZE);
+            for label in ["Reset probe", "UART: Single wire", "Update from file"] {
+                let rect = harness.get_by_label(label).rect();
+                assert!(window.contains_rect(rect), "{label} {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_group_has_one_line_of_text() {
+        let mut harness = full_window(DEFAULT_SIZE, dap_replies());
+        // Also in the smallest window with three columns, and in one column
+        for width in [DEFAULT_SIZE.x, 692.0, 460.0] {
+            harness.set_size(egui::vec2(width, 1000.0));
+            harness.run_steps(3);
+            let groups = harness.state().state().groups();
+            assert_eq!(groups.len(), 5);
+            for group in groups {
+                let rows = harness.output().shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == group.text => {
+                        Some(t.galley.rows.len())
+                    }
+                    _ => None,
+                });
+                assert_eq!(rows, Some(1), "{width} {}", group.text);
+            }
+        }
+    }
+
+    #[test]
+    fn columns_follow_the_window_width() {
+        let mut harness = full_window(DEFAULT_SIZE, dap_replies());
+        let mut check = |width: f32, columns: usize| {
+            harness.set_size(egui::vec2(width, 1000.0));
+            harness.run_steps(3);
+            let titles = [
+                "Personality: cmsis-dap",
+                "Target power: 3.3 V",
+                "UART: Normal",
+                "RISC-V bridge: Off",
+                "JTAG wire: 4-wire",
+            ];
+            let tops = titles.map(|label| harness.get_by_label(label).rect().top());
+            let first = tops.iter().filter(|top| **top == tops[0]).count();
+            assert_eq!(first, columns, "{width} {tops:?}");
+            harness.state().scrolls
+        };
+        assert_eq!(check(460.0, 1), egui::Vec2b::FALSE);
+        assert_eq!(check(560.0, 2), egui::Vec2b::FALSE);
+        for width in 760..780 {
+            assert_eq!(check(width as f32, 3), egui::Vec2b::FALSE);
+        }
+        assert_eq!(check(1200.0, 3), egui::Vec2b::FALSE);
+        // The probe list does not fit
+        assert_eq!(check(400.0, 1), egui::Vec2b::new(true, false));
+    }
+
+    #[test]
+    fn small_window_has_a_scrollbar() {
+        let harness = full_window(egui::vec2(760.0, 300.0), dap_replies());
+        assert_eq!(harness.state().scrolls, egui::Vec2b::new(false, true));
+    }
+
+    #[test]
+    fn details_are_beside_the_list_or_below_it() {
+        let mut harness = full_window(DEFAULT_SIZE, dap_replies());
+        let places = |harness: &Harness<App>| {
+            let list = harness.get_by_label(FULL_SERIAL).rect();
+            (list, harness.get_by_label("USB ID").rect())
+        };
+        let (list, details) = places(&harness);
+        assert!(details.left() > list.right() && details.top() < list.top());
+        harness.set_size(egui::vec2(560.0, 1000.0));
+        harness.run_steps(3);
+        let (list, details) = places(&harness);
+        assert!(details.left() <= list.left() + 1.0 && details.top() > list.bottom());
     }
 
     #[test]
@@ -724,11 +1068,11 @@ mod tests {
         let _ = device.clone().replies(replies.clone());
         harness.get_by_label("RISC-V bridge: On").click();
         wait_for(&mut harness, |harness| {
-            harness.query_by_label("Now: on, stored auto").is_some()
+            harness.query_by_label("Stored: Auto").is_some()
         });
         assert_eq!(result(&harness), "The RISC-V bridge is on");
         assert!(device.writes().contains(&vec![0x81, 0x01]));
-        assert!(status_has(&harness, "RISC-V bridge: on, stored auto"));
+        assert!(marked(&harness, "RISC-V bridge: On"));
         // The checkbox alone sends nothing
         let written = device.writes();
         harness
@@ -743,8 +1087,9 @@ mod tests {
         let _ = device.clone().replies(replies);
         harness.get_by_label("RISC-V bridge: Off").click();
         wait_for(&mut harness, |harness| {
-            harness.query_by_label("Now: off, stored off").is_some()
+            marked(harness, "RISC-V bridge: Off")
         });
+        assert!(harness.query_by_label("Stored: Auto").is_none());
         assert_eq!(result(&harness), "The RISC-V bridge is off, stored");
         assert!(device.writes().contains(&vec![0x81, 0x80]));
         // The checkbox stays selected
@@ -759,14 +1104,11 @@ mod tests {
         let device = cmsis_dap_with("A", replies.clone());
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
-        assert!(harness.query_by_label("Now: 4-wire").is_some());
-        assert!(status_has(&harness, "JTAG wire:     4-wire"));
+        assert!(marked(&harness, "JTAG wire: 4-wire"));
         replies.insert(vec![0x87, 0x7F], vec![0x87, 0, 1, 1]);
         let _ = device.clone().replies(replies.clone());
         harness.get_by_label("JTAG wire: cJTAG").click();
-        wait_for(&mut harness, |harness| {
-            harness.query_by_label("Now: cJTAG").is_some()
-        });
+        wait_for(&mut harness, |harness| marked(harness, "JTAG wire: cJTAG"));
         assert_eq!(result(&harness), "JTAG wire mode: cJTAG");
         harness.get_by_label("JTAG wire: Store as default").click();
         wait_for(&mut harness, |harness| {
@@ -777,7 +1119,7 @@ mod tests {
         harness.get_by_label("JTAG wire: Auto").click();
         wait_for(&mut harness, |harness| {
             harness
-                .query_by_label("Now: auto (4-wire at the last port start)")
+                .query_by_label("4-wire at the last port start")
                 .is_some()
         });
         assert_eq!(
@@ -796,7 +1138,6 @@ mod tests {
         replies.insert(vec![0x87, 0x7F], vec![0xFF]);
         let mut harness = window(&[cmsis_dap_with("A", replies)]);
         select(&mut harness);
-        assert!(status_has(&harness, "JTAG wire:     -"));
         assert!(harness.query_by_label("JTAG wire").is_none());
         // The other groups stay, and the read did not fail
         assert!(harness.query_by_label("UART").is_some());
@@ -835,8 +1176,8 @@ mod tests {
 
     #[test]
     fn double_click_does_not_confirm_5v() {
-        // In a window of 490 points, "Switch to 5 V" opens on top of "5 V"
-        for (width, on_top) in [(490.0, true), (720.0, false)] {
+        // In a window of 450 points, "Switch to 5 V" opens on top of "5 V"
+        for (width, on_top) in [(450.0, true), (720.0, false)] {
             let device = cmsis_dap("A");
             let mut harness = window(std::slice::from_ref(&device));
             harness.set_size(egui::vec2(width, 840.0));
@@ -934,9 +1275,7 @@ mod tests {
         assert!(!device.writes().contains(&request));
         wait_for(&mut harness, |harness| enabled(harness, "Switch to 5 V"));
         harness.get_by_label("Switch to 5 V").click();
-        wait_for(&mut harness, |harness| {
-            harness.query_by_label("Now: 5V").is_some()
-        });
+        wait_for(&mut harness, |harness| marked(harness, "Target power: 5 V"));
         assert_eq!(
             result(&harness),
             "The target power is 5V\nTarget voltage: 5000 mV"
@@ -977,8 +1316,8 @@ mod tests {
         let (claimed, read) = (claims(&device), identities(&device));
         wait_for(&mut harness, |_| identities(&device) >= read + 2);
         assert_eq!(claims(&device), claimed);
-        assert!(status_has(&harness, "Supply:        3.3V"));
-        assert!(status_has(&harness, "CMSIS-DAP fields: read "));
+        assert!(status_has(&harness, "VTREF: 3300 mV"));
+        assert!(status_has(&harness, "Last read: "));
     }
 
     #[test]
@@ -1002,7 +1341,7 @@ mod tests {
             status_has(harness, "The last read failed")
         });
         assert!(status_has(&harness, "Resource busy"));
-        assert!(status_has(&harness, "Supply:        3.3V"));
+        assert!(status_has(&harness, "VTREF: 3300 mV"));
         assert!(harness.query_by_label("Target power: 3.3 V").is_some());
         // No retry until the next request
         let (claimed, read) = (claims(&device), identities(&device));
@@ -1040,14 +1379,12 @@ mod tests {
         // The polls after the action read no fault, the panel keeps it
         let read = identities(&device);
         wait_for(&mut harness, |_| identities(&device) >= read + 2);
-        assert!(status_has(
-            &harness,
-            "Supply:        off, a fault switched it off"
-        ));
+        let note = "A fault switched it off";
+        assert!(harness.query_by_label(note).is_some());
         assert!(harness.query_by_label("Clear fault").is_some());
         harness.get_by_label("Clear fault").click();
         harness.run();
-        assert!(!status_has(&harness, "fault"));
+        assert!(harness.query_by_label(note).is_none());
         assert!(harness.query_by_label("Clear fault").is_none());
     }
 
@@ -1205,7 +1542,8 @@ mod tests {
     }
 
     fn check_text(harness: &Harness<App>) -> String {
-        harness.state().state().check_text().unwrap_or_default()
+        let (summary, lines) = harness.state().state().check_text().unwrap_or_default();
+        format!("{summary}\n{}", lines.join("\n"))
     }
 
     /// Clicks "Check for probes", then waits for the missing rules and thus for the button of the installation.
@@ -1227,21 +1565,21 @@ mod tests {
         });
         // No check at the start of the window
         harness.run_steps(2);
-        assert_eq!(check_text(&harness), "");
+        assert_eq!(harness.state().state().check_text(), None);
         assert!(harness.query_by_label(INSTALL_LABEL).is_none());
         check_finds_missing_rules(&mut harness);
         let text = check_text(&harness);
-        assert!(text.contains("\nProbes found: 1\n"), "{text}");
+        assert!(text.starts_with("1 probe found, checked "), "{text}");
         // One line for the five rule files
         assert!(text.ends_with(&format!("\n{RULES_TEXT}")), "{text}");
-        assert_eq!(text.lines().count(), 3, "{text}");
-        // Between the list and the status panel
+        assert_eq!(text.lines().count(), 2, "{text}");
+        // Between the list and the firmware panel
         let list = harness.get_by_label("A").rect();
         let button = harness.get_by_label(CHECK_LABEL).rect();
-        let result = harness.get_by_label_contains("Probes found: 1").rect();
-        let status = harness.get_by_label("Select a probe").rect();
+        let result = harness.get_by_label_contains("1 probe found").rect();
+        let firmware = harness.get_by_label("Firmware").rect();
         assert!(list.bottom() <= button.top() && button.bottom() <= result.top());
-        assert!(result.bottom() <= status.top());
+        assert!(result.bottom() <= firmware.top());
         // Problems are the result of the check, not a failure
         assert_eq!(self::result(&harness), "");
         assert!(enabled(&harness, CHECK_LABEL));
@@ -1255,7 +1593,7 @@ mod tests {
         let claimed = claims(&device);
         harness.get_by_label(CHECK_LABEL).click();
         wait_for(&mut harness, |harness| {
-            check_text(harness).ends_with("Probes found: 1\nNo problems found")
+            check_text(harness).starts_with("1 probe found, no problems, checked ")
         });
         // Also not in the polls after the check
         let read = identities(&device);
@@ -1275,7 +1613,7 @@ mod tests {
         });
         assert!(harness.query_by_label(READ_LABEL).is_none());
         harness.get_by_label("V").click();
-        wait_for(&mut harness, |harness| status_has(harness, "Board:"));
+        wait_for(&mut harness, |harness| status_has(harness, "USB ID:"));
         assert!(harness.query_by_label(READ_LABEL).is_none());
         select(&mut harness);
         assert!(harness.query_by_label(READ_LABEL).is_some());
@@ -1288,7 +1626,7 @@ mod tests {
         check_finds_missing_rules(&mut harness);
         harness.get_by_label(INSTALL_LABEL).click();
         wait_for(&mut harness, |harness| {
-            check_text(harness).contains("No problems found")
+            check_text(harness).contains("no problems")
         });
         assert!(
             result(&harness).starts_with("The udev rules are installed in /etc/udev/rules.d"),
@@ -1321,7 +1659,7 @@ mod tests {
             harness.query_by_label("A").is_some()
         });
         harness.get_by_label("A").click();
-        wait_for(&mut harness, |harness| status_has(harness, "Board:"));
+        wait_for(&mut harness, |harness| status_has(harness, "USB ID:"));
         check_finds_missing_rules(&mut harness);
         hold.store(true, Ordering::SeqCst);
         harness.get_by_label(INSTALL_LABEL).click();
@@ -1344,7 +1682,7 @@ mod tests {
         assert!(harness.query_by_label(SETUP_CLOSE_NOTE).is_none());
         hold.store(false, Ordering::SeqCst);
         wait_for(&mut harness, |harness| {
-            check_text(harness).contains("No problems found")
+            check_text(harness).contains("no problems")
         });
         assert!(harness.state_mut().state.close_requested());
     }

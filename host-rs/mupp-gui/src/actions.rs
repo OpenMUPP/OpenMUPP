@@ -5,9 +5,7 @@
 
 use crate::services::{Progress, Services};
 use mupp::quote_word;
-use openmupp::probe::{
-    SUPPLY_FAULT_TEXT, Status, bridge_text, has_5v_supply, jtag_text, status_text,
-};
+use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, has_5v_supply};
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
 /// The mupp arguments of an action.
@@ -21,12 +19,15 @@ fn arguments(words: &[&str]) -> Arguments {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub title: &'static str,
-    /// What the setting does.
+    /// What the setting is for, on one line of a column.
     pub text: &'static str,
-    /// The current value of the setting. None: the group has no setting.
-    pub value: Option<String>,
-    /// The probe can store the setting: the mupp command has the option [`STORE`], and the window shows a checkbox.
-    pub can_store: bool,
+    /// What the mark of the active button does not show, for example another stored mode.
+    pub note: Option<String>,
+    /// The note is a supply fault.
+    pub fault: bool,
+    /// The probe can store the setting: the mupp command has the option [`STORE`], and the window shows a checkbox. The
+    /// text tells how the group shows the stored setting.
+    pub store_text: Option<&'static str>,
     pub buttons: Vec<Button>,
 }
 
@@ -45,7 +46,9 @@ pub struct Button {
     /// The label with its subject, for a screen reader and for the text of the running action: they do not show the
     /// title of the group.
     pub name: String,
-    /// The mupp arguments. "Clear fault" has none: it changes only the state of the window.
+    pub tooltip: &'static str,
+    /// The mupp arguments. "Clear fault" has none: it changes only the state of the window. The active personality has
+    /// none: a click does nothing.
     pub arguments: Option<Arguments>,
     /// The button of the active setting: the window marks it.
     pub active: bool,
@@ -54,10 +57,11 @@ pub struct Button {
 }
 
 /// The button that runs mupp with these words.
-fn button(label: String, words: &[&str]) -> Button {
+fn button(label: &str, tooltip: &'static str, words: &[&str]) -> Button {
     Button {
-        name: label.clone(),
-        label,
+        label: label.to_owned(),
+        name: label.to_owned(),
+        tooltip,
         arguments: Some(arguments(words)),
         active: false,
         confirm_5v: false,
@@ -65,137 +69,225 @@ fn button(label: String, words: &[&str]) -> Button {
 }
 
 /// The button of a setting in the group with this title.
-fn setting(title: &str, label: &str, active: bool, words: &[&str]) -> Button {
+fn setting(
+    title: &str,
+    label: &str,
+    tooltip: &'static str,
+    active: bool,
+    words: &[&str],
+) -> Button {
     Button {
         name: format!("{title}: {label}"),
         active,
-        ..button(label.to_owned(), words)
+        ..button(label, tooltip, words)
+    }
+}
+
+/// What a personality is for.
+fn personality_text(name: &str) -> &'static str {
+    match Personality::from_name(name) {
+        Some(Personality::CmsisDap) => "For OpenOCD, pyOCD and probe-rs",
+        Some(Personality::WchLink) => "For wlink and minichlink, with a CH32V target",
+        Some(Personality::Versaloon) => "For OpenOCD with interface/vsllink.cfg",
+        Some(Personality::Swim) => "ST-Link interface for an STM8 target",
+        _ => "",
     }
 }
 
 /// The groups of the functions that the active personality and the firmware of the probe have. fault is the latched
 /// supply fault.
 pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
-    let active = status.personality.as_str();
-    if active == Personality::Bootloader.name() || active == UNKNOWN {
+    if !can_read_release(status) {
         return Vec::new();
     }
+    let active = status.personality.as_str();
     let mut result = Vec::new();
-    let others: Vec<_> = status
-        .personalities
-        .iter()
-        .flatten()
-        .filter(|name| *name != active)
-        .map(|name| button(format!("Switch to {name}"), &["switch", name]))
-        .collect();
-    if !others.is_empty() {
+    let names = status.personalities.as_deref().unwrap_or_default();
+    // One personality gives no choice, and the probe list shows it
+    if names.len() > 1 {
+        let title = "Personality";
         result.push(Group {
-            title: "Personality",
-            text: "Selects the USB protocol of the probe, and thus the tools that can use it.",
-            can_store: false,
-            value: Some(active.to_owned()),
-            buttons: others,
+            title,
+            text: "Sets which tools can use the probe",
+            note: None,
+            fault: false,
+            store_text: None,
+            buttons: names
+                .iter()
+                .map(|name| {
+                    let words = ["switch", name];
+                    let mut button =
+                        setting(title, name, personality_text(name), name == active, &words);
+                    if button.active {
+                        button.arguments = None;
+                    }
+                    button
+                })
+                .collect(),
         });
     }
-    if active == Personality::CmsisDap.name() {
-        // A field is None when the firmware does not have the command
-        if let Some(supply) = &status.supply {
-            let has_5v = has_5v_supply(status.board.as_deref());
-            // The operations have the names of the supply states
-            let mut buttons: Vec<_> = [("3.3 V", "3.3V"), ("5 V", "5V"), ("Off", "off")]
-                .into_iter()
-                .filter(|(_, operation)| has_5v || *operation != "5V")
-                .map(|(label, operation)| Button {
-                    confirm_5v: operation == "5V",
-                    ..setting(
-                        "Target power",
-                        label,
-                        supply == operation,
-                        &["power", operation],
-                    )
-                })
-                .collect();
-            if fault {
-                buttons.push(Button {
-                    arguments: None,
-                    ..button("Clear fault".to_owned(), &[])
-                });
-            }
-            result.push(Group {
-                title: "Target power",
-                text: if has_5v {
-                    "Supplies the target with 3.3 V or 5 V from the probe."
-                } else {
-                    "Supplies the target with 3.3 V from the probe."
-                },
-                can_store: false,
-                value: Some(format!(
-                    "{supply}{}",
-                    if fault { SUPPLY_FAULT_TEXT } else { "" }
-                )),
-                buttons,
+    if active != Personality::CmsisDap.name() {
+        return result;
+    }
+    // A field is None when the firmware does not have the command
+    if let Some(supply) = &status.supply {
+        let title = "Target power";
+        let has_5v = has_5v_supply(status.board.as_deref());
+        // The operations have the names of the supply states
+        let mut buttons: Vec<_> = [
+            ("Off", "off", "The probe does not supply the target"),
+            ("3.3 V", "3.3V", "The probe supplies the target with 3.3 V"),
+            ("5 V", "5V", "The probe supplies the target with 5 V"),
+        ]
+        .into_iter()
+        .filter(|(_, operation, _)| has_5v || *operation != "5V")
+        .map(|(label, operation, tooltip)| Button {
+            confirm_5v: operation == "5V",
+            ..setting(
+                title,
+                label,
+                tooltip,
+                supply == operation,
+                &["power", operation],
+            )
+        })
+        .collect();
+        let known = buttons.iter().any(|button| button.active);
+        if fault {
+            buttons.push(Button {
+                arguments: None,
+                ..button(
+                    "Clear fault",
+                    "Removes the note about the fault. It does not switch the supply.",
+                    &[],
+                )
             });
         }
-        if let Some(bridge) = &status.bridge {
-            result.push(Group {
-                title: "RISC-V bridge",
-                text: "Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP.\n\
-                    Off: JTAG goes to the JTAG pins.\n\
-                    On: JTAG always goes to the bridge, for a CH32V target.\n\
-                    Auto: the probe finds the target at the first JTAG command after each connect.",
-                can_store: true,
-                value: bridge_text(status),
-                buttons: [("Off", "off"), ("On", "on"), ("Auto", "auto")]
-                    .map(|(label, mode)| {
-                        setting("RISC-V bridge", label, bridge == mode, &["bridge", mode])
-                    })
-                    .into(),
-            });
-        }
-        if let Some(uart) = &status.uart {
-            let modes = [("Normal", "normal"), ("Single wire", "single")];
-            let active = modes.iter().find(|(_, mode)| uart == mode);
-            result.push(Group {
-                title: "UART",
-                text: "Normal uses two wires, TX and RX. Single wire sends and receives on the TX pin.",
-                can_store: false,
-                value: Some(active.map_or(uart.as_str(), |(label, _)| label).to_owned()),
-                buttons: modes
-                    .map(|(label, mode)| setting("UART", label, uart == mode, &["uart", mode]))
-                    .into(),
-            });
-        }
-        if let Some(jtag) = &status.jtag_mode {
-            result.push(Group {
-                title: "JTAG wire",
-                text: "Selects the wires of JTAG to the target.\n\
-                    4-wire: TCK, TMS, TDI and TDO.\n\
-                    cJTAG: 2-pin JTAG on TCK and TMS.\n\
-                    Auto: the probe finds the wire at the first JTAG command after each connect.\n\
-                    The firmware does not tell the stored mode, so it is not shown here.",
-                can_store: true,
-                value: jtag_text(status),
-                // (label, name of the mode in the status, mode of the command)
-                buttons: [
-                    ("4-wire", "4-wire", "4-wire"),
-                    ("cJTAG", "cJTAG", "cjtag"),
-                    ("Auto", "auto", "auto"),
-                ]
-                .map(|(label, name, mode)| {
-                    setting("JTAG wire", label, jtag == name, &["jtag-mode", mode])
+        result.push(Group {
+            title,
+            text: "Supplies the target from the probe",
+            note: match (known, fault) {
+                (true, false) => None,
+                (true, true) => Some(FAULT_NOTE.to_owned()),
+                (false, false) => Some(supply.clone()),
+                (false, true) => Some(format!("{supply}{SUPPLY_FAULT_TEXT}")),
+            },
+            fault,
+            store_text: None,
+            buttons,
+        });
+    }
+    if let Some(uart) = &status.uart {
+        let title = "UART";
+        result.push(Group {
+            title,
+            text: "Serial port wires to the target",
+            note: None,
+            fault: false,
+            store_text: None,
+            buttons: [
+                ("Normal", "normal", "Two wires: TX and RX"),
+                ("Single wire", "single", "Sends and receives on the TX pin"),
+            ]
+            .map(|(label, mode, tooltip)| {
+                setting(title, label, tooltip, uart == mode, &["uart", mode])
+            })
+            .into(),
+        });
+    }
+    if let Some(bridge) = &status.bridge {
+        let title = "RISC-V bridge";
+        let modes = [
+            (
+                "Auto",
+                "auto",
+                "The probe finds the target at the first JTAG command after each connect",
+            ),
+            ("Off", "off", "JTAG goes to the JTAG pins"),
+            (
+                "On",
+                "on",
+                "JTAG always goes to the bridge: OpenOCD and probe-rs can debug a CH32V target",
+            ),
+        ];
+        let stored = status.bridge_stored.as_ref().filter(|s| *s != bridge);
+        result.push(Group {
+            title,
+            text: "CH32V debug through CMSIS-DAP",
+            note: stored
+                .and_then(|stored| modes.iter().find(|(_, mode, _)| stored == mode))
+                .map(|(label, ..)| format!("Stored: {label}")),
+            fault: false,
+            store_text: Some("The group shows the stored mode when another mode is active."),
+            buttons: modes
+                .map(|(label, mode, tooltip)| {
+                    setting(title, label, tooltip, bridge == mode, &["bridge", mode])
                 })
                 .into(),
-            });
-        }
+        });
     }
-    result.push(Group {
-        title: "Reset",
-        text: "Restarts the probe. Its USB connection stops for a moment.",
-        can_store: false,
-        value: None,
-        buttons: vec![button("Reset probe".to_owned(), &["reset"])],
-    });
+    if let Some(jtag) = &status.jtag_mode {
+        let title = "JTAG wire";
+        result.push(Group {
+            title,
+            text: "Must match the JTAG of the target",
+            note: status
+                .jtag_wire
+                .as_ref()
+                .map(|wire| format!("{wire} at the last port start")),
+            fault: false,
+            store_text: Some("The firmware does not tell the stored mode."),
+            // (label, name of the mode in the status, mode of the command, tooltip)
+            buttons: [
+                (
+                    "Auto",
+                    "auto",
+                    "auto",
+                    "The probe finds the wire at the first JTAG command after each connect",
+                ),
+                ("4-wire", "4-wire", "4-wire", "TCK, TMS, TDI and TDO"),
+                ("cJTAG", "cJTAG", "cjtag", "2-pin JTAG on TCK and TMS"),
+            ]
+            .map(|(label, name, mode, tooltip)| {
+                setting(title, label, tooltip, jtag == name, &["jtag-mode", mode])
+            })
+            .into(),
+        });
+    }
     result
+}
+
+/// The note of the group "Target power" after a supply fault.
+const FAULT_NOTE: &str = "A fault switched it off";
+
+/// The button that restarts the probe. None: the bootloader has no such command.
+pub fn reset_button(status: &Status) -> Option<Button> {
+    can_read_release(status).then(|| {
+        button(
+            "Reset probe",
+            "Restarts the probe. Its USB connection stops for a moment.",
+            &["reset"],
+        )
+    })
+}
+
+/// The fields of the status that neither the probe list nor a group shows: (name, value). "-" is a field that the
+/// probe does not have.
+pub fn details(status: &Status) -> Vec<(&'static str, String)> {
+    let mut result = vec![
+        ("USB ID", Some(status.usb_id.clone())),
+        ("Image", status.image.clone()),
+    ];
+    if status.personality == Personality::CmsisDap.name() {
+        result.extend([
+            ("Adapter", status.adapter.clone()),
+            ("VTREF", status.vtref_mv.map(|mv| format!("{mv} mV"))),
+        ]);
+    }
+    result
+        .into_iter()
+        .map(|(name, value)| (name, value.unwrap_or_else(|| "-".to_owned())))
+        .collect()
 }
 
 /// The mupp arguments that update the probe from the image at path, or from the latest release without a path.
@@ -213,7 +305,8 @@ pub fn update_arguments(in_bootloader: bool, board: Option<&str>, path: Option<&
     result
 }
 
-/// True when the probe can tell its board and personalities, which "update latest" and "update --check" need.
+/// True when the probe runs firmware that can tell its board and personalities. "update latest" and "update --check" need
+/// them, and the bootloader has no actions.
 pub fn can_read_release(status: &Status) -> bool {
     let active = status.personality.as_str();
     active != Personality::Bootloader.name() && active != UNKNOWN
@@ -273,17 +366,6 @@ pub fn run_action<U: Usb, S: Services>(
     (code == 0, text)
 }
 
-/// The lines of the status panel. fault is the latched supply fault: the firmware reports it in one reply only.
-pub fn status_lines(status: &Status, fault: bool) -> Vec<String> {
-    if status.supply.is_none() {
-        return status_text(status);
-    }
-    status_text(&Status {
-        supply_fault: Some(fault),
-        ..status.clone()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,33 +406,33 @@ mod tests {
         assert_eq!(
             labels(cmsis_dap("A"), Some("A")),
             [
-                "Switch to versaloon",
-                "Switch to wch-link",
+                "Personality: versaloon",
+                "Personality: cmsis-dap",
+                "Personality: wch-link",
+                "Target power: Off",
                 "Target power: 3.3 V",
                 "Target power: 5 V",
-                "Target power: Off",
-                "RISC-V bridge: Off",
-                "RISC-V bridge: On",
-                "RISC-V bridge: Auto",
                 "UART: Normal",
                 "UART: Single wire",
-                "JTAG wire: 4-wire",
-                "JTAG wire: cJTAG",
+                "RISC-V bridge: Auto",
+                "RISC-V bridge: Off",
+                "RISC-V bridge: On",
                 "JTAG wire: Auto",
-                "Reset probe"
+                "JTAG wire: 4-wire",
+                "JTAG wire: cJTAG"
             ]
         );
         let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
         let all = groups(&rows[0].status, false);
         // The title of the group gives the subject, so the buttons of a setting do not repeat it
-        for group in &all[1..5] {
+        for group in &all {
             for button in &group.buttons {
                 assert_eq!(button.name, format!("{}: {}", group.title, button.label));
             }
         }
         let first = |group: usize| all[group].buttons[0].arguments.clone().unwrap();
         assert_eq!(first(0), ["switch", "versaloon"]);
-        assert_eq!(first(1), ["power", "3.3V"]);
+        assert_eq!(first(1), ["power", "off"]);
     }
 
     fn power_buttons(board: Option<&str>, supply: &str) -> Vec<Button> {
@@ -390,7 +472,9 @@ mod tests {
                 ..Status::default()
             };
             let group = groups(&status, false).swap_remove(0);
-            assert_eq!(group.value, Some(format!("{mode}, stored auto")));
+            // The mark shows the active mode: only another stored mode needs a text
+            let note = (mode != "auto").then(|| "Stored: Auto".to_owned());
+            assert_eq!(group.note, note);
             let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
             assert_eq!(active.len(), 1);
             assert_eq!(active[0].arguments, Some(arguments(&["bridge", mode])));
@@ -406,7 +490,7 @@ mod tests {
                 ..Status::default()
             };
             let group = groups(&status, false).swap_remove(0);
-            assert_eq!(group.value.as_deref(), Some(label));
+            assert_eq!(group.note, None);
             let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
             assert_eq!(active.len(), 1);
             assert_eq!(active[0].label, label);
@@ -416,13 +500,14 @@ mod tests {
 
     #[test]
     fn jtag_marks_the_active_mode() {
-        for (mode, wire, value, argument) in [
-            ("4-wire", None, "4-wire", "4-wire"),
-            ("cJTAG", None, "cJTAG", "cjtag"),
+        for (mode, wire, note, argument) in [
+            ("4-wire", None, None, "4-wire"),
+            ("cJTAG", None, None, "cjtag"),
+            ("auto", None, None, "auto"),
             (
                 "auto",
                 Some("cJTAG"),
-                "auto (cJTAG at the last port start)",
+                Some("cJTAG at the last port start"),
                 "auto",
             ),
         ] {
@@ -433,7 +518,7 @@ mod tests {
                 ..Status::default()
             };
             let group = groups(&status, false).swap_remove(0);
-            assert_eq!(group.value.as_deref(), Some(value));
+            assert_eq!(group.note.as_deref(), note);
             let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
             assert_eq!(active.len(), 1);
             assert_eq!(
@@ -450,7 +535,7 @@ mod tests {
                 .into_iter()
                 .map(|button| button.label)
                 .collect();
-            assert_eq!(labels, ["3.3 V", "Off"], "{board:?}");
+            assert_eq!(labels, ["Off", "3.3 V"], "{board:?}");
         }
         let confirm: Vec<_> = power_buttons(Some("openmuppv1"), "off")
             .into_iter()
@@ -458,40 +543,82 @@ mod tests {
             .collect();
         assert_eq!(
             confirm,
-            [("3.3V", false), ("5V", true), ("off", false)]
+            [("off", false), ("3.3V", false), ("5V", true)]
                 .map(|(operation, confirm)| (operation.to_owned(), confirm))
         );
     }
 
     #[test]
-    fn groups_show_the_current_values() {
-        let values = |device: FakeDevice, fault: bool| -> Vec<(&str, Option<String>)> {
-            let (rows, _) = poll(&FakeUsb::new(&[device]), Some("A"));
-            groups(&rows[0].status, fault)
+    fn notes_tell_only_what_the_mark_does_not_show() {
+        let notes = |supply: &str, fault: bool| {
+            let mut status = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A")).0[0]
+                .status
+                .clone();
+            status.supply = Some(supply.to_owned());
+            groups(&status, fault)
                 .into_iter()
-                .map(|group| (group.title, group.value))
-                .collect()
+                .filter_map(|group| Some((group.title, group.fault, group.note?)))
+                .collect::<Vec<_>>()
         };
-        let value = |text: &str| Some(text.to_owned());
+        assert_eq!(notes("3.3V", false), []);
+        let note = |fault: bool, text: &str| [("Target power", fault, text.to_owned())];
+        assert_eq!(notes("off", true), note(true, "A fault switched it off"));
+        // No button has the mark
+        assert_eq!(notes("state 3", false), note(false, "state 3"));
         assert_eq!(
-            values(cmsis_dap("A"), false),
+            notes("state 3", true),
+            note(true, "state 3, a fault switched it off")
+        );
+    }
+
+    #[test]
+    fn fault_adds_nothing_to_another_personality() {
+        let (rows, _) = poll(&FakeUsb::new(&[versaloon()]), Some("A"));
+        let status = &rows[0].status;
+        assert_eq!(groups(status, true), groups(status, false));
+    }
+
+    #[test]
+    fn active_personality_has_the_mark_and_no_action() {
+        let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
+        for button in groups(&rows[0].status, false).swap_remove(0).buttons {
+            assert_eq!(button.active, button.label == "cmsis-dap");
+            assert_eq!(button.arguments.is_none(), button.active);
+            assert!(!button.tooltip.is_empty());
+        }
+        // One personality gives no choice
+        let status = Status {
+            personalities: Some(vec!["cmsis-dap".to_owned()]),
+            ..rows[0].status.clone()
+        };
+        assert_eq!(groups(&status, false)[0].title, "Target power");
+    }
+
+    #[test]
+    fn details_have_only_the_other_fields() {
+        let details = |device: FakeDevice, dap: Option<&str>| {
+            let (rows, _) = poll(&FakeUsb::new(&[device]), dap);
+            super::details(&rows[0].status)
+                .into_iter()
+                .map(|(name, value)| format!("{name}: {value}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            details(cmsis_dap("A"), Some("A")),
             [
-                ("Personality", value("cmsis-dap")),
-                ("Target power", value("3.3V")),
-                ("RISC-V bridge", value("auto, stored auto")),
-                ("UART", value("Single wire")),
-                ("JTAG wire", value("4-wire")),
-                ("Reset", None),
+                "USB ID: 1209:0001",
+                "Image: app-8k",
+                "Adapter: slot 6, Arm adapter",
+                "VTREF: 3300 mV"
             ]
         );
         assert_eq!(
-            values(cmsis_dap("A"), true)[1].1,
-            value("3.3V, a fault switched it off")
+            details(cmsis_dap("A"), None)[2..],
+            ["Adapter: -", "VTREF: -"]
         );
-        // The supply fault of the CMSIS-DAP personality adds no group to another personality
         assert_eq!(
-            values(versaloon(), true),
-            [("Personality", value("versaloon")), ("Reset", None)]
+            details(versaloon(), Some("A")),
+            ["USB ID: 0483:a038", "Image: app-8k"]
         );
     }
 
@@ -499,7 +626,7 @@ mod tests {
     fn versaloon_has_no_dap_actions() {
         assert_eq!(
             labels(versaloon(), Some("A")),
-            ["Switch to cmsis-dap", "Reset probe"]
+            ["Personality: versaloon", "Personality: cmsis-dap"]
         );
     }
 
@@ -507,7 +634,11 @@ mod tests {
     fn firmware_without_the_commands() {
         assert_eq!(
             labels(cmsis_dap("A"), None),
-            ["Switch to versaloon", "Switch to wch-link", "Reset probe"]
+            [
+                "Personality: versaloon",
+                "Personality: cmsis-dap",
+                "Personality: wch-link"
+            ]
         );
     }
 
@@ -516,7 +647,9 @@ mod tests {
         let bootloader = FakeDevice::new(0x0483, 0x5740)
             .product("Bootloader")
             .serial("A");
-        assert!(labels(bootloader, Some("A")).is_empty());
+        let (rows, _) = poll(&FakeUsb::new(&[bootloader]), Some("A"));
+        assert_eq!(groups(&rows[0].status, false), []);
+        assert_eq!(reset_button(&rows[0].status), None);
     }
 
     #[test]
@@ -652,21 +785,5 @@ mod tests {
             run_setup(&FakeUsb::new(&[]), &mut services, true),
             (true, "Probes found: 0\nNo problems found".to_owned())
         );
-    }
-
-    #[test]
-    fn latched_fault() {
-        let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
-        assert!(status_lines(&rows[0].status, false).contains(&"Supply:        3.3V".to_owned()));
-        assert!(
-            status_lines(&rows[0].status, true)
-                .contains(&"Supply:        3.3V, a fault switched it off".to_owned())
-        );
-    }
-
-    #[test]
-    fn fault_without_a_supply_field() {
-        let (rows, _) = poll(&FakeUsb::new(&[versaloon()]), Some("A"));
-        assert!(status_lines(&rows[0].status, true).contains(&"Supply:        -".to_owned()));
     }
 }

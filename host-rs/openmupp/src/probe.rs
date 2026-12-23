@@ -917,7 +917,7 @@ pub fn read_status<D: UsbDevice>(
 }
 
 /// The mode of the RISC-V bridge and the stored mode, for example "on, stored auto". None: no bridge, or not read.
-pub fn bridge_text(status: &Status) -> Option<String> {
+fn bridge_text(status: &Status) -> Option<String> {
     let mode = status.bridge.as_ref()?;
     Some(match &status.bridge_stored {
         Some(stored) => format!("{mode}, stored {stored}"),
@@ -927,7 +927,7 @@ pub fn bridge_text(status: &Status) -> Option<String> {
 
 /// The JTAG wire mode and the wire that the auto mode found, for example "auto (cJTAG at the last port start)". None: no such mode, or
 /// not read.
-pub fn jtag_text(status: &Status) -> Option<String> {
+fn jtag_text(status: &Status) -> Option<String> {
     let mode = status.jtag_mode.as_ref()?;
     Some(match &status.jtag_wire {
         Some(wire) => format!("{mode} ({wire} at the last port start)"),
