@@ -22,6 +22,9 @@ pub const RULES_SEARCH_DIRS: [&str; 4] = [
 /// The fix in the text of each problem with the udev rules.
 pub const SETUP_HINT: &str = "run 'mupp setup'";
 
+/// The reason in the text of [`install_rules`] when the user cancels the password dialog of pkexec.
+pub const CANCELLED_REASON: &str = ": the password dialog was cancelled";
+
 /// The udev rule files of the package, sorted by name: (name, content).
 pub const RULE_FILES: [(&str, &[u8]); 5] = [
     (
@@ -143,7 +146,7 @@ pub fn install_rules<P: AsRef<Path>>(
     // pkexec gives 126 when the user cancels the dialog, and 127 when the user is not authorized. It writes its own
     // reason to file descriptor 2, which mupp-gui does not see, so the text tells the reason.
     let reason = match (as_root, code) {
-        (false, Some(126)) => ": the password dialog was cancelled",
+        (false, Some(126)) => CANCELLED_REASON,
         (false, Some(127)) => ": not authorized to install the udev rules",
         _ => "",
     };

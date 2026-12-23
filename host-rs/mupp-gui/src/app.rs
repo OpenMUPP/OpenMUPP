@@ -354,7 +354,7 @@ impl eframe::App for App {
 mod tests {
     use super::*;
     use crate::fake::FakeServices;
-    use crate::state::CLOSE_NOTE;
+    use crate::state::{CLOSE_NOTE, RULES_TEXT};
     use crate::test_data::{
         DAP_IDENTITY_REPLY, TempDir, cmsis_dap, cmsis_dap_with, dap_replies, image_file, v1_image,
     };
@@ -1130,10 +1130,9 @@ mod tests {
         check_finds_missing_rules(&mut harness);
         let text = check_text(&harness);
         assert!(text.contains("\nProbes found: 1\n"), "{text}");
-        assert!(
-            text.contains("No udev rules 70-openmupp-avr.rules: click \"Install udev rules\""),
-            "{text}"
-        );
+        // One line for the five rule files
+        assert!(text.ends_with(&format!("\n{RULES_TEXT}")), "{text}");
+        assert_eq!(text.lines().count(), 3, "{text}");
         // Between the list and the status panel
         let list = harness.get_by_label("A").rect();
         let button = harness.get_by_label(CHECK_LABEL).rect();
@@ -1202,24 +1201,13 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn failed_setup_shows_the_reason_and_the_commands() {
+    fn cancelled_setup_names_the_command_for_a_terminal() {
         let (mut harness, _rules, _hold) = setup_window(126);
         check_finds_missing_rules(&mut harness);
         harness.get_by_label(INSTALL_LABEL).click();
-        wait_for(&mut harness, |harness| {
-            result(harness).starts_with("Failed: ")
-        });
-        let text = result(&harness);
-        assert!(text.contains("the password dialog was cancelled"), "{text}");
-        assert!(text.contains("sudo install -m 644 "), "{text}");
-        assert!(check_text(&harness).contains("No udev rules 70-openmupp-avr.rules"));
-        // The staged rules stay for the sudo commands: remove them
-        let source = text
-            .split("sudo install -m 644 ")
-            .nth(1)
-            .and_then(|rest| rest.split_whitespace().next())
-            .unwrap();
-        std::fs::remove_dir_all(std::path::Path::new(source).parent().unwrap()).unwrap();
+        let text = "The installation was cancelled. To install in a terminal, run: mupp setup";
+        wait_for(&mut harness, |harness| result(harness) == text);
+        assert!(check_text(&harness).contains(RULES_TEXT));
     }
 
     #[cfg(target_os = "linux")]

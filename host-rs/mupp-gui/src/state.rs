@@ -7,7 +7,7 @@ use crate::actions::{
 };
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
-use openmupp::setup::SETUP_HINT;
+use openmupp::setup::{CANCELLED_REASON, SETUP_HINT};
 use openmupp::update::Step;
 use openmupp::usb::Personality;
 use std::collections::{HashMap, HashSet};
@@ -96,6 +96,8 @@ pub const SETUP_CLOSE_NOTE: &str =
 pub const CHECK_LABEL: &str = "Check for probes";
 /// The button that runs `mupp setup`.
 pub const INSTALL_LABEL: &str = "Install udev rules";
+/// The line for all missing or old udev rule files together. The button for the fix is above it.
+pub const RULES_TEXT: &str = "The udev rules are not installed or are old.";
 /// The button that reads the CMSIS-DAP fields of the selected probe.
 pub const READ_LABEL: &str = "Read CMSIS-DAP fields";
 
@@ -175,9 +177,16 @@ impl GuiState {
     /// The result of the last check for probes, with its age: the list above it can be newer. None: no check yet.
     pub fn check_text(&self) -> Option<String> {
         let (text, time) = self.check.as_ref()?;
-        // The window has a button for the command
-        let text = text.replace(SETUP_HINT, &format!("click \"{INSTALL_LABEL}\""));
-        Some(format!("Last check: {}\n{text}", age(time.elapsed())))
+        let mut lines = vec![format!("Last check: {}", age(time.elapsed()))];
+        for line in text.lines() {
+            // mupp tells each rule file: here, the first one gives the line for all
+            if !line.contains(SETUP_HINT) {
+                lines.push(line.to_owned());
+            } else if !lines.iter().any(|line| line == RULES_TEXT) {
+                lines.push(RULES_TEXT.to_owned());
+            }
+        }
+        Some(lines.join("\n"))
     }
 
     /// True when the last check found missing or old udev rules. Only Linux has them.
@@ -440,7 +449,16 @@ impl GuiState {
             return None;
         }
         // Show the state after the installation, and keep the message of the installation
-        self.install_result = if ok { text } else { format!("Failed: {text}") };
+        self.install_result = if ok {
+            text
+        } else {
+            let reason = if text.contains(CANCELLED_REASON) {
+                "The installation was cancelled"
+            } else {
+                &text
+            };
+            format!("{reason}. To install in a terminal, run: mupp setup")
+        };
         self.check_probes()
     }
 
@@ -1038,9 +1056,9 @@ mod tests {
         assert_eq!(state.check_latest(), None);
     }
 
-    const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'";
-    /// MISSING in the window: the fix is a click.
-    const MISSING_TEXT: &str = "Last check: 0 s ago\nProbes found: 0\nNo udev rules 70-openmupp-avr.rules: click \"Install udev rules\"";
+    const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'\n/etc/udev/rules.d/70-openmupp-swim.rules is not the version of this package: run 'mupp setup'\nNote: x";
+    /// MISSING in the window: one line for all rule files.
+    const MISSING_TEXT: &str = "Last check: 0 s ago\nProbes found: 0\nThe udev rules are not installed or are old.\nNote: x";
 
     #[test]
     fn check_needs_no_probe() {
@@ -1089,14 +1107,24 @@ mod tests {
 
     #[test]
     fn failed_install_keeps_its_message() {
-        let mut state = GuiState::default();
-        state.install_rules();
-        let text = "The installation failed (exit code 126): the password dialog was cancelled";
-        assert!(state.action_done(false, text.to_owned()).is_some());
-        state.action_done(false, MISSING.to_owned());
-        assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
-        assert!(state.can_install_rules());
-        assert_eq!(state.result(), format!("Failed: {text}"));
+        for (text, reason) in [
+            (
+                "The installation failed (exit code 126): the password dialog was cancelled",
+                "The installation was cancelled",
+            ),
+            ("pkexec is not available", "pkexec is not available"),
+        ] {
+            let mut state = GuiState::default();
+            state.install_rules();
+            assert!(state.action_done(false, text.to_owned()).is_some());
+            state.action_done(false, MISSING.to_owned());
+            assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
+            assert!(state.can_install_rules());
+            assert_eq!(
+                state.result(),
+                format!("{reason}. To install in a terminal, run: mupp setup")
+            );
+        }
     }
 
     #[test]

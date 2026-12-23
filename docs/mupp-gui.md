@@ -29,7 +29,7 @@ The result is below the button. It shows the age of the check, the number of pro
 The check finds these problems:
 
 - libusb does not work.
-- The udev rules are missing, or they are from another version (Linux).
+- The udev rules are missing, or they are from another version (Linux). One line tells this for all rule files.
 - The firmware of a probe is too old for the identity request, or the identity request fails.
 
 A note tells about each device that has a known USB ID but gives no access. It can be a probe or another device.
@@ -38,6 +38,8 @@ A note tells about each device that has a known USB ID but gives no access. It c
 It runs `mupp setup`. `pkexec` asks for your password in a dialog.
 While the dialog is open, the window does not close.
 After the installation, the GUI does the check again. Then plug in the probe again.
+When the installation fails or you cancel it, the GUI shows the reason.
+To install the rules in a terminal, run `mupp setup`. It shows the `sudo` commands when it cannot install the rules itself.
 
 ## Status panel
 

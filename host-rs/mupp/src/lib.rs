@@ -391,12 +391,14 @@ fn command_status<U: Usb>(
     })
 }
 
-/// `mupp setup`, with the udev rule directories of the check (None: a system without udev).
+/// `mupp setup`, with the udev rule directories of the check (None: a system without udev). sudo_commands: a failed
+/// installation shows the commands for sudo and keeps the files that they use.
 fn command_setup<U: Usb>(
     usb: &U,
     host: &dyn InstallHost,
     rules_dirs: Option<&[&Path]>,
     check: bool,
+    sudo_commands: bool,
     output: &mut Output,
 ) -> io::Result<u8> {
     if check {
@@ -436,6 +438,10 @@ fn command_setup<U: Usb>(
             setup::RULES_DIR
         )?;
         return Ok(0);
+    }
+    if !sudo_commands {
+        let _ = std::fs::remove_dir_all(&directory);
+        return Ok(1);
     }
     // The directory stays: the commands for sudo use its files
     writeln!(
@@ -1262,7 +1268,7 @@ fn run<U: Usb, S: SerialPorts>(
         Command::Setup { check } => {
             let dirs: Vec<&Path> = setup::RULES_SEARCH_DIRS.iter().map(Path::new).collect();
             let rules_dirs = setup::is_linux().then_some(&dirs[..]);
-            command_setup(usb, &SystemHost, rules_dirs, *check, output)
+            command_setup(usb, &SystemHost, rules_dirs, *check, true, output)
         }
         Command::Switch { personality } => {
             let target = Personality::from_name(personality).expect("clap checks the name");
@@ -1349,7 +1355,8 @@ pub fn run_arguments_with<U: Usb, S: SerialPorts>(
 
 /// `mupp setup` (check false) or `mupp setup --check` with the installation host and the udev rule directories of the
 /// check (None: a system without udev). Gives (exit code, output) as [`run_arguments`]. For the tests of mupp-gui,
-/// which cannot install the rules as root.
+/// which cannot install the rules as root. A failed installation gives only the reason: mupp-gui names `mupp setup`,
+/// which shows the commands for sudo.
 pub fn run_setup<U: Usb>(
     usb: &U,
     host: &dyn InstallHost,
@@ -1357,7 +1364,7 @@ pub fn run_setup<U: Usb>(
     check: bool,
 ) -> (u8, String) {
     capture(Duration::ZERO, |output| {
-        command_setup(usb, host, rules_dirs, check, output)
+        command_setup(usb, host, rules_dirs, check, false, output)
     })
 }
 
@@ -1462,6 +1469,7 @@ mod tests {
             &host,
             None,
             false,
+            true,
             &mut Output {
                 out: &mut out,
                 err: &mut err,
@@ -1492,6 +1500,23 @@ mod tests {
         let script = runs[0].last().unwrap();
         let first = script.split_whitespace().nth(3).unwrap();
         assert!(!Path::new(first).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_run_setup_gives_only_the_reason() {
+        let host = FakeHost {
+            code: 1,
+            runs: Default::default(),
+        };
+        assert_eq!(
+            run_setup(&FakeUsb::new(&[]), &host, None, false),
+            (1, "The installation failed (exit code 1)".to_owned())
+        );
+        // No command uses the staging directory
+        let runs = host.runs.borrow();
+        let first = runs[0].last().unwrap().split_whitespace().nth(3).unwrap();
+        assert!(!Path::new(first).parent().unwrap().exists());
     }
 
     #[cfg(target_os = "linux")]
