@@ -40,17 +40,32 @@ A group has a title, a short text that tells what the setting does, and the butt
 | Group | Buttons | Function |
 |---|---|---|
 | Personality | "Switch to ..." | Selects the USB protocol of the probe, and thus the tools that can use it. |
-| Target power | "Power on", "Power off", "Clear fault" | Supplies the target with 3.3 V. "Clear fault" is there only after a supply fault. |
+| Target power | "Power 3.3 V", "Power 5 V", "Power off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
 | RISC-V bridge | "Bridge off", "Bridge on", "Bridge auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP. |
 | UART | "UART normal", "UART single" | Selects two wires (TX and RX), or one wire on the TX pin. |
 | Reset | "Reset probe" | Restarts the probe. This group has no value. |
 
 The GUI shows only the groups that the active personality and the firmware support.
 
-The firmware reports a supply fault in one reply only.
-The status panel and the "Target power" group keep the text "a fault switched it off" until you click "Clear fault", or until "Power on" succeeds.
-
 The bottom of the window shows the result of the last action. It stays in view when you scroll the panels.
+
+### Target power
+
+The group marks the button of the active setting: 3.3 V, 5 V or off.
+
+"Power 5 V" is there only when the board has a 5 V supply. The GUI knows this from the board name, and only OpenMUPP v1 has this supply.
+When the board shows `-`, the GUI does not offer 5 V.
+
+5 V can damage a 3.3 V target.
+Thus "Power 5 V" first shows a warning. Click "Switch to 5 V" to confirm.
+The warning ignores clicks in the first second, so that a double click on "Power 5 V" does not confirm it.
+"Cancel", the Esc key and a click outside of the warning send nothing to the probe.
+
+The firmware can refuse a switch-on. The result then shows the possible causes, for example a target that has its own supply (see [Target power](cmsis-dap.md#target-power) in `cmsis-dap.md`).
+
+The firmware reports a supply fault in one reply only.
+The status panel and the group keep the text "a fault switched it off" until you click "Clear fault", or until a switch-on at 3.3 V or 5 V succeeds.
+"Clear fault" is there only after a supply fault.
 
 ## Firmware panel
 

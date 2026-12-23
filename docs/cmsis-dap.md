@@ -591,7 +591,19 @@ After `82 00`, the rail capacitance can keep the voltage above 1.0 V for some ti
 An `82 01` in this time is refused, because the firmware sees a target with its own supply.
 Thus, before `82 01`, wait until `82 02` gives a voltage below 1.0 V.
 
-`tools/mupp_probe.py` sends the command from the host. It needs the `pyusb` package and no connection to the target:
+`mupp power` sends the command from the host:
+
+| Command | Request |
+|---|---|
+| `mupp power 3.3V`, `mupp power on` | `82 01` |
+| `mupp power 5V` | `82 03 88 13` |
+| `mupp power off` | `82 00` |
+| `mupp power status` | `82 02` |
+
+`mupp power 5V` does not ask for a confirmation. 5 V can damage a 3.3 V target.
+`mupp-gui` has the same settings, and it asks for a confirmation before 5 V (see [mupp-gui.md](mupp-gui.md#target-power)).
+
+`tools/mupp_probe.py` also sends the command, but it cannot select 5 V. It needs the `pyusb` package and no connection to the target:
 
 ```sh
 python3 tools/mupp_probe.py power on
@@ -599,8 +611,8 @@ python3 tools/mupp_probe.py power off
 python3 tools/mupp_probe.py power status
 ```
 
-The tool shows the target voltage. It stops with exit code 1 when the firmware refuses the operation.
-It also stops with exit code 1 when the reply has the fault bit (bit 7 of the state byte), for each operation.
+Both tools show the target voltage. They stop with exit code 1 when the firmware refuses the operation.
+They also stop with exit code 1 when the reply has the fault bit (bit 7 of the state byte), for each operation.
 For example, a short circuit on the target can trip the supply switch during `power on`.
 `--serial` selects a dongle.
 

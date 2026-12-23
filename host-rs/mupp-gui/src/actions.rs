@@ -5,7 +5,7 @@
 
 use crate::services::{Progress, Services};
 use mupp::quote_word;
-use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, status_text};
+use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, has_5v_supply, status_text};
 use openmupp::setup;
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
@@ -24,13 +24,33 @@ pub struct Group {
     pub text: &'static str,
     /// The current value of the setting. None: the group has no setting.
     pub value: Option<String>,
-    /// (label, mupp arguments). "Clear fault" has no arguments: it changes only the state of the window.
-    pub buttons: Vec<(String, Option<Arguments>)>,
+    pub buttons: Vec<Button>,
+}
+
+/// The warning that the user must confirm before a switch to 5 V.
+pub const WARNING_5V: &str =
+    "5 V can damage a 3.3 V target. Switch to 5 V only when the target accepts 5 V.";
+
+/// A button of a [`Group`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Button {
+    pub label: String,
+    /// The mupp arguments. "Clear fault" has none: it changes only the state of the window.
+    pub arguments: Option<Arguments>,
+    /// The button of the active setting: the window marks it.
+    pub active: bool,
+    /// The button switches to 5 V: the window first shows [`WARNING_5V`] and asks for a confirmation.
+    pub confirm_5v: bool,
 }
 
 /// The button that runs mupp with these words.
-fn button(label: String, words: &[&str]) -> (String, Option<Arguments>) {
-    (label, Some(arguments(words)))
+fn button(label: String, words: &[&str]) -> Button {
+    Button {
+        label,
+        arguments: Some(arguments(words)),
+        active: false,
+        confirm_5v: false,
+    }
 }
 
 /// The groups of the functions that the active personality and the firmware of the probe have. fault is the latched
@@ -59,15 +79,32 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
     if active == Personality::CmsisDap.name() {
         // A field is None when the firmware does not have the command
         if let Some(supply) = &status.supply {
-            let mut buttons: Vec<_> = ["on", "off"]
-                .map(|operation| button(format!("Power {operation}"), &["power", operation]))
-                .into();
+            let has_5v = has_5v_supply(status.board.as_deref());
+            // The operations have the names of the supply states
+            let mut buttons: Vec<_> = [("3.3 V", "3.3V"), ("5 V", "5V"), ("off", "off")]
+                .into_iter()
+                .filter(|(_, operation)| has_5v || *operation != "5V")
+                .map(|(name, operation)| Button {
+                    active: supply == operation,
+                    confirm_5v: operation == "5V",
+                    ..button(format!("Power {name}"), &["power", operation])
+                })
+                .collect();
             if fault {
-                buttons.push(("Clear fault".to_owned(), None));
+                buttons.push(Button {
+                    label: "Clear fault".to_owned(),
+                    arguments: None,
+                    active: false,
+                    confirm_5v: false,
+                });
             }
             result.push(Group {
                 title: "Target power",
-                text: "Supplies the target with 3.3 V from the probe.",
+                text: if has_5v {
+                    "Supplies the target with 3.3 V or 5 V from the probe."
+                } else {
+                    "Supplies the target with 3.3 V from the probe."
+                },
                 value: Some(format!(
                     "{supply}{}",
                     if fault { SUPPLY_FAULT_TEXT } else { "" }
@@ -228,7 +265,7 @@ mod tests {
         groups(&rows[0].status, false)
             .into_iter()
             .flat_map(|group| group.buttons)
-            .map(|(label, _)| label)
+            .map(|button| button.label)
             .collect()
     }
 
@@ -245,7 +282,8 @@ mod tests {
             [
                 "Switch to versaloon",
                 "Switch to wch-link",
-                "Power on",
+                "Power 3.3 V",
+                "Power 5 V",
                 "Power off",
                 "Bridge off",
                 "Bridge on",
@@ -257,9 +295,56 @@ mod tests {
         );
         let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
         let all = groups(&rows[0].status, false);
-        let first = |group: usize| all[group].buttons[0].1.clone().unwrap();
+        let first = |group: usize| all[group].buttons[0].arguments.clone().unwrap();
         assert_eq!(first(0), ["switch", "versaloon"]);
-        assert_eq!(first(1), ["power", "on"]);
+        assert_eq!(first(1), ["power", "3.3V"]);
+    }
+
+    fn power_buttons(board: Option<&str>, supply: &str) -> Vec<Button> {
+        let status = Status {
+            personality: "cmsis-dap".to_owned(),
+            board: board.map(str::to_owned),
+            supply: Some(supply.to_owned()),
+            ..Status::default()
+        };
+        groups(&status, false).swap_remove(0).buttons
+    }
+
+    #[test]
+    fn power_marks_the_active_setting() {
+        for (supply, active) in [
+            ("3.3V", &["Power 3.3 V"][..]),
+            ("5V", &["Power 5 V"]),
+            ("off", &["Power off"]),
+            ("state 3", &[]),
+        ] {
+            let labels: Vec<_> = power_buttons(Some("openmuppv1"), supply)
+                .into_iter()
+                .filter(|button| button.active)
+                .map(|button| button.label)
+                .collect();
+            assert_eq!(labels, active, "{supply}");
+        }
+    }
+
+    #[test]
+    fn only_a_board_with_a_5v_supply_offers_5v() {
+        for board in [Some("stlinkv21"), None] {
+            let labels: Vec<_> = power_buttons(board, "off")
+                .into_iter()
+                .map(|button| button.label)
+                .collect();
+            assert_eq!(labels, ["Power 3.3 V", "Power off"], "{board:?}");
+        }
+        let confirm: Vec<_> = power_buttons(Some("openmuppv1"), "off")
+            .into_iter()
+            .map(|button| (button.arguments.unwrap()[1].clone(), button.confirm_5v))
+            .collect();
+        assert_eq!(
+            confirm,
+            [("3.3V", false), ("5V", true), ("off", false)]
+                .map(|(operation, confirm)| (operation.to_owned(), confirm))
+        );
     }
 
     #[test]

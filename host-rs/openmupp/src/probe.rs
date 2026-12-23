@@ -33,7 +33,14 @@ pub const BRIDGE_MODES: &[(&str, u8)] = &[
     ("status", 4),
 ];
 /// The operations of ID_DAP_Vendor2 by name.
-pub const POWER_OPS: &[(&str, u8)] = &[("off", 0), ("on", 1), ("status", 2)];
+/// 3.3V is the operation of "on", which each firmware with the command has.
+pub const POWER_OPS: &[(&str, u8)] = &[
+    ("off", 0),
+    ("on", 1),
+    ("3.3V", 1),
+    ("5V", POWER_SELECT),
+    ("status", POWER_STATUS),
+];
 /// The operations of ID_DAP_Vendor6 by name.
 /// The operations of ID_DAP_Vendor3, "VPP without an adapter".
 pub const VPP_SETTING_OPS: &[(&str, u8)] = &[("off", 0), ("on", 1), ("status", 2)];
@@ -76,6 +83,8 @@ pub const DAP_INVALID: u8 = 0xFF;
 pub const BRIDGE_STATUS: u8 = 4;
 /// The operation of ID_DAP_Vendor2 that only reads.
 pub const POWER_STATUS: u8 = 2;
+/// The operation of ID_DAP_Vendor2 that switches on at the voltage of the request.
+const POWER_SELECT: u8 = 3;
 /// The operation of ID_DAP_Vendor6 that only reads.
 pub const UART_STATUS: u8 = 2;
 /// The fault bit of the state byte of ID_DAP_Vendor2.
@@ -613,6 +622,21 @@ pub fn supply_text(reply: &[u8]) -> Option<String> {
     Some(text)
 }
 
+/// True when the board with this name of the identity reply has a 5 V target supply (targetSupply in src/board/boards).
+/// The supply reply does not tell it. An unknown board gives false.
+pub fn has_5v_supply(board: Option<&str>) -> bool {
+    board == Some("openmuppv1")
+}
+
+/// The request of the power command, for an operation of [`POWER_OPS`].
+pub fn power_request(operation: u8) -> Vec<u8> {
+    let mut request = vec![DAP_VENDOR2, operation];
+    if operation == POWER_SELECT {
+        request.extend(5000u16.to_le_bytes());
+    }
+    request
+}
+
 /// Checks a response that confirms the power operation.
 pub fn check_power_reply(reply: &[u8]) -> Result<(), ProbeError> {
     if reply.first() == Some(&DAP_INVALID) {
@@ -634,10 +658,10 @@ pub fn check_power_reply(reply: &[u8]) -> Result<(), ProbeError> {
     match reply[1] {
         0 => Ok(()),
         POWER_REFUSED => Err(ProbeError(format!(
-            "the firmware refused the switch-on, the target voltage is {millivolts} mV. Causes: the target has its own supply (above 1.0 V before the switch-on), the rail did not discharge yet, a short circuit, an overload or a failed measurement"
+            "the firmware refused the switch-on, the target voltage is {millivolts} mV. Causes: the target has its own supply (above 1.0 V before the switch-on), the rail did not discharge yet, a short circuit, an overload, a failed measurement, or for 5 V a USB supply below 4.4 V or above 5.5 V"
         ))),
         POWER_NOT_SUPPORTED => Err(ProbeError(
-            "the firmware refused the operation: the board has no power switch".to_owned(),
+            "the firmware refused the operation: the board has no power switch, or no 5 V supply. 5 V needs OpenMUPP v1 with firmware v0.16.0 or later".to_owned(),
         )),
         _ => Err(unexpected_response(reply)),
     }
@@ -1519,10 +1543,26 @@ mod tests {
             refused.contains("refused the switch-on, the target voltage is 3300 mV"),
             "{refused}"
         );
-        assert!(error_text(check_power_reply(&[0x82, 0xFF, 0, 0])).contains("no power switch"));
+        assert!(refused.contains("a USB supply below 4.4 V"), "{refused}");
+        let unsupported = error_text(check_power_reply(&[0x82, 0xFF, 0, 0]));
+        assert!(
+            unsupported.contains("no power switch, or no 5 V supply"),
+            "{unsupported}"
+        );
         for reply in [&[][..], &[0x81, 0, 0, 0], &[0x82, 0], &[0x82, 2, 0, 0]] {
             assert!(check_power_reply(reply).is_err(), "{reply:02x?}");
         }
+    }
+
+    #[test]
+    fn only_openmupp_v1_has_5v() {
+        for target in crate::image::TARGETS {
+            assert_eq!(
+                has_5v_supply(Some(target.board)),
+                target.board == "openmuppv1"
+            );
+        }
+        assert!(!has_5v_supply(None));
     }
 
     /// The rule of the reviews: a supply fault in any reply is an error, also in the reply of "on" and "off".

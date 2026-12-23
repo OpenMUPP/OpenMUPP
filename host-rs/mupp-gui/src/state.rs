@@ -2,8 +2,8 @@
 //! The state of the window, without egui, so that the tests need no window.
 
 use crate::actions::{
-    Arguments, Group, SETUP_CHECK, can_read_release, groups, recovery_command, setup_actions,
-    status_lines, update_arguments,
+    Arguments, Button, Group, SETUP_CHECK, can_read_release, groups, recovery_command,
+    setup_actions, status_lines, update_arguments,
 };
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
@@ -112,6 +112,8 @@ pub struct GuiState {
     progress: Option<(usize, usize)>,
     /// The note that the window shows after a close request during an update or the setup.
     close_note: Option<&'static str>,
+    /// The button to 5 V that waits for the confirmation of the user.
+    confirm_5v: Option<Button>,
     /// The output of the last setup check. Empty: no check yet.
     setup_text: String,
     /// The output of "mupp setup" until the check after it ends.
@@ -282,6 +284,8 @@ impl GuiState {
         if row.is_none() {
             self.selected = None;
             self.dap = None;
+            // The probe is gone: a confirmation must not switch another one
+            self.confirm_5v = None;
         }
         let status = self.merge_dap(row);
         if let Some(Status {
@@ -302,6 +306,7 @@ impl GuiState {
         }
         self.selected = serial.clone();
         self.dap = None;
+        self.confirm_5v = None;
         self.firmware.clear();
         // The refresh poll comes soon and fills the panel
         self.current = None;
@@ -316,7 +321,30 @@ impl GuiState {
         self.selected.clone().map(Request::Refresh)
     }
 
-    /// The click on an action button: arguments from [`GuiState::groups`].
+    /// The click on a button of [`GuiState::groups`]. A switch to 5 V gives no request: it waits for
+    /// [`GuiState::answer_5v`].
+    pub fn click(&mut self, button: Button) -> Option<Request> {
+        if button.confirm_5v {
+            if !self.busy() {
+                self.confirm_5v = Some(button);
+            }
+            return None;
+        }
+        self.start_action(&button.label, button.arguments)
+    }
+
+    /// True while the window shows the 5 V warning and waits for [`GuiState::answer_5v`].
+    pub fn asks_5v(&self) -> bool {
+        self.confirm_5v.is_some()
+    }
+
+    /// The answer to the 5 V warning. Only confirmed true gives a request.
+    pub fn answer_5v(&mut self, confirmed: bool) -> Option<Request> {
+        let button = self.confirm_5v.take().filter(|_| confirmed)?;
+        self.start_action(&button.label, button.arguments)
+    }
+
+    /// Starts an action on the selected probe. arguments None is "Clear fault".
     pub fn start_action(&mut self, label: &str, arguments: Option<Arguments>) -> Option<Request> {
         if self.busy() {
             return None;
@@ -358,7 +386,7 @@ impl GuiState {
         // The reply of each power operation takes the one-shot fault report, so the next poll does not see it
         if arguments[0] == "power" && text.contains(SUPPLY_FAULT_TEXT) {
             self.faults.insert(serial);
-        } else if ok && arguments == ["power", "on"] {
+        } else if ok && arguments[0] == "power" && arguments[1] != "off" {
             self.faults.remove(&serial);
         }
         self.result = if ok { text } else { format!("Failed: {text}") };
@@ -512,18 +540,18 @@ mod tests {
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
-            .map(|(label, _)| label)
+            .map(|button| button.label)
             .collect()
     }
 
     fn click(state: &mut GuiState, label: &str) -> Option<Request> {
-        let (_, arguments) = state
+        let button = state
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
-            .find(|(button, _)| button == label)
+            .find(|button| button.label == label)
             .unwrap_or_else(|| panic!("no button {label}"));
-        state.start_action(label, arguments)
+        state.click(button)
     }
 
     #[test]
@@ -596,14 +624,14 @@ mod tests {
         state.select(Some("A".to_owned()));
         state.show_probes(rows(&[dap_status("A", Some(false))], true), String::new());
         assert_eq!(
-            click(&mut state, "Power on"),
+            click(&mut state, "Power 3.3 V"),
             Some(Request::Run {
                 serial: "A".to_owned(),
-                arguments: vec!["power".to_owned(), "on".to_owned()]
+                arguments: vec!["power".to_owned(), "3.3V".to_owned()]
             })
         );
         assert!(state.busy());
-        assert_eq!(state.result(), "Power on ...");
+        assert_eq!(state.result(), "Power 3.3 V ...");
         // The other requests wait for the end of the action
         assert_eq!(state.refresh(), None);
         assert_eq!(click(&mut state, "Reset probe"), None);
@@ -621,9 +649,67 @@ mod tests {
                 .contains("Supply:        off, a fault switched it off")
         );
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
-        // A "Power on" that works clears it
-        click(&mut state, "Power on");
+        // A switch-on that works clears it
+        click(&mut state, "Power 3.3 V");
         state.action_done(true, "Supply: 3.3V, VTREF 3300 mV".to_owned());
+        assert!(!labels(&state).contains(&"Clear fault".to_owned()));
+    }
+
+    #[test]
+    fn switch_to_5v_needs_a_confirmation() {
+        let mut state = firmware_window();
+        assert_eq!(click(&mut state, "Power 5 V"), None);
+        assert!(state.asks_5v() && !state.busy());
+        // Cancel
+        assert_eq!(state.answer_5v(false), None);
+        assert!(!state.asks_5v() && !state.busy());
+        assert_eq!(state.result(), "");
+        assert_eq!(state.answer_5v(true), None);
+        // Confirm
+        click(&mut state, "Power 5 V");
+        assert_eq!(
+            state.answer_5v(true),
+            Some(Request::Run {
+                serial: "A".to_owned(),
+                arguments: vec!["power".to_owned(), "5V".to_owned()]
+            })
+        );
+        assert!(!state.asks_5v());
+        // The other buttons wait for the end of the action
+        assert_eq!(click(&mut state, "Power 5 V"), None);
+        assert!(!state.asks_5v());
+    }
+
+    #[test]
+    fn confirmation_ends_when_the_probe_goes_away() {
+        let mut state = firmware_window();
+        click(&mut state, "Power 5 V");
+        state.show_probes(rows(&[status("B")], false), String::new());
+        assert!(!state.asks_5v());
+        assert_eq!(state.answer_5v(true), None);
+        let mut state = firmware_window();
+        click(&mut state, "Power 5 V");
+        state.select(Some("B".to_owned()));
+        assert!(!state.asks_5v());
+    }
+
+    #[test]
+    fn a_fault_at_5v_stays_until_a_switch_on_works() {
+        let mut state = firmware_window();
+        click(&mut state, "Power 5 V");
+        state.answer_5v(true);
+        state.action_done(
+            false,
+            "the target supply is off, a fault switched it off (target voltage 0 mV)".to_owned(),
+        );
+        assert!(labels(&state).contains(&"Clear fault".to_owned()));
+        // "off" does not clear it
+        click(&mut state, "Power off");
+        state.action_done(true, "The target power is off".to_owned());
+        assert!(labels(&state).contains(&"Clear fault".to_owned()));
+        click(&mut state, "Power 5 V");
+        state.answer_5v(true);
+        state.action_done(true, "The target power is 5V".to_owned());
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
     }
 
@@ -667,7 +753,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Resource busy"), "{text}");
-        assert!(labels(&state).contains(&"Power on".to_owned()));
+        assert!(labels(&state).contains(&"Power 3.3 V".to_owned()));
     }
 
     #[test]
