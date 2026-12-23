@@ -54,6 +54,9 @@ const VPP_TARGET_FAULT: u8 = 3;
 pub const VPP_TIMEOUT_MS: u32 = 3000;
 /// TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal.
 const TARGET_SUPPLY_MV: u16 = 1000;
+/// The level shifters isolate the target below this voltage, so a lower VTREF is no supply. With no target, the
+/// offset of the ADC gives some mV.
+const VTREF_MIN_MV: u16 = 100;
 /// The board revisions that the firmware knows, by board ID slot.
 fn board_revision(slot: u8) -> Option<&'static str> {
     match slot {
@@ -935,6 +938,12 @@ fn jtag_text(status: &Status) -> Option<String> {
     })
 }
 
+/// VTREF for a status view, for example "3300 mV". Below VTREF_MIN_MV it is "0 mV"; status_json() has the measured value.
+pub fn vtref_text(status: &Status) -> Option<String> {
+    let mv = status.vtref_mv?;
+    Some(format!("{} mV", if mv < VTREF_MIN_MV { 0 } else { mv }))
+}
+
 /// The lines of the status view of one probe. "-" is a field that the probe does not have.
 pub fn status_text(status: &Status) -> Vec<String> {
     let mut supply = status.supply.clone();
@@ -954,7 +963,7 @@ pub fn status_text(status: &Status) -> Vec<String> {
         ("Version", status.version.clone()),
         ("Adapter", status.adapter.clone()),
         ("Supply", supply),
-        ("VTREF", status.vtref_mv.map(|mv| format!("{mv} mV"))),
+        ("VTREF", vtref_text(status)),
         ("RISC-V bridge", bridge_text(status)),
         ("UART", status.uart.clone()),
         ("JTAG wire", jtag_text(status)),
@@ -1484,6 +1493,21 @@ mod tests {
                 "Error:         Operation timed out",
             ]
         );
+    }
+
+    #[test]
+    fn small_vtref_shows_zero() {
+        let status = |vtref_mv| Status {
+            vtref_mv,
+            ..Status::default()
+        };
+        let text = |vtref_mv| vtref_text(&status(vtref_mv));
+        assert_eq!(text(None), None);
+        assert_eq!(text(Some(5)).as_deref(), Some("0 mV"));
+        assert_eq!(text(Some(99)).as_deref(), Some("0 mV"));
+        assert_eq!(text(Some(100)).as_deref(), Some("100 mV"));
+        // The JSON keeps the measured value
+        assert!(status_json(&[status(Some(5))]).contains("\"vtref_mv\": 5,"));
     }
 
     #[test]
