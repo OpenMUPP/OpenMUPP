@@ -23,6 +23,7 @@ The firmware has these functions on OpenMUPP v1:
 - A Debug build sends the debug log to UART5 (see [Debug log](debug-log.md#debug-uart)).
 - A host control (`ID_DAP_Vendor5`) sets VPP for the hardware test (see [VPP control](cmsis-dap.md#vpp-control)). The AVR and PIC high-voltage protocols do not use VPP yet.
 - The CMSIS-DAP image connects to 2-pin cJTAG targets (IEEE 1149.7 OScan1) on TCK and TMS/SWDIO. The JTAG wire mode is 4-wire, cJTAG or auto, and the probe can store it (see [cJTAG](cmsis-dap.md#cjtag)).
+- An ST-Link interface in SWIM mode programs and debugs STM8 targets. It is in the CMSIS-DAP image and in the `swim` personality (see [swim.md](swim.md#usb-interface-of-the-probe)).
 
 ## Personalities
 
@@ -129,6 +130,9 @@ These tests passed on OpenMUPP v1 with the `openmuppv1-cmsis-dap` image:
     Auto mode selected the correct wire on both targets.
   - In auto mode, a reconnect to a CC1310 that is still in OScan1 showed no contention on TMSC during the 4-wire try.
   - Both targets use the command window start-up. The escape start-up failed on the GD32VW553, so it is not shown to work on hardware.
+- SWIM on an STM8L050J3 at 3.3 V, on the pin-header adapter, on 2026-12-15 (see [Hardware test of the OpenMUPP v1](swim.md#hardware-test-of-the-openmupp-v1)):
+  - OpenOCD at low speed and at high speed: halt, step, a hardware breakpoint, resume, RAM and data EEPROM writes, and a flash write and verify.
+  - stm8flash: a read, write and verify of the 8 KB flash, and a data EEPROM read. This test used the `swim` personality with `MUPP_SWIM_ST_USB_ID=ON`.
 
 #### Scope measurements
 
@@ -184,16 +188,14 @@ These hardware tests on OpenMUPP v1 are open:
 - The single-wire mode of the UART ([issue #151](https://github.com/OpenMUPP/OpenMUPP/issues/151)).
 - cJTAG: the escape start-up on a target that starts offline, and the turnaround of U5 at the TDO slot with a scope (see [cJTAG hardware test](cmsis-dap.md#cjtag-hardware-test)).
 - The switch-off of the target supply on an overcurrent fault of the TPS2553 ([PR #138](https://github.com/OpenMUPP/OpenMUPP/pull/138)).
+- SWIM with NRST, SWIM on other STM8 devices, and SWIM on Windows and macOS.
 - debugWIRE, and AVR JTAG debug with Bloom and AVaRICE. These functions passed on the YD-CH32V307VCT6 board (see below).
 - The adapter ID of the AVR adapter (adapter ID 1). The AVR adapter of the ATmega2560 test has no ID resistor, thus the probe showed no adapter.
 - `tools/mupp_probe.py reset` in the Versaloon and WCH-Link personalities ([PR #146](https://github.com/OpenMUPP/OpenMUPP/pull/146)).
 - The debug log on UART5 (J2) with a Debug build.
 - The board ID of revision 2, and the 10 kΩ pull-up on `T_UART_TX`.
 
-The board has these parts, but no firmware uses them yet:
-
-- The SWIM input on PA1 (STM8).
-- VPP for the high-voltage protocols of AVR and PIC.
+The board has VPP for the high-voltage protocols of AVR and PIC, but no firmware uses it for them yet.
 
 ### YD-CH32V307VCT6
 

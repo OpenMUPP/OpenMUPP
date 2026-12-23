@@ -1,11 +1,11 @@
-# STM8 SWIM with the ST-Link protocol (draft)
+# STM8 SWIM with the ST-Link protocol
 
 This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the SWIM wire protocol between the probe and an STM8 target.
 SWIM (single wire interface module) is the debug interface of the STM8.
-OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
+OpenMUPP v1 speaks this protocol, so that OpenOCD can program and debug STM8 targets, and stm8flash can program them.
 
-Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
-The OpenMUPP v1 passed the hardware test on Linux with OpenOCD and stm8flash. The test did not examine NRST, Windows or macOS (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
+Status: implemented on the OpenMUPP v1. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)), the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
+The OpenMUPP v1 passed the hardware test on Linux with OpenOCD and stm8flash, on an STM8L050J3. The test did not examine NRST, other STM8 devices, Windows or macOS (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.

@@ -287,7 +287,7 @@ If the two tables are different, the board repository is correct.
 | 5 | 4.7 kΩ | 0.320 | AVR variant C (TPI, aWire) | Atmel-ICE 10-pin | No. Planned. | None. TPI and aWire are planned. |
 | 6 | 6.8 kΩ | 0.405 | Arm | ARM JTAG 20-pin, Cortex Debug 10-pin, STDC14 | Yes (`adapter-arm`) | SWD, JTAG, RISC-V wire |
 | 7 | 8.2 kΩ | 0.451 | Free | — | — | Unknown adapter |
-| 8 | 10 kΩ | 0.500 | Pin header | 1 × 6 SWD / CH32 / SWIM, 1 × 4 ST SWIM, 2 × 5 WCH-LinkE layout | Yes (`adapter-pin-header`) | SWD, JTAG, RISC-V wire. SWIM is planned. |
+| 8 | 10 kΩ | 0.500 | Pin header | 1 × 6 SWD / CH32 / SWIM, 1 × 4 ST SWIM, 2 × 5 WCH-LinkE layout | Yes (`adapter-pin-header`) | SWD, JTAG, RISC-V wire, SWIM |
 | 9 | 12 kΩ | 0.545 | Free | — | — | Unknown adapter |
 | 10 | 15 kΩ | 0.600 | Free | — | — | Unknown adapter |
 | 11 | 20 kΩ | 0.667 | Free | — | — | Unknown adapter |
