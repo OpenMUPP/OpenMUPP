@@ -282,7 +282,7 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
   The other DMA1 users are the JTAG fast path (channels 4 and 5).
   `TIM10_CH3` makes no DMA request, so DMA2 channel 9 stays with UART7 RX. SWIM does not use TIM5, the SWO timer.
 - The release DMA writes the full `GPIOC_CFGHR` (PC8 to PC15). The other pins keep their configuration, because only the main loop changes it, and the main loop waits in the transfer.
-- The SWIM wire uses the debug pins without the pin owner. The ST-Link interface (S4) adds the owner.
+- The SWIM wire uses the debug pins without the pin owner. The ST-Link interface adds the owner.
 
 ### Bench test
 
@@ -646,7 +646,7 @@ The firmware follows the real probe.
 ## Reference transcripts
 
 The files `tests/replay/stlink-swim-*.trace` hold the USB transfers of the host sequences above.
-They come from the host sources. The replies are those that OpenMUPP will send, with a mock target.
+They come from the host sources. The replies are those that OpenMUPP sends, with a mock target.
 The connect part of the OpenOCD traces has the same commands as the capture `openocd-connect-cold`.
 The stm8flash trace takes `HSIT` = 1 and an erased block. Thus it has the high-speed path and fast block programming, which the captures do not have.
 At high speed, `SWIM_CSR` reads `b3` (`HS` set). Thus stm8flash writes `b7` for the reset at the end.

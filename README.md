@@ -23,7 +23,7 @@ A personality is the USB interface that a set of host tools uses:
 |---|---|---|---|
 | CMSIS-DAP v2 (the default) | `1209:0001` | OpenOCD, pyOCD, probe-rs | Arm Cortex-M (SWD and JTAG), WCH RISC-V through the RISC-V bridge (see [docs/cmsis-dap.md](docs/cmsis-dap.md)) |
 | AVR (EDBG), in the CMSIS-DAP image | `1209:0001` | avrdude. Bloom with avr-gdb needs the medbg build or a patched Bloom. AVaRICE with avr-gdb needs the medbg build (see [docs/avr.md](docs/avr.md#bloom)). | AVR: ISP programming, debugWIRE programming and debug, JTAG programming and debug (see [docs/avr.md](docs/avr.md)) |
-| ST-Link in SWIM mode, in the CMSIS-DAP image of OpenMUPP v1 or as the `swim` personality | `1209:0001`, or `1209:0002` for `swim` | OpenOCD (`etc/openocd/openmupp-swim.cfg`). stm8flash needs a build with the USB ID of ST (see [docs/swim.md](docs/swim.md#host-configuration)). | STM8: SWIM programming and debug (see [docs/swim.md](docs/swim.md)) |
+| ST-Link in SWIM mode, in the CMSIS-DAP image of OpenMUPP v1 or as the `swim` personality | `1209:0001`, or `1209:0002` for `swim` | OpenOCD (`etc/openocd/openmupp-swim.cfg`). stm8flash needs a build with the USB ID of ST, for personal use only (see [docs/swim.md](docs/swim.md#host-configuration)). | STM8: SWIM programming and debug (see [docs/swim.md](docs/swim.md)) |
 | WCH-Link | `1209:0001` | `wlink`, `minichlink` | WCH RISC-V chips (CH32V), see [docs/wch-link.md](docs/wch-link.md) |
 | Versaloon (original protocol) | `0483:a038` | OpenOCD (`interface/vsllink.cfg`) | Arm Cortex-M (SWD and JTAG) |
 
@@ -38,7 +38,8 @@ For personal use only, build the WCH-Link image with `MUPP_WCH_LINK_WCH_USB_ID` 
 The Versaloon personality is for old tools only. For a new setup, use CMSIS-DAP.
 The Versaloon personality is an independent implementation of the Versaloon USB protocol. It contains no code of the original Versaloon project. OpenMUPP is not related to that project or its author.
 
-The CMSIS-DAP and the Versaloon images also have a USB-CDC serial port.
+The CMSIS-DAP, the Versaloon and the `swim` images also have a USB-CDC serial port.
+A `swim` image with the USB ID of ST (`MUPP_SWIM_ST_USB_ID`) has no serial port.
 The firmware bridges it to a UART of the board.
 A multi image has more than one personality, and you can select one at run time (see [Use the probe](#use-the-probe)).
 
