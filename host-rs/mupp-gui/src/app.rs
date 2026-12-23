@@ -870,6 +870,53 @@ mod tests {
     }
 
     #[test]
+    fn held_or_repeated_key_does_not_confirm_5v() {
+        for key in [egui::Key::Enter, egui::Key::Space] {
+            for held in [true, false] {
+                let device = cmsis_dap("A");
+                let mut harness = window(std::slice::from_ref(&device));
+                select(&mut harness);
+                let written = device.writes();
+                // egui clicks the focused button at each key press, also at the repeats of a held key
+                let press = |harness: &mut Harness<App>, repeat: bool| {
+                    harness.event(egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat,
+                        modifiers: egui::Modifiers::default(),
+                    });
+                    if !held {
+                        harness.key_up(key);
+                    }
+                    harness.step();
+                };
+                harness.get_by_label("Target power: 5 V").focus();
+                harness.run_steps(2);
+                press(&mut harness, false);
+                wait_for(&mut harness, |harness| {
+                    harness.query_by_label(WARNING_5V).is_some()
+                });
+                // Until the warning takes a click, and then some more
+                let time = |harness: &Harness<App>| harness.ctx.input(|input| input.time);
+                let end = time(&harness) + 2.0 * CONFIRM_DELAY;
+                while time(&harness) < end {
+                    press(&mut harness, held);
+                }
+                // The warning stays, and the worker had the time to send a request
+                let read = identities(&device);
+                wait_for(&mut harness, |_| identities(&device) >= read + 2);
+                assert!(
+                    harness.query_by_label(WARNING_5V).is_some(),
+                    "{key:?} {held}"
+                );
+                assert!(enabled(&harness, "Switch to 5 V"));
+                assert_eq!(device.writes(), written, "{key:?} {held}");
+            }
+        }
+    }
+
+    #[test]
     fn confirmed_5v_switches_the_supply() {
         let mut replies = dap_replies();
         let device = cmsis_dap_with("A", replies.clone());
