@@ -2,8 +2,8 @@
 //! The state of the window, without egui, so that the tests need no window.
 
 use crate::actions::{
-    Arguments, Button, Group, STORE, can_read_release, groups, recovery_command, status_lines,
-    update_arguments,
+    Arguments, Button, Group, STORE, can_read_release, details, groups, recovery_command,
+    reset_button, update_arguments,
 };
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
@@ -174,19 +174,30 @@ impl GuiState {
             .is_some_and(|(_, arguments)| arguments[0] == "setup")
     }
 
-    /// The result of the last check for probes, with its age: the list above it can be newer. None: no check yet.
-    pub fn check_text(&self) -> Option<String> {
+    /// The result of the last check for probes: one line with its age (the list can be newer), then the problems and
+    /// notes. None: no check yet.
+    pub fn check_text(&self) -> Option<(String, Vec<&str>)> {
         let (text, time) = self.check.as_ref()?;
-        let mut lines = vec![format!("Last check: {}", age(time.elapsed()))];
+        let (mut count, mut good) = ("0", "");
+        let mut lines = Vec::new();
         for line in text.lines() {
-            // mupp tells each rule file: here, the first one gives the line for all
-            if !line.contains(SETUP_HINT) {
-                lines.push(line.to_owned());
-            } else if !lines.iter().any(|line| line == RULES_TEXT) {
-                lines.push(RULES_TEXT.to_owned());
+            if let Some(found) = line.strip_prefix("Probes found: ") {
+                count = found;
+            } else if line == "No problems found" {
+                good = ", no problems";
+            } else if !line.contains(SETUP_HINT) {
+                lines.push(line);
+            } else if !lines.contains(&RULES_TEXT) {
+                // mupp tells each rule file: here, the first one gives the line for all
+                lines.push(RULES_TEXT);
             }
         }
-        Some(lines.join("\n"))
+        let probes = if count == "1" { "probe" } else { "probes" };
+        let age = age(time.elapsed());
+        Some((
+            format!("{count} {probes} found{good}, checked {age}"),
+            lines,
+        ))
     }
 
     /// True when the last check found missing or old udev rules. Only Linux has them.
@@ -377,6 +388,10 @@ impl GuiState {
             }
             return None;
         }
+        // The active personality. "Clear fault" is never active.
+        if button.active && button.arguments.is_none() {
+            return None;
+        }
         self.start_action(&button.name, button.arguments)
     }
 
@@ -462,18 +477,44 @@ impl GuiState {
         self.check_probes()
     }
 
-    /// The text of the status panel.
-    pub fn status_text(&self) -> String {
+    /// The text in place of the panels: no probe is selected, or its first poll did not end yet.
+    pub fn placeholder(&self) -> Option<&'static str> {
+        match (&self.current, &self.selected) {
+            (Some(_), _) => None,
+            (None, Some(_)) => Some("Reading the probe ..."),
+            (None, None) => Some("Select a probe"),
+        }
+    }
+
+    /// The fields of the status panel: (name, value). They are the ones that neither the list nor a group shows.
+    pub fn details(&self) -> Vec<(&'static str, String)> {
         let Some(status) = &self.current else {
-            return if self.selected.is_some() {
-                "Reading the probe ...".to_owned()
-            } else {
-                "Select a probe".to_owned()
-            };
+            return Vec::new();
         };
-        let mut lines = status_lines(status, self.has_fault(status));
-        lines.extend(self.dap_note(status));
-        lines.join("\n")
+        let mut result = details(status);
+        if self.has_dap_fields() {
+            let read_at = self.dap.as_ref().and_then(|dap| dap.read_at);
+            let read = read_at.map_or_else(|| "never".to_owned(), |time| age(time.elapsed()));
+            result.push(("Last read", read));
+        }
+        result
+    }
+
+    /// The error of the last read of the selected probe.
+    pub fn read_error(&self) -> Option<String> {
+        let status = self.current.as_ref()?;
+        let dap_error = self.dap.as_ref().and_then(|dap| dap.error.as_ref());
+        match dap_error.filter(|_| self.has_dap_fields()) {
+            Some(error) => Some(format!(
+                "The last read failed, the probe can be in use by another program: {error}"
+            )),
+            None => status.error.as_ref().map(|error| format!("Error: {error}")),
+        }
+    }
+
+    /// The button that restarts the selected probe.
+    pub fn reset_button(&self) -> Option<Button> {
+        self.current.as_ref().and_then(reset_button)
     }
 
     /// The groups of the action buttons. The buttons of a group with [`GuiState::stores`] also store the setting.
@@ -483,7 +524,7 @@ impl GuiState {
             .as_ref()
             .map_or_else(Vec::new, |status| groups(status, self.has_fault(status)));
         for group in &mut result {
-            if group.can_store && self.stores(group.title) {
+            if group.store_text.is_some() && self.stores(group.title) {
                 for arguments in group
                     .buttons
                     .iter_mut()
@@ -501,7 +542,7 @@ impl GuiState {
         self.store.contains(title)
     }
 
-    /// The checkbox of a group with [`Group::can_store`].
+    /// The checkbox of a group with [`Group::store_text`].
     pub fn set_store(&mut self, title: &'static str, store: bool) {
         if store {
             self.store.insert(title);
@@ -557,24 +598,6 @@ impl GuiState {
         status.supply_fault = fault;
         Some(status)
     }
-
-    /// The line about the age of the CMSIS-DAP fields in the panel.
-    fn dap_note(&self, status: &Status) -> Option<String> {
-        if status.personality != Personality::CmsisDap.name() {
-            return None;
-        }
-        let Some(dap) = &self.dap else {
-            return Some("CMSIS-DAP fields: not read".to_owned());
-        };
-        let read = dap.read_at.map(|time| age(time.elapsed()));
-        Some(match (&dap.error, read) {
-            (None, read) => format!("CMSIS-DAP fields: read {}", read.unwrap_or_default()),
-            (Some(error), read) => format!(
-                "CMSIS-DAP fields: {}. The last read failed, the probe can be in use by another program: {error}",
-                read.map_or_else(|| "not read".to_owned(), |read| format!("from {read}"))
-            ),
-        })
-    }
 }
 
 #[cfg(test)]
@@ -621,11 +644,24 @@ mod tests {
             .collect()
     }
 
+    /// The status panel and the notes of the groups as text.
+    fn shown(state: &GuiState) -> String {
+        let details = state.details().into_iter();
+        let notes = state.groups().into_iter().filter_map(|group| group.note);
+        details
+            .map(|(name, value)| format!("{name}: {value}"))
+            .chain(state.read_error())
+            .chain(notes)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn click(state: &mut GuiState, label: &str) -> Option<Request> {
         let button = state
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
+            .chain(state.reset_button())
             .find(|button| button.name == label)
             .unwrap_or_else(|| panic!("no button {label}"));
         state.click(button)
@@ -643,10 +679,9 @@ mod tests {
         assert_eq!(state.select(Some("B".to_owned())), None);
         state.show_probes(rows(&[status("B"), status("C")], false), String::new());
         assert_eq!(state.selected(), Some("B"));
-        assert!(state.status_text().contains("Serial:        B"));
         state.show_probes(rows(&[status("C")], false), String::new());
         assert_eq!(state.selected(), None);
-        assert_eq!(state.status_text(), "Select a probe");
+        assert_eq!(state.placeholder(), Some("Select a probe"));
     }
 
     #[test]
@@ -657,9 +692,9 @@ mod tests {
         state.show_probes(rows(&[dap_status("A", Some(true))], true), String::new());
         state.show_probes(rows(&[dap_status("A", Some(false))], true), String::new());
         state.show_probes(rows(&[dap_status("A", None)], false), String::new());
-        assert!(state.status_text().contains("off, a fault switched it off"));
+        assert!(shown(&state).contains("A fault switched it off"));
         assert_eq!(click(&mut state, "Clear fault"), None);
-        assert!(!state.status_text().contains("fault"));
+        assert!(!shown(&state).contains("fault"));
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
     }
 
@@ -670,11 +705,11 @@ mod tests {
         state.select(Some("A".to_owned()));
         state.show_probes(rows(&[dap_status("A", Some(true))], true), String::new());
         click(&mut state, "Clear fault");
-        assert!(!state.status_text().contains("fault"));
+        assert!(!shown(&state).contains("fault"));
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
         // The next timer poll reads no fault report: the fault stays cleared
         state.show_probes(rows(&[dap_status("A", None)], false), String::new());
-        assert!(!state.status_text().contains("fault"));
+        assert!(!shown(&state).contains("fault"));
     }
 
     #[test]
@@ -720,11 +755,7 @@ mod tests {
         assert!(state.result().starts_with("Failed: "));
         // The read after the action does not get the fault report: the panel keeps it
         state.show_probes(rows(&[dap_status("A", Some(false))], true), String::new());
-        assert!(
-            state
-                .status_text()
-                .contains("Supply:        off, a fault switched it off")
-        );
+        assert!(shown(&state).contains("A fault switched it off"));
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
         // A switch-on that works clears it
         click(&mut state, "Target power: 3.3 V");
@@ -837,11 +868,7 @@ mod tests {
         };
         state.select(Some("A".to_owned()));
         state.show_probes(rows(std::slice::from_ref(&read), true), String::new());
-        assert!(
-            state
-                .status_text()
-                .contains("CMSIS-DAP fields: read 0 s ago")
-        );
+        assert!(shown(&state).contains("Last read: 0 s ago"));
         // A timer poll keeps the fields
         let identity = Status {
             supply: None,
@@ -851,17 +878,17 @@ mod tests {
             ..read.clone()
         };
         state.show_probes(rows(std::slice::from_ref(&identity), false), String::new());
-        assert!(state.status_text().contains("Supply:        3.3V"));
+        assert!(shown(&state).contains("VTREF: 3300 mV"));
         // A failed claim marks them as old
         let failed = Status {
             error: Some("Resource busy".to_owned()),
             ..identity
         };
         state.show_probes(rows(&[failed], true), String::new());
-        let text = state.status_text();
-        assert!(text.contains("Supply:        3.3V"), "{text}");
+        let text = shown(&state);
+        assert!(text.contains("VTREF: 3300 mV"), "{text}");
         assert!(
-            text.contains("CMSIS-DAP fields: from 0 s ago. The last read failed"),
+            text.contains("Last read: 0 s ago\nThe last read failed"),
             "{text}"
         );
         assert!(text.contains("Resource busy"), "{text}");
@@ -877,11 +904,10 @@ mod tests {
         };
         state.select(Some("A".to_owned()));
         state.show_probes(rows(&[failed], true), String::new());
-        assert!(
-            state
-                .status_text()
-                .contains("CMSIS-DAP fields: not read. The last read failed")
-        );
+        assert!(shown(&state).contains(
+            "Last read: never
+The last read failed"
+        ));
     }
 
     #[test]
@@ -892,9 +918,9 @@ mod tests {
             state.select(Some("A".to_owned())),
             Some(Request::Refresh("A".to_owned()))
         );
-        assert_eq!(state.status_text(), "Reading the probe ...");
+        assert_eq!(state.placeholder(), Some("Reading the probe ..."));
         state.show_probes(rows(&[dap_status("A", None)], false), String::new());
-        assert!(state.status_text().ends_with("CMSIS-DAP fields: not read"));
+        assert!(shown(&state).ends_with("Last read: never"));
         assert_eq!(state.refresh(), Some(Request::Refresh("A".to_owned())));
     }
 
@@ -1057,8 +1083,12 @@ mod tests {
     }
 
     const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'\n/etc/udev/rules.d/70-openmupp-swim.rules is not the version of this package: run 'mupp setup'\nNote: x";
+
     /// MISSING in the window: one line for all rule files.
-    const MISSING_TEXT: &str = "Last check: 0 s ago\nProbes found: 0\nThe udev rules are not installed or are old.\nNote: x";
+    fn missing_text() -> Option<(String, Vec<&'static str>)> {
+        let summary = "0 probes found, checked 0 s ago".to_owned();
+        Some((summary, vec![RULES_TEXT, "Note: x"]))
+    }
 
     #[test]
     fn check_needs_no_probe() {
@@ -1070,7 +1100,7 @@ mod tests {
         assert!(state.busy() && state.setting_up() && !state.updating());
         // A check with problems gives exit code 1: the list shows it, no failure
         assert_eq!(state.action_done(false, MISSING.to_owned()), None);
-        assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
+        assert_eq!(state.check_text(), missing_text());
         assert!(state.can_install_rules());
         assert_eq!(state.result(), "");
         assert!(!state.busy());
@@ -1094,8 +1124,11 @@ mod tests {
         assert_eq!(state.result(), "Check for probes ...");
         state.action_done(true, "Probes found: 0\nNo problems found".to_owned());
         assert_eq!(
-            state.check_text().as_deref(),
-            Some("Last check: 0 s ago\nProbes found: 0\nNo problems found")
+            state.check_text(),
+            Some((
+                "0 probes found, no problems, checked 0 s ago".to_owned(),
+                Vec::new()
+            ))
         );
         assert!(!state.can_install_rules());
         assert_eq!(
@@ -1118,7 +1151,7 @@ mod tests {
             state.install_rules();
             assert!(state.action_done(false, text.to_owned()).is_some());
             state.action_done(false, MISSING.to_owned());
-            assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
+            assert_eq!(state.check_text(), missing_text());
             assert!(state.can_install_rules());
             assert_eq!(
                 state.result(),
@@ -1154,6 +1187,23 @@ mod tests {
         state.start_update(Some("a.bin"));
         assert_eq!(state.check_probes(), None);
         assert!(state.updating() && !state.setting_up());
+    }
+
+    #[test]
+    fn active_personality_does_nothing() {
+        let mut state = GuiState::default();
+        let multi = Status {
+            personalities: Some(vec!["versaloon".to_owned(), "cmsis-dap".to_owned()]),
+            supply_fault: Some(true),
+            ..dap_status("A", None)
+        };
+        state.select(Some("A".to_owned()));
+        state.show_probes(rows(&[multi], true), String::new());
+        assert_eq!(click(&mut state, "Personality: cmsis-dap"), None);
+        assert!(!state.busy());
+        // It is not "Clear fault"
+        assert!(shown(&state).contains("A fault switched it off"));
+        assert!(click(&mut state, "Personality: versaloon").is_some());
     }
 
     #[test]

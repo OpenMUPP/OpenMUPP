@@ -20,7 +20,7 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("OpenMUPP")
-            .with_inner_size([720.0, 560.0])
+            .with_inner_size(app::DEFAULT_SIZE)
             // The name of the .desktop file of the Linux packages: the desktop shows its icon for the window
             .with_app_id("openmupp"),
         ..Default::default()

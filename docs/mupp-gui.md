@@ -25,7 +25,7 @@ The GUI then searches for probes again and does the checks of `mupp setup --chec
 It does this check only after a click, and not at the start.
 The check does not claim the USB interface.
 
-The result is below the button. It shows the age of the check, the number of probes and each problem. The text of a problem also tells the fix when the check knows it.
+The result is below the button. One line shows the number of probes and the age of the check. Below it, each problem has its own line. The text of a problem also tells the fix when the check knows it.
 The check finds these problems:
 
 - libusb does not work.
@@ -43,9 +43,10 @@ To install the rules in a terminal, run `mupp setup`. It shows the `sudo` comman
 
 ## Status panel
 
-Select a probe to see its status panel. The panel shows the fields of `mupp status`.
+Select a probe to see its status panel. It is to the right of the probe list, or below the list in a narrow window.
+The panel shows only the fields of `mupp status` that neither the list nor a group shows: the USB ID, the image, the adapter and VTREF.
 The identity fields update each second.
-The CMSIS-DAP fields are the adapter, the supply, VTREF, the mode of the RISC-V bridge, the UART mode and the JTAG wire mode.
+The CMSIS-DAP fields are the adapter, VTREF and the settings in the groups, for example the target power.
 To read them, the GUI claims the USB interface. A claim can make the start of a debugger fail.
 Thus the GUI reads these fields only at these times:
 
@@ -53,32 +54,34 @@ Thus the GUI reads these fields only at these times:
 - after each action,
 - when you click "Read CMSIS-DAP fields".
 
-"Read CMSIS-DAP fields" is below the panel. It is there only when the selected probe has the CMSIS-DAP personality.
+"Read CMSIS-DAP fields" is below the fields. It is there only when the selected probe has the CMSIS-DAP personality.
 "Check for probes" does not read these fields.
 
-The panel shows the age of the last read.
+"Last read" shows the age of the CMSIS-DAP fields.
 When a read fails, for example because a debugger uses the probe, the panel keeps the old values and shows the error.
+
+"Reset probe" restarts the probe. Its USB connection stops for a moment.
 
 ## Action groups
 
-Below the status panel, each function of the probe has a group.
-A group has a title, a short text that tells what the setting does, and the buttons.
-"Now:" shows the current value of the setting. The status panel shows the same value.
-The group marks the button of the active setting. "Personality" has buttons only for the other personalities, so it marks none.
-The buttons do not repeat the title of the group. A screen reader reads the title and the button, for example "RISC-V bridge: Off".
+Below the probe list, each function of the probe has a group.
+The groups are in up to three columns. The window width sets the number of columns.
+The group marks the button of the active setting.
+Text next to the title tells only what the mark cannot show, for example another stored mode or a supply fault.
+The tooltip of a button tells what the setting does.
+A screen reader reads the title and the button, for example "RISC-V bridge: Off". The tooltip is the description.
 
 | Group | Buttons | Function |
 |---|---|---|
-| Personality | "Switch to ..." | Selects the USB protocol of the probe, and thus the tools that can use it. |
+| Personality | One for each personality of the firmware image | Selects the USB protocol of the probe, and thus the tools that can use it. A click on the active personality does nothing. An image with one personality does not have this group. |
 | Target power | "3.3 V", "5 V", "Off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
+| UART | "Normal", "Single wire" | Selects two wires (TX and RX), or one wire on the TX pin. |
 | RISC-V bridge | "Off", "On", "Auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
-| UART | "Normal", "Single wire" | Selects two wires (TX and RX), or one wire on the TX pin. The status panel shows "single" for "Single wire". |
 | JTAG wire | "4-wire", "cJTAG", "Auto" | Selects 4-wire JTAG or 2-pin cJTAG. Only OpenMUPP v1 has this group (see [JTAG wire](#jtag-wire)). |
-| Reset | "Reset probe" | Restarts the probe. This group has no value. |
 
 The GUI shows only the groups that the active personality and the firmware support.
 
-The bottom of the window shows the result of the last action. It stays in view when you scroll the panels.
+The bottom of the window shows the result of the last action. It stays in view when you scroll the panels. At the start size, the window needs no scrollbar for three probes.
 
 ### Target power
 
@@ -93,7 +96,7 @@ The warning ignores clicks in the first second, so that a double click on "5 V" 
 The firmware can refuse a switch-on. The result then shows the possible causes, for example a target that has its own supply (see [Target power](cmsis-dap.md#target-power) in `cmsis-dap.md`).
 
 The firmware reports a supply fault in one reply only.
-The status panel and the group keep the text "a fault switched it off" until you click "Clear fault", or until a switch-on at 3.3 V or 5 V succeeds.
+The group keeps the text "A fault switched it off" until you click "Clear fault", or until a switch-on at 3.3 V or 5 V succeeds.
 "Clear fault" is there only after a supply fault.
 
 ### RISC-V bridge
@@ -107,7 +110,7 @@ It lets the JTAG commands of CMSIS-DAP debug a CH32V target on the WCH debug wir
 | On | JTAG always goes to the bridge, for a CH32V target. |
 | Auto | The probe finds the target at the first JTAG command after each connect. |
 
-The group marks the button of the mode that is active now. "Now:" also shows the stored mode, for example "on, stored auto".
+The group marks the button of the mode that is active now. When the stored mode is another mode, the group also shows it, for example "Stored: Auto".
 The stored mode is the mode at power-up and after a USB reset.
 
 ### JTAG wire
@@ -116,7 +119,7 @@ The stored mode is the mode at power-up and after a USB reset.
 |---|---|
 | 4-wire | JTAG on TCK, TMS, TDI and TDO. |
 | cJTAG | 2-pin JTAG on TCK and TMS (see [cJTAG](cmsis-dap.md#cjtag)). |
-| Auto | The probe finds the wire at the first JTAG command after each connect. "Now:" then also shows the wire of the last port start. Before the first port start, it shows only "auto". |
+| Auto | The probe finds the wire at the first JTAG command after each connect. The group then also shows the wire of the last port start, for example "cJTAG at the last port start". Before the first port start, it shows no wire. |
 
 The group marks the button of the mode that is active now.
 The firmware does not tell the stored mode, so the GUI cannot show it.
@@ -131,7 +134,7 @@ It selects what a click on a mode does. Its tooltip tells the same:
 
 The checkbox alone sends nothing to the probe. To store the mode that is active now, select the checkbox and click the marked button.
 The checkbox is clear again when you select another probe, or when you unplug the probe.
-It stays selected after an action of the GUI that restarts the probe, for example "Switch to ..." or "Reset probe".
+It stays selected after an action of the GUI that restarts the probe, for example a switch of the personality or "Reset probe".
 
 Do not store a mode during a target session: on some boards, the UART bridge can lose bytes during the store (see [Stored mode](cmsis-dap.md#stored-mode)).
 
