@@ -87,7 +87,10 @@ The stored mode is the mode at power-up and after a USB reset.
 - **Selected:** the click also stores the mode (`mupp bridge <mode> --store`).
 
 The checkbox alone sends nothing to the probe. To store the mode that is active now, select the checkbox and click the marked button.
-The checkbox is clear again when you select another probe, or when the probe goes away.
+The checkbox is clear again when you select another probe, or when you unplug the probe.
+It stays selected after an action of the GUI that restarts the probe, for example "Switch to ..." or "Reset probe".
+
+Do not store a mode during a target session: on some boards, the UART bridge can lose bytes during the store (see [Stored mode](cmsis-dap.md#stored-mode)).
 
 ## Firmware panel
 
