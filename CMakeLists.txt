@@ -39,6 +39,9 @@ project(openmupp
         VERSION "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_BUILD}"
 )
 
+# Updates the version on each build
+mupp_add_version_target()
+
 # Add our CMAKE modules folder
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 
@@ -450,6 +453,7 @@ if (CMAKE_CROSSCOMPILING)
     # Apply unified build configuration
     target_link_libraries(openmupp-objects PUBLIC art-build-config art::core ${MUPP_VENDOR_LIBS})
     target_include_directories(openmupp-objects PUBLIC ${PROJECT_INCLUDE_DIRS})
+    add_dependencies(openmupp-objects mupp-version)
 
     # The application image header (magic, length, CRC32) of
     # openmupp-bootloader. The bootloader starts only an image with a valid
@@ -492,6 +496,7 @@ if (CMAKE_CROSSCOMPILING)
         # below compares the image with the real limit.
         math(EXPR _link_limit "${_limit} + ${MUPP_FLASH_SLACK}")
         add_executable(${_target} src/main.cpp)
+        add_dependencies(${_target} mupp-version)
         # system-stm32 is an OBJECT library (start-up code, vector table).
         # CMake adds the objects of an OBJECT library only to the target
         # that links it directly, so each image links the libraries again.
@@ -523,7 +528,8 @@ if (CMAKE_CROSSCOMPILING)
         ADD_DUMP_TARGET(${_target})
         PRINT_SIZE_OF_TARGETS(${_target})
 
-        set(_file openmupp-${BOARD}${MUPP_IMAGE_TAG}-${image}-${CMAKE_BUILD_TYPE}-${FIRMWARE_VERSION})
+        # The script adds the version of the build to the name
+        set(_file openmupp-${BOARD}${MUPP_IMAGE_TAG}-${image}-${CMAKE_BUILD_TYPE})
         if (_offset EQUAL 0)
             add_custom_command(TARGET ${_target} POST_BUILD
                     COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${_target}> ${_name}.hex
@@ -540,7 +546,7 @@ if (CMAKE_CROSSCOMPILING)
         add_custom_command(TARGET ${_target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -DIMAGE=${_name} -DLIMIT=${_limit} -DCOPY=${_file}
                     -DSTRICT=${MUPP_STRICT_SIZE} -P ${PROJECT_SOURCE_DIR}/cmake/ImageSize.cmake
-                COMMENT "Checking the size of ${_name}, building ${_file}.hex and ${_file}.bin"
+                COMMENT "Checking the size of ${_name}, building its copies with the version in the name"
                 VERBATIM)
     endfunction()
 
@@ -556,12 +562,13 @@ if (CMAKE_CROSSCOMPILING)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/mupp-images.txt" "${_images_list}")
 
     # mupp-build.json: what the release manifest needs from the build and
-    # cannot get from the files (tools/make_release_manifest.py).
+    # cannot get from the files (tools/make_release_manifest.py). The target
+    # mupp-version makes it from this template.
     string(REPLACE ";" "\", \"" _personalities_json "${MUPP_PERSONALITY_SET}")
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/mupp-build.json"
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/mupp-build.json.in"
             "{\"board\": \"${BOARD}\", \"personalities\": [\"${_personalities_json}\"], "
             "\"default_personality\": \"${MUPP_DEFAULT_PERSONALITY_NAME}\", "
-            "\"build_type\": \"${CMAKE_BUILD_TYPE}\", \"version\": \"${FIRMWARE_VERSION}\", "
+            "\"build_type\": \"${CMAKE_BUILD_TYPE}\", \"version\": \"@FIRMWARE_VERSION@\", "
             "\"image_tag\": \"${MUPP_IMAGE_TAG}\"}\n")
 
     include(Bootloader)
@@ -576,7 +583,7 @@ if (CMAKE_CROSSCOMPILING)
         # gap between the two is 0xFF (tools/mupp_combine_images.py).
         find_package(Python3 3.7 REQUIRED COMPONENTS Interpreter)
         set(_name openmupp-with-bootloader)
-        set(_file openmupp-${BOARD}${MUPP_IMAGE_TAG}-with-bootloader-${CMAKE_BUILD_TYPE}-${FIRMWARE_VERSION})
+        set(_file openmupp-${BOARD}${MUPP_IMAGE_TAG}-with-bootloader-${CMAKE_BUILD_TYPE})
         # cmake/CombinedImage.cmake skips the combined image when the build
         # skipped the app-8k image. The app-8k .bin file is not in DEPENDS:
         # it can be missing. The .elf file of the app-8k image is.
@@ -593,8 +600,7 @@ if (CMAKE_CROSSCOMPILING)
                     "${PROJECT_SOURCE_DIR}/tools/mupp_combine_images.py"
                     "${PROJECT_SOURCE_DIR}/cmake/CombinedImage.cmake"
                     "${MUPP_BOOTLOADER_DIR}/openmupp-bootloader-${BOARD}.bin"
-                BYPRODUCTS ${_file}.hex ${_file}.bin
-                COMMENT "Building ${_file}.hex \nBuilding ${_file}.bin"
+                COMMENT "Building ${_name}.hex, .bin and the copies with the version in the name"
                 VERBATIM)
         add_custom_target(openmupp-with-bootloader ALL DEPENDS ${_name}.bin ${_name}.hex)
         # The combined image ends where the app-8k image ends: its limit is the

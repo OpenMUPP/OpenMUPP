@@ -208,6 +208,10 @@ target_compile_definitions(mupp-swim-tests PRIVATE UNIT_TESTING MUPP_WITH_CMSIS_
 target_link_libraries(mupp-swim-tests PRIVATE doctest::doctest etl::etl)
 doctest_discover_tests(mupp-swim-tests)
 
+foreach (_target mupp-tests mupp-medbg-tests mupp-swim-tests)
+    add_dependencies(${_target} mupp-version)
+endforeach ()
+
 # The personality options of the firmware build (cmake/Personalities.cmake),
 # in script mode. Each case passes when the output matches <regex>: the result
 # line, or the text of the error or of the deprecation warning.

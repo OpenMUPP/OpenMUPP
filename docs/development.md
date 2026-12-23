@@ -192,9 +192,22 @@ install -m 755 etc/pre-commit.hook "$(git rev-parse --git-path hooks)/pre-commit
 
 ## Version
 
-`cmake/generate_version.cmake` writes `Version.h` from `git describe`.
+`cmake/generate_version.cmake` gets the version from `git describe`.
 A tag `vMAJOR.MINOR.BUILD` sets the version numbers.
 Without such a tag, the version is `0.0.0`, and the `git describe` output is the build revision.
+A local change in a tracked file adds `-dirty`. When `git describe` fails, the build revision is `unknown`.
+
+The target `mupp-version` runs the script on each build, so a build after a commit, a checkout, a new tag or a local change has the correct version.
+The script writes these files into the build directory:
+
+- `Version.h`: the version for the sources.
+- `mupp-version.txt`: the version for the names of the image copies. `cmake/ImageSize.cmake` and `cmake/CombinedImage.cmake` read it.
+- `mupp-build.json`: made from `mupp-build.json.in`, which CMake writes at configure time.
+
+`Version.h` keeps its time stamp when the version is the same. Then the build compiles and links nothing.
+A new version compiles only the sources that include `Version.h`, and links each image again.
+The copies of an older version stay in the build directory.
+A target that compiles a source with `Version.h` must depend on `mupp-version` (`add_dependencies`).
 
 ## Continuous integration
 

@@ -6,9 +6,11 @@
 #
 # IMAGE is the image without the extension: <IMAGE>.bin and <IMAGE>.hex are
 # in the current directory. LIMIT is the flash for the application, in bytes.
+# <version> is the text of mupp-version.txt in the current directory
+# (cmake/generate_version.cmake).
 #
-# When the image fits, the script copies <IMAGE>.bin and .hex to <COPY>.bin
-# and .hex. When the image does not fit:
+# When the image fits, the script copies <IMAGE>.bin and .hex to
+# <COPY>-<version>.bin and .hex. When the image does not fit:
 #   STRICT ON   the script fails (MUPP_STRICT_SIZE, CI)
 #   STRICT OFF  the script removes the .bin and .hex files of the image and
 #               the copies, and shows a warning. The build continues.
@@ -22,6 +24,9 @@ endforeach ()
 if (NOT EXISTS "${IMAGE}.bin")
     message(FATAL_ERROR "ImageSize.cmake: ${IMAGE}.bin not found")
 endif ()
+
+file(READ mupp-version.txt _version)
+string(APPEND COPY "-${_version}")
 
 file(SIZE "${IMAGE}.bin" _size)
 if (_size GREATER LIMIT)
@@ -38,4 +43,4 @@ endif ()
 
 file(COPY_FILE "${IMAGE}.bin" "${COPY}.bin")
 file(COPY_FILE "${IMAGE}.hex" "${COPY}.hex")
-message(STATUS "${IMAGE}: ${_size} bytes of ${LIMIT} bytes")
+message(STATUS "${IMAGE}: ${_size} bytes of ${LIMIT} bytes, copied to ${COPY}.bin and .hex")

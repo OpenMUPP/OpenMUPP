@@ -7,10 +7,12 @@
 #         -DAPP=<bin> -DAPP_OFFSET=<bytes> [-DFLASH_SIZE=<bytes>] -DIMAGE=<name> -DCOPY=<name>
 #         -P CombinedImage.cmake
 #
-# The script writes <IMAGE>.bin and .hex, and copies them to <COPY>.bin and
-# .hex. When the build skipped the app-8k image (cmake/ImageSize.cmake), APP
-# does not exist. Then the script removes the old combined image and its
-# copies, and shows a warning. The build continues.
+# The script writes <IMAGE>.bin and .hex, and copies them to
+# <COPY>-<version>.bin and .hex. <version> is the text of mupp-version.txt in
+# the current directory (cmake/generate_version.cmake). When the build skipped
+# the app-8k image (cmake/ImageSize.cmake), APP does not exist. Then the
+# script removes the old combined image and its copies, and shows a warning.
+# The build continues.
 cmake_minimum_required(VERSION 3.21)
 
 foreach (_arg PYTHON TOOL BOOTLOADER APP APP_OFFSET IMAGE COPY)
@@ -18,6 +20,9 @@ foreach (_arg PYTHON TOOL BOOTLOADER APP APP_OFFSET IMAGE COPY)
         message(FATAL_ERROR "CombinedImage.cmake: set -D${_arg}=...")
     endif ()
 endforeach ()
+
+file(READ mupp-version.txt _version)
+string(APPEND COPY "-${_version}")
 
 if (NOT EXISTS "${APP}")
     file(REMOVE "${IMAGE}.bin" "${IMAGE}.hex" "${COPY}.bin" "${COPY}.hex")
