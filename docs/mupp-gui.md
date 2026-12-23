@@ -123,8 +123,8 @@ The firmware does not tell the stored mode, so the GUI cannot show it.
 
 ### Store a mode
 
-The groups "RISC-V bridge" and "JTAG wire" each have a checkbox, for example "Also store the JTAG wire mode".
-It selects what a click on a mode does. The text below it tells the same:
+The groups "RISC-V bridge" and "JTAG wire" each have the checkbox "Store as default".
+It selects what a click on a mode does. Its tooltip tells the same:
 
 - **Not selected:** the click sets the mode only until the next USB reset or power-up (`mupp bridge <mode>`, `mupp jtag-mode <mode>`).
 - **Selected:** the click also stores the mode (with `--store`).

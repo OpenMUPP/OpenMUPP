@@ -13,15 +13,11 @@ use openmupp::usb::Usb;
 /// the second click of a double click must not confirm it, and must not close it unread.
 const CONFIRM_DELAY: f64 = 1.0;
 
-/// The checkbox of the group with this title, whose setting the probe can store.
-fn store_label(title: &str) -> String {
-    format!("Also store the {title} mode")
-}
-
-/// The text below the checkbox that tells what a click does.
-const STORE_OFF_TEXT: &str = "A click sets the mode only until the next USB reset or power-up. Then the stored mode is active again.";
-const STORE_ON_TEXT: &str =
-    "A click sets the mode and stores it: it is also the mode after a USB reset and at power-up.";
+/// The checkbox of a group whose setting the probe can store.
+const STORE_LABEL: &str = "Store as default";
+/// The tooltip of the checkbox. It tells what a click on a mode does.
+const STORE_TEXT: &str = "Not selected: a click on a mode sets it only until the next USB reset or power-up. Then the stored mode is active again.\n\
+    Selected: a click on a mode also stores it. It is then also the mode after a USB reset and at power-up.";
 
 pub struct App {
     state: GuiState,
@@ -165,18 +161,19 @@ impl App {
                     });
                     if group.can_store {
                         let mut store = self.state.stores(group.title);
-                        if ui.checkbox(&mut store, store_label(group.title)).changed() {
+                        let response = ui
+                            .checkbox(&mut store, STORE_LABEL)
+                            .on_hover_text(STORE_TEXT);
+                        // A screen reader reads no title and no tooltip
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_label(format!("{}: {STORE_LABEL}", group.title));
+                            node.set_description(STORE_TEXT);
+                        });
+                        if response.changed() {
                             self.state.set_store(group.title, store);
                         }
                     }
                 });
-                if group.can_store {
-                    ui.label(if self.state.stores(group.title) {
-                        STORE_ON_TEXT
-                    } else {
-                        STORE_OFF_TEXT
-                    });
-                }
             });
         }
         request
@@ -618,6 +615,56 @@ mod tests {
         });
         assert!(device.writes().contains(&vec![0x86, 0x00]));
         assert!(!harness.state().state().busy());
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("Now: Normal").is_some()
+        });
+        assert!(marked(&harness, "UART: Normal") && !marked(&harness, "UART: Single wire"));
+    }
+
+    /// The texts that the last frame draws, for a text that a screen reader does not get.
+    fn drawn(harness: &Harness<App>) -> Vec<String> {
+        let shapes = harness.output().shapes.iter();
+        shapes
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn buttons_do_not_repeat_the_title() {
+        let mut harness = window(&[cmsis_dap("A")]);
+        select(&mut harness);
+        let texts = drawn(&harness);
+        for (text, count) in [
+            ("3.3 V", 1),
+            ("5 V", 1),
+            ("Off", 2),
+            ("On", 1),
+            ("Auto", 2),
+            ("Normal", 1),
+            ("Single wire", 1),
+            ("4-wire", 1),
+            ("cJTAG", 1),
+            (STORE_LABEL, 2),
+        ] {
+            assert_eq!(texts.iter().filter(|t| *t == text).count(), count, "{text}");
+        }
+        assert!(!texts.iter().any(|text| text.contains(": Off")));
+    }
+
+    #[test]
+    fn store_checkbox_explains_itself_in_its_tooltip() {
+        let mut harness = window(&[cmsis_dap("A")]);
+        select(&mut harness);
+        let shown = |harness: &Harness<App>| drawn(harness).iter().any(|text| text == STORE_TEXT);
+        assert!(!shown(&harness));
+        let checkbox = harness.get_by_label("RISC-V bridge: Store as default");
+        let description = checkbox.accesskit_node().description();
+        assert_eq!(description.as_deref(), Some(STORE_TEXT));
+        checkbox.hover();
+        wait_for(&mut harness, shown);
     }
 
     #[test]
@@ -673,9 +720,6 @@ mod tests {
         let device = cmsis_dap_with("A", replies.clone());
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
-        // Of the bridge and of the JTAG wire
-        let count = |harness: &Harness<App>, text: &str| harness.query_all_by_label(text).count();
-        assert_eq!(count(&harness, STORE_OFF_TEXT), 2);
         replies.insert(vec![0x81, 0x04], after(1, 2));
         let _ = device.clone().replies(replies.clone());
         harness.get_by_label("RISC-V bridge: On").click();
@@ -688,12 +732,12 @@ mod tests {
         // The checkbox alone sends nothing
         let written = device.writes();
         harness
-            .get_by_label("Also store the RISC-V bridge mode")
+            .get_by_label("RISC-V bridge: Store as default")
             .click();
         wait_for(&mut harness, |harness| {
-            harness.query_by_label(STORE_ON_TEXT).is_some()
+            marked(harness, "RISC-V bridge: Store as default")
         });
-        assert_eq!(count(&harness, STORE_OFF_TEXT), 1);
+        assert!(!marked(&harness, "JTAG wire: Store as default"));
         assert_eq!(device.writes(), written);
         replies.insert(vec![0x81, 0x04], after(0, 0));
         let _ = device.clone().replies(replies);
@@ -703,8 +747,8 @@ mod tests {
         });
         assert_eq!(result(&harness), "The RISC-V bridge is off, stored");
         assert!(device.writes().contains(&vec![0x81, 0x80]));
-        // The checkbox stays: the text still tells what the next click does
-        assert!(harness.query_by_label(STORE_ON_TEXT).is_some());
+        // The checkbox stays selected
+        assert!(marked(&harness, "RISC-V bridge: Store as default"));
     }
 
     #[test]
@@ -724,11 +768,9 @@ mod tests {
             harness.query_by_label("Now: cJTAG").is_some()
         });
         assert_eq!(result(&harness), "JTAG wire mode: cJTAG");
-        harness
-            .get_by_label("Also store the JTAG wire mode")
-            .click();
+        harness.get_by_label("JTAG wire: Store as default").click();
         wait_for(&mut harness, |harness| {
-            harness.query_by_label(STORE_ON_TEXT).is_some()
+            marked(harness, "JTAG wire: Store as default")
         });
         replies.insert(vec![0x87, 0x7F], vec![0x87, 0, 2, 0]);
         let _ = device.clone().replies(replies);
