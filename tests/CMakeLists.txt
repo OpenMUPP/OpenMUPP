@@ -208,6 +208,10 @@ target_compile_definitions(mupp-swim-tests PRIVATE UNIT_TESTING MUPP_WITH_CMSIS_
 target_link_libraries(mupp-swim-tests PRIVATE doctest::doctest etl::etl)
 doctest_discover_tests(mupp-swim-tests)
 
+foreach (_target mupp-tests mupp-medbg-tests mupp-swim-tests)
+    add_dependencies(${_target} mupp-version)
+endforeach ()
+
 # The personality options of the firmware build (cmake/Personalities.cmake),
 # in script mode. Each case passes when the output matches <regex>: the result
 # line, or the text of the error or of the deprecation warning.
@@ -355,3 +359,29 @@ mupp_image_size_test(combined "exit=0 image=new copy=new image-hex=new copy-hex=
 # No app-8k image: the build skips the combined image and removes the old one
 mupp_image_size_test(combined-skip "exit=0 image=missing copy=missing image-hex=missing copy-hex=missing\n" -DSCRIPT=combined -DAPP=OFF)
 mupp_image_size_test(combined-skip-warning "also[ \n]+skips the combined image" -DSCRIPT=combined -DAPP=OFF)
+
+# The version in incremental builds (cmake/generate_version.cmake): builds of
+# tests/cmake/version in a new git repository, with the generator of this
+# build and with Ninja, because the two find the changed files differently.
+find_package(Git QUIET)
+find_program(MUPP_NINJA ninja)
+set(_mupp_version_generators ${CMAKE_GENERATOR})
+if (MUPP_NINJA)
+    list(APPEND _mupp_version_generators Ninja)
+    list(REMOVE_DUPLICATES _mupp_version_generators)
+endif ()
+if (GIT_FOUND)
+    foreach (_generator ${_mupp_version_generators})
+        string(MAKE_C_IDENTIFIER "${_generator}" _name)
+        # The build program can be outside PATH, for example the Ninja of CLion
+        if (_generator STREQUAL CMAKE_GENERATOR)
+            set(_make_program "${CMAKE_MAKE_PROGRAM}")
+        else ()
+            set(_make_program "${MUPP_NINJA}")
+        endif ()
+        add_test(NAME version.incremental.${_name}
+                COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_BINARY_DIR}/version/${_name} -DGENERATOR=${_generator}
+                    -DMAKE_PROGRAM=${_make_program}
+                    -DCXX=${CMAKE_CXX_COMPILER} -DGIT=${GIT_EXECUTABLE} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/VersionCase.cmake)
+    endforeach ()
+endif ()

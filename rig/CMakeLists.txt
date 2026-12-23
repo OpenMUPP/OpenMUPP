@@ -41,6 +41,7 @@ add_executable(${_target}
         ${PROJECT_SOURCE_DIR}/src/initialize_hardware.cpp
         ${PROJECT_SOURCE_DIR}/src/NoHeap.cpp
 )
+add_dependencies(${_target} mupp-version)
 target_include_directories(${_target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_INCLUDE_DIRS})
 # system-stm32 and ch32v00x-system are OBJECT libraries: the image links them directly
 target_link_libraries(${_target} PRIVATE art-build-config art::core ${MUPP_VENDOR_LIBS})
@@ -50,13 +51,14 @@ set_target_properties(${_target} PROPERTIES LINK_DEPENDS "${MUPP_LDSCRIPT_DIR}/$
 ADD_DUMP_TARGET(${_target})
 PRINT_SIZE_OF_TARGETS(${_target})
 
-set(_file ${_name}-${BOARD}-${CMAKE_BUILD_TYPE}-${FIRMWARE_VERSION})
+set(_file ${_name}-${BOARD}-${CMAKE_BUILD_TYPE})
 add_custom_command(TARGET ${_target} POST_BUILD
-        COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${_target}> ${PROJECT_BINARY_DIR}/${_name}.hex
-        COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${_target}> ${PROJECT_BINARY_DIR}/${_name}.bin
-        COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_BINARY_DIR}/${_name}.hex ${PROJECT_BINARY_DIR}/${_file}.hex
-        COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_BINARY_DIR}/${_name}.bin ${PROJECT_BINARY_DIR}/${_file}.bin
-        COMMENT "Building ${_file}.hex and ${_file}.bin"
+        COMMAND ${CMAKE_OBJCOPY} -Oihex $<TARGET_FILE:${_target}> ${_name}.hex
+        COMMAND ${CMAKE_OBJCOPY} -Obinary $<TARGET_FILE:${_target}> ${_name}.bin
+        COMMAND ${CMAKE_COMMAND} -DIMAGE=${_name} -DLIMIT=${MUPP_FLASH_SIZE} -DCOPY=${_file}
+            -DSTRICT=${MUPP_STRICT_SIZE} -P ${PROJECT_SOURCE_DIR}/cmake/ImageSize.cmake
+        WORKING_DIRECTORY ${PROJECT_BINARY_DIR}
+        COMMENT "Building ${_name}.hex, .bin and the copies with the version in the name"
         VERBATIM)
 
 # The size check of CI (ci/compile-preset.sh): the whole flash
