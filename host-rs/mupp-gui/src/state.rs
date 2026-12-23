@@ -36,6 +36,8 @@ struct DapFields {
     bridge: Option<String>,
     bridge_stored: Option<String>,
     uart: Option<String>,
+    jtag_mode: Option<String>,
+    jtag_wire: Option<String>,
 }
 
 impl DapFields {
@@ -48,6 +50,8 @@ impl DapFields {
             bridge: status.bridge.clone(),
             bridge_stored: status.bridge_stored.clone(),
             uart: status.uart.clone(),
+            jtag_mode: status.jtag_mode.clone(),
+            jtag_wire: status.jtag_wire.clone(),
         }
     }
 
@@ -59,6 +63,8 @@ impl DapFields {
         status.bridge = self.bridge.clone();
         status.bridge_stored = self.bridge_stored.clone();
         status.uart = self.uart.clone();
+        status.jtag_mode = self.jtag_mode.clone();
+        status.jtag_wire = self.jtag_wire.clone();
     }
 }
 

@@ -721,6 +721,9 @@ mod tests {
             harness.run_steps(2);
             let written = device.writes();
             let power = harness.get_by_label("Power 5 V").rect();
+            // The dialog is in the center of the window, with its buttons 10 points below: at the height of "Power 5 V"
+            harness.set_size(egui::vec2(width, 2.0 * (power.center().y - 10.0)));
+            harness.run_steps(2);
             let pos = power.lerp_inside(egui::vec2(0.7, 0.5));
             click_at(&mut harness, pos);
             wait_for(&mut harness, |harness| {

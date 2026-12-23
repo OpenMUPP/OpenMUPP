@@ -20,7 +20,7 @@ A failed read also shows `-`. The status bar then shows the error.
 
 Select a probe to see its status panel. The panel shows the fields of `mupp status`.
 The identity fields update each second.
-The CMSIS-DAP fields are the adapter, the supply, VTREF, the mode of the RISC-V bridge and the UART mode.
+The CMSIS-DAP fields are the adapter, the supply, VTREF, the mode of the RISC-V bridge, the UART mode and the JTAG wire mode.
 To read them, the GUI claims the USB interface. A claim can make the start of a debugger fail.
 Thus the GUI reads these fields only at these times:
 
