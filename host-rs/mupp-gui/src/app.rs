@@ -188,9 +188,6 @@ impl App {
                 ui.end_row();
             }
         });
-        if let Some(error) = self.state.read_error() {
-            ui.colored_label(ui.visuals().warn_fg_color, error);
-        }
         let mut request = None;
         ui.add_enabled_ui(!self.state.busy(), |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -207,6 +204,10 @@ impl App {
                 }
             });
         });
+        // Below the buttons: egui makes their IDs from the order, and a new ID loses the keyboard focus
+        if let Some(error) = self.state.read_error() {
+            ui.colored_label(ui.visuals().warn_fg_color, error);
+        }
         request
     }
 
@@ -466,7 +467,8 @@ impl App {
         ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
             if !beside {
                 ui.separator();
-                requests.extend(self.details_panel(ui));
+                // One widget for the IDs of the groups, with or without an error in the panel
+                ui.vertical(|ui| requests.extend(self.details_panel(ui)));
             }
             requests.extend(self.action_groups(ui));
             ui.add_space(GAP - ui.spacing().item_spacing.y);
@@ -879,6 +881,29 @@ mod tests {
         harness.get_by_label("RISC-V bridge: On").focus();
         harness.run_steps(3);
         assert!(!drawn(&harness).iter().any(|t| t.starts_with("JTAG always")));
+    }
+
+    #[test]
+    fn failed_read_keeps_the_keyboard_focus() {
+        for width in [460.0, 560.0, 760.0] {
+            for name in [READ_LABEL, "Reset probe", "UART: Normal", "Check latest"] {
+                let device = cmsis_dap("A");
+                let mut harness = window(std::slice::from_ref(&device));
+                harness.set_size(egui::vec2(width, 1000.0));
+                select(&mut harness);
+                tab_to(&mut harness, name);
+                let read = |harness: &mut Harness<App>| {
+                    let request = harness.state().state.refresh().unwrap();
+                    harness.state().worker.send(request);
+                };
+                let failed = |harness: &Harness<App>| status_has(harness, "The last read failed");
+                let _ = device.clone().claim_error(UsbError::Busy);
+                read(&mut harness);
+                wait_for(&mut harness, failed);
+                harness.run_steps(3);
+                assert!(harness.get_by_label(name).is_focused(), "{width} {name}");
+            }
+        }
     }
 
     #[test]
