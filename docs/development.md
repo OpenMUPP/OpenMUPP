@@ -209,6 +209,9 @@ A new version compiles only the sources that include `Version.h`, and links each
 The copies of an older version stay in the build directory.
 A target that compiles a source with `Version.h` must depend on `mupp-version` (`add_dependencies`).
 
+The tests `version.incremental.*` build a small project (`tests/cmake/VersionCase.cmake`) after each of these changes in git.
+They use the generator of the host test build. They also use Ninja when it is installed.
+
 ## Continuous integration
 
 `.gitlab-ci.yml` runs the jobs below.
