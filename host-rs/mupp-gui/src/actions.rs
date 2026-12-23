@@ -5,7 +5,7 @@
 
 use crate::services::{Progress, Services};
 use mupp::quote_word;
-use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, has_5v_supply, status_text};
+use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, bridge_text, has_5v_supply, status_text};
 use openmupp::setup;
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
@@ -24,8 +24,13 @@ pub struct Group {
     pub text: &'static str,
     /// The current value of the setting. None: the group has no setting.
     pub value: Option<String>,
+    /// The probe can store the setting: the mupp command has the option [`STORE`], and the window shows a checkbox.
+    pub can_store: bool,
     pub buttons: Vec<Button>,
 }
+
+/// The mupp option that also stores the setting.
+pub const STORE: &str = "--store";
 
 /// The warning that the user must confirm before a switch to 5 V.
 pub const WARNING_5V: &str =
@@ -72,6 +77,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         result.push(Group {
             title: "Personality",
             text: "Selects the USB protocol of the probe, and thus the tools that can use it.",
+            can_store: false,
             value: Some(active.to_owned()),
             buttons: others,
         });
@@ -105,6 +111,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
                 } else {
                     "Supplies the target with 3.3 V from the probe."
                 },
+                can_store: false,
                 value: Some(format!(
                     "{supply}{}",
                     if fault { SUPPLY_FAULT_TEXT } else { "" }
@@ -115,10 +122,17 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         if let Some(bridge) = &status.bridge {
             result.push(Group {
                 title: "RISC-V bridge",
-                text: "Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP.",
-                value: Some(bridge.clone()),
+                text: "Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP.\n\
+                    Off: JTAG goes to the JTAG pins.\n\
+                    On: JTAG always goes to the bridge, for a CH32V target.\n\
+                    Auto: the probe finds the target at the first JTAG command after each connect.",
+                can_store: true,
+                value: bridge_text(status),
                 buttons: ["off", "on", "auto"]
-                    .map(|mode| button(format!("Bridge {mode}"), &["bridge", mode]))
+                    .map(|mode| Button {
+                        active: bridge == mode,
+                        ..button(format!("RISC-V bridge {mode}"), &["bridge", mode])
+                    })
                     .into(),
             });
         }
@@ -126,6 +140,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
             result.push(Group {
                 title: "UART",
                 text: "Normal uses two wires, TX and RX. Single sends and receives on the TX pin.",
+                can_store: false,
                 value: Some(uart.clone()),
                 buttons: ["normal", "single"]
                     .map(|mode| button(format!("UART {mode}"), &["uart", mode]))
@@ -136,6 +151,7 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
     result.push(Group {
         title: "Reset",
         text: "Restarts the probe. Its USB connection stops for a moment.",
+        can_store: false,
         value: None,
         buttons: vec![button("Reset probe".to_owned(), &["reset"])],
     });
@@ -285,9 +301,9 @@ mod tests {
                 "Power 3.3 V",
                 "Power 5 V",
                 "Power off",
-                "Bridge off",
-                "Bridge on",
-                "Bridge auto",
+                "RISC-V bridge off",
+                "RISC-V bridge on",
+                "RISC-V bridge auto",
                 "UART normal",
                 "UART single",
                 "Reset probe"
@@ -328,6 +344,23 @@ mod tests {
     }
 
     #[test]
+    fn bridge_marks_the_active_mode_not_the_stored_one() {
+        for mode in ["off", "on", "auto"] {
+            let status = Status {
+                personality: "cmsis-dap".to_owned(),
+                bridge: Some(mode.to_owned()),
+                bridge_stored: Some("auto".to_owned()),
+                ..Status::default()
+            };
+            let group = groups(&status, false).swap_remove(0);
+            assert_eq!(group.value, Some(format!("{mode}, stored auto")));
+            let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].label, format!("RISC-V bridge {mode}"));
+        }
+    }
+
+    #[test]
     fn only_a_board_with_a_5v_supply_offers_5v() {
         for board in [Some("stlinkv21"), None] {
             let labels: Vec<_> = power_buttons(board, "off")
@@ -362,7 +395,7 @@ mod tests {
             [
                 ("Personality", value("cmsis-dap")),
                 ("Target power", value("3.3V")),
-                ("RISC-V bridge", value("auto")),
+                ("RISC-V bridge", value("auto, stored auto")),
                 ("UART", value("single")),
                 ("Reset", None),
             ]

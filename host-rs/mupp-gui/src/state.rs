@@ -2,7 +2,7 @@
 //! The state of the window, without egui, so that the tests need no window.
 
 use crate::actions::{
-    Arguments, Button, Group, SETUP_CHECK, can_read_release, groups, recovery_command,
+    Arguments, Button, Group, SETUP_CHECK, STORE, can_read_release, groups, recovery_command,
     setup_actions, status_lines, update_arguments,
 };
 use crate::poll::Row;
@@ -34,6 +34,7 @@ struct DapFields {
     supply_fault: Option<bool>,
     vtref_mv: Option<u16>,
     bridge: Option<String>,
+    bridge_stored: Option<String>,
     uart: Option<String>,
 }
 
@@ -45,6 +46,7 @@ impl DapFields {
             supply_fault: status.supply_fault,
             vtref_mv: status.vtref_mv,
             bridge: status.bridge.clone(),
+            bridge_stored: status.bridge_stored.clone(),
             uart: status.uart.clone(),
         }
     }
@@ -55,6 +57,7 @@ impl DapFields {
         status.supply_fault = self.supply_fault;
         status.vtref_mv = self.vtref_mv;
         status.bridge = self.bridge.clone();
+        status.bridge_stored = self.bridge_stored.clone();
         status.uart = self.uart.clone();
     }
 }
@@ -114,6 +117,8 @@ pub struct GuiState {
     close_note: Option<&'static str>,
     /// The button to 5 V that waits for the confirmation of the user.
     confirm_5v: Option<Button>,
+    /// The titles of the groups whose buttons also store the setting. Only for the selected probe.
+    store: HashSet<&'static str>,
     /// The output of the last setup check. Empty: no check yet.
     setup_text: String,
     /// The output of "mupp setup" until the check after it ends.
@@ -286,6 +291,7 @@ impl GuiState {
             self.dap = None;
             // The probe is gone: a confirmation must not switch another one
             self.confirm_5v = None;
+            self.store.clear();
         }
         let status = self.merge_dap(row);
         if let Some(Status {
@@ -307,6 +313,7 @@ impl GuiState {
         self.selected = serial.clone();
         self.dap = None;
         self.confirm_5v = None;
+        self.store.clear();
         self.firmware.clear();
         // The refresh poll comes soon and fills the panel
         self.current = None;
@@ -423,11 +430,38 @@ impl GuiState {
         lines.join("\n")
     }
 
-    /// The groups of the action buttons.
+    /// The groups of the action buttons. The buttons of a group with [`GuiState::stores`] also store the setting.
     pub fn groups(&self) -> Vec<Group> {
-        self.current
+        let mut result = self
+            .current
             .as_ref()
-            .map_or_else(Vec::new, |status| groups(status, self.has_fault(status)))
+            .map_or_else(Vec::new, |status| groups(status, self.has_fault(status)));
+        for group in &mut result {
+            if group.can_store && self.stores(group.title) {
+                for arguments in group
+                    .buttons
+                    .iter_mut()
+                    .filter_map(|b| b.arguments.as_mut())
+                {
+                    arguments.push(STORE.to_owned());
+                }
+            }
+        }
+        result
+    }
+
+    /// True when the buttons of the group with this title also store the setting. False until the user selects it.
+    pub fn stores(&self, title: &str) -> bool {
+        self.store.contains(title)
+    }
+
+    /// The checkbox of a group with [`Group::can_store`].
+    pub fn set_store(&mut self, title: &'static str, store: bool) {
+        if store {
+            self.store.insert(title);
+        } else {
+            self.store.remove(title);
+        }
     }
 
     /// True when the probe has a supply fault that the user did not clear yet.
@@ -678,6 +712,41 @@ mod tests {
         // The other buttons wait for the end of the action
         assert_eq!(click(&mut state, "Power 5 V"), None);
         assert!(!state.asks_5v());
+    }
+
+    #[test]
+    fn store_adds_the_option_only_to_its_group() {
+        let bridge = Status {
+            bridge: Some("auto".to_owned()),
+            ..dap_status("A", None)
+        };
+        let mut state = GuiState::default();
+        state.select(Some("A".to_owned()));
+        state.show_probes(rows(std::slice::from_ref(&bridge), true), String::new());
+        let run = |state: &mut GuiState, label: &str| {
+            let request = click(state, label);
+            state.action_done(true, String::new());
+            match request {
+                Some(Request::Run { arguments, .. }) => arguments.join(" "),
+                request => panic!("{request:?}"),
+            }
+        };
+        assert_eq!(run(&mut state, "RISC-V bridge on"), "bridge on");
+        state.set_store("RISC-V bridge", true);
+        assert_eq!(run(&mut state, "RISC-V bridge on"), "bridge on --store");
+        assert_eq!(run(&mut state, "Power off"), "power off");
+        // A poll keeps the checkbox, and the user can clear it
+        state.show_probes(rows(std::slice::from_ref(&bridge), true), String::new());
+        assert!(state.stores("RISC-V bridge"));
+        state.set_store("RISC-V bridge", false);
+        assert_eq!(run(&mut state, "RISC-V bridge auto"), "bridge auto");
+        // Another probe, or the same one after an unplug, starts without the store
+        state.set_store("RISC-V bridge", true);
+        state.select(Some("B".to_owned()));
+        assert!(!state.stores("RISC-V bridge"));
+        state.set_store("RISC-V bridge", true);
+        state.show_probes(Vec::new(), String::new());
+        assert!(!state.stores("RISC-V bridge"));
     }
 
     #[test]
