@@ -13,8 +13,12 @@ use openmupp::usb::Usb;
 /// the second click of a double click must not confirm it, and must not close it unread.
 const CONFIRM_DELAY: f64 = 1.0;
 
-/// The checkbox of a group whose setting the probe can store, and the text below it that tells what a click does.
-const STORE_LABEL: &str = "Also store the mode";
+/// The checkbox of the group with this title, whose setting the probe can store.
+fn store_label(title: &str) -> String {
+    format!("Also store the {title} mode")
+}
+
+/// The text below the checkbox that tells what a click does.
 const STORE_OFF_TEXT: &str = "A click sets the mode only until the next USB reset or power-up. Then the stored mode is active again.";
 const STORE_ON_TEXT: &str =
     "A click sets the mode and stores it: it is also the mode after a USB reset and at power-up.";
@@ -156,7 +160,7 @@ impl App {
                     });
                     if group.can_store {
                         let mut store = self.state.stores(group.title);
-                        if ui.checkbox(&mut store, STORE_LABEL).changed() {
+                        if ui.checkbox(&mut store, store_label(group.title)).changed() {
                             self.state.set_store(group.title, store);
                         }
                     }
@@ -358,7 +362,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     /// High enough for all panels: a click needs the button in view.
-    const WINDOW_SIZE: egui::Vec2 = egui::vec2(720.0, 1200.0);
+    const WINDOW_SIZE: egui::Vec2 = egui::vec2(720.0, 1400.0);
 
     fn window(devices: &[FakeDevice]) -> Harness<'static, App> {
         let usb = FakeUsb::new(devices);
@@ -650,7 +654,9 @@ mod tests {
         let device = cmsis_dap_with("A", replies.clone());
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
-        assert!(harness.query_by_label(STORE_OFF_TEXT).is_some());
+        // Of the bridge and of the JTAG wire
+        let count = |harness: &Harness<App>, text: &str| harness.query_all_by_label(text).count();
+        assert_eq!(count(&harness, STORE_OFF_TEXT), 2);
         replies.insert(vec![0x81, 0x04], after(1, 2));
         let _ = device.clone().replies(replies.clone());
         harness.get_by_label("RISC-V bridge on").click();
@@ -662,11 +668,13 @@ mod tests {
         assert!(status_has(&harness, "RISC-V bridge: on, stored auto"));
         // The checkbox alone sends nothing
         let written = device.writes();
-        harness.get_by_label(STORE_LABEL).click();
+        harness
+            .get_by_label("Also store the RISC-V bridge mode")
+            .click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label(STORE_ON_TEXT).is_some()
         });
-        assert!(harness.query_by_label(STORE_OFF_TEXT).is_none());
+        assert_eq!(count(&harness, STORE_OFF_TEXT), 1);
         assert_eq!(device.writes(), written);
         replies.insert(vec![0x81, 0x04], after(0, 0));
         let _ = device.clone().replies(replies);
@@ -678,6 +686,60 @@ mod tests {
         assert!(device.writes().contains(&vec![0x81, 0x80]));
         // The checkbox stays: the text still tells what the next click does
         assert!(harness.query_by_label(STORE_ON_TEXT).is_some());
+    }
+
+    #[test]
+    fn jtag_wire_mode_with_and_without_the_store() {
+        let mut replies = dap_replies();
+        replies.insert(vec![0x87, 0x01], vec![0x87, 0, 1, 1]);
+        replies.insert(vec![0x87, 0x82], vec![0x87, 0, 2, 0xFF]);
+        let device = cmsis_dap_with("A", replies.clone());
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        assert!(harness.query_by_label("Now: 4-wire").is_some());
+        assert!(status_has(&harness, "JTAG wire:     4-wire"));
+        replies.insert(vec![0x87, 0x7F], vec![0x87, 0, 1, 1]);
+        let _ = device.clone().replies(replies.clone());
+        harness.get_by_label("JTAG wire cJTAG").click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("Now: cJTAG").is_some()
+        });
+        assert_eq!(result(&harness), "JTAG wire mode: cJTAG");
+        harness
+            .get_by_label("Also store the JTAG wire mode")
+            .click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label(STORE_ON_TEXT).is_some()
+        });
+        replies.insert(vec![0x87, 0x7F], vec![0x87, 0, 2, 0]);
+        let _ = device.clone().replies(replies);
+        harness.get_by_label("JTAG wire auto").click();
+        wait_for(&mut harness, |harness| {
+            harness
+                .query_by_label("Now: auto (4-wire at the last port start)")
+                .is_some()
+        });
+        assert_eq!(
+            result(&harness),
+            "JTAG wire mode: auto (no port start yet), stored"
+        );
+        // Only the reads and the two clicks. Never mode 3: it sets the stored mode.
+        let mut sent: Vec<_> = device.writes();
+        sent.retain(|request| request[0] == 0x87 && request[1] != 0x7F);
+        assert_eq!(sent, [[0x87, 0x01], [0x87, 0x82]]);
+    }
+
+    #[test]
+    fn no_jtag_wire_group_without_the_command() {
+        let mut replies = dap_replies();
+        replies.insert(vec![0x87, 0x7F], vec![0xFF]);
+        let mut harness = window(&[cmsis_dap_with("A", replies)]);
+        select(&mut harness);
+        assert!(status_has(&harness, "JTAG wire:     -"));
+        assert!(harness.query_by_label("JTAG wire").is_none());
+        // The other groups stay, and the read did not fail
+        assert!(harness.query_by_label("UART").is_some());
+        assert!(!status_has(&harness, "The last read failed"));
     }
 
     #[test]
@@ -721,6 +783,9 @@ mod tests {
             harness.run_steps(2);
             let written = device.writes();
             let power = harness.get_by_label("Power 5 V").rect();
+            // The dialog is in the center of the window, with its buttons 10 points below: at the height of "Power 5 V"
+            harness.set_size(egui::vec2(width, 2.0 * (power.center().y - 10.0)));
+            harness.run_steps(2);
             let pos = power.lerp_inside(egui::vec2(0.7, 0.5));
             click_at(&mut harness, pos);
             wait_for(&mut harness, |harness| {

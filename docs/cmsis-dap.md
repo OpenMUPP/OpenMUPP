@@ -1118,6 +1118,9 @@ python3 tools/mupp_probe.py jtag-mode 4-wire --store   # store 4-wire
 python3 tools/mupp_probe.py jtag-mode status           # only show the mode
 ```
 
+`mupp jtag-mode` has the same modes and options. `mupp status` and `mupp-gui` also show the mode. They only send the read `87 7F`.
+No request reads the stored mode without a change of the active mode, thus the tools do not show the stored mode.
+
 ### OpenOCD configs for cJTAG targets
 
 `etc/openocd/` has configs for the targets of the [cJTAG hardware test](#cjtag-hardware-test).

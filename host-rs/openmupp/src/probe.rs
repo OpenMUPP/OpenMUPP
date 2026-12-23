@@ -69,9 +69,11 @@ pub const JTAG_MODES: &[(&str, u8)] = &[
     ("cjtag", 1),
     ("auto", 2),
     ("stored", 3),
-    ("status", 0x7F),
+    ("status", JTAG_STATUS),
 ];
 const JTAG_AUTO: u8 = 2;
+/// The mode of ID_DAP_Vendor7 that only reads the mode.
+const JTAG_STATUS: u8 = 0x7F;
 /// This bit of a bridge or JTAG mode also stores the mode.
 const STORE_FLAG: u8 = 0x80;
 const POWER_REFUSED: u8 = 1;
@@ -813,6 +815,10 @@ pub struct Status {
     pub bridge: Option<String>,
     /// The mode of the RISC-V bridge at power-up and after a USB reset.
     pub bridge_stored: Option<String>,
+    /// The JTAG wire mode now: "4-wire", "cJTAG" or "auto". The firmware does not tell the stored mode.
+    pub jtag_mode: Option<String>,
+    /// The wire that the auto mode found at the last port start. None: no port start yet, or another mode.
+    pub jtag_wire: Option<String>,
     pub uart: Option<String>,
     /// The reason when a request failed.
     pub error: Option<String>,
@@ -854,6 +860,15 @@ fn read_dap_status<D: UsbDevice>(device: &mut D, status: &mut Status) -> Result<
     if reply.first() != Some(&DAP_INVALID) {
         check_uart_reply(&reply)?;
         status.uart = uart_mode_name(reply[2]).map(str::to_owned);
+    }
+    // Only the read: mode 3 ("stored") sets the mode
+    let reply = dap_transfer(device, &[DAP_VENDOR7, JTAG_STATUS])?;
+    if reply.first() != Some(&DAP_INVALID) {
+        check_jtag_mode_reply(&reply)?;
+        status.jtag_mode = jtag_name(reply[2]).map(str::to_owned);
+        if reply[2] == JTAG_AUTO {
+            status.jtag_wire = jtag_name(reply[3]).map(str::to_owned);
+        }
     }
     Ok(())
 }
@@ -910,6 +925,16 @@ pub fn bridge_text(status: &Status) -> Option<String> {
     })
 }
 
+/// The JTAG wire mode and the wire that the auto mode found, for example "auto (cJTAG at the last port start)". None: no such mode, or
+/// not read.
+pub fn jtag_text(status: &Status) -> Option<String> {
+    let mode = status.jtag_mode.as_ref()?;
+    Some(match &status.jtag_wire {
+        Some(wire) => format!("{mode} ({wire} at the last port start)"),
+        None => mode.clone(),
+    })
+}
+
 /// The lines of the status view of one probe. "-" is a field that the probe does not have.
 pub fn status_text(status: &Status) -> Vec<String> {
     let mut supply = status.supply.clone();
@@ -932,6 +957,7 @@ pub fn status_text(status: &Status) -> Vec<String> {
         ("VTREF", status.vtref_mv.map(|mv| format!("{mv} mV"))),
         ("RISC-V bridge", bridge_text(status)),
         ("UART", status.uart.clone()),
+        ("JTAG wire", jtag_text(status)),
     ];
     let mut lines: Vec<String> = fields
         .into_iter()
@@ -1019,6 +1045,8 @@ pub fn status_json(states: &[Status]) -> String {
                     status.bridge_stored.as_deref().map(json_string),
                 ),
                 ("uart", status.uart.as_deref().map(json_string)),
+                ("jtag_mode", status.jtag_mode.as_deref().map(json_string)),
+                ("jtag_wire", status.jtag_wire.as_deref().map(json_string)),
                 ("error", status.error.as_deref().map(json_string)),
             ];
             let lines: Vec<String> = fields
@@ -1192,6 +1220,7 @@ mod tests {
             (vec![0x82, 0x02], vec![0x82, 0, 0xE4, 0x0C, 1]),
             (vec![0x81, 0x04], vec![0x81, 0, 2, 2, 1]),
             (vec![0x86, 0x02], vec![0x86, 0, 1]),
+            (vec![0x87, 0x7F], vec![0x87, 0, 2, 1]),
         ])
     }
 
@@ -1233,6 +1262,8 @@ mod tests {
                 bridge: Some("auto".into()),
                 bridge_stored: Some("auto".into()),
                 uart: Some("single".into()),
+                jtag_mode: Some("auto".into()),
+                jtag_wire: Some("cJTAG".into()),
                 error: None,
             }
         );
@@ -1243,7 +1274,8 @@ mod tests {
                 vec![0x84],
                 vec![0x82, 0x02],
                 vec![0x81, 0x04],
-                vec![0x86, 0x02]
+                vec![0x86, 0x02],
+                vec![0x87, 0x7F]
             ]
         );
         let calls = device.calls();
@@ -1322,6 +1354,35 @@ mod tests {
                 .as_deref(),
             Some("state 3")
         );
+    }
+
+    #[test]
+    fn status_of_the_jtag_wire_mode() {
+        for (reply, mode, wire, text) in [
+            (&[0x87, 0, 0, 0][..], Some("4-wire"), None, "4-wire"),
+            (&[0x87, 0, 1, 1], Some("cJTAG"), None, "cJTAG"),
+            (
+                &[0x87, 0, 2, 0],
+                Some("auto"),
+                Some("4-wire"),
+                "auto (4-wire at the last port start)",
+            ),
+            (&[0x87, 0, 2, 0xFF], Some("auto"), None, "auto"),
+            // Another board, or firmware from before the command
+            (&[0xFF], None, None, "-"),
+        ] {
+            let mut replies = dap_replies();
+            replies.insert(vec![0x87, 0x7F], reply.to_vec());
+            let mut device = cmsis_dap(replies).control_reply(DAP_IDENTITY_REPLY);
+            let status = read_status(Some(Personality::CmsisDap), &mut device, true);
+            assert_eq!(status.error, None, "{reply:02x?}");
+            assert_eq!(
+                (status.jtag_mode.as_deref(), status.jtag_wire.as_deref()),
+                (mode, wire)
+            );
+            assert_eq!(status.uart.as_deref(), Some("single"));
+            assert!(status_text(&status).contains(&format!("JTAG wire:     {text}")));
+        }
     }
 
     #[test]
@@ -1419,6 +1480,7 @@ mod tests {
                 "VTREF:         3300 mV",
                 "RISC-V bridge: -",
                 "UART:          -",
+                "JTAG wire:     -",
                 "Error:         Operation timed out",
             ]
         );
@@ -1462,6 +1524,8 @@ mod tests {
     "bridge": null,
     "bridge_stored": null,
     "uart": null,
+    "jtag_mode": null,
+    "jtag_wire": null,
     "error": null
   },
   {
@@ -1479,6 +1543,8 @@ mod tests {
     "bridge": null,
     "bridge_stored": null,
     "uart": null,
+    "jtag_mode": null,
+    "jtag_wire": null,
     "error": null
   }
 ]"#

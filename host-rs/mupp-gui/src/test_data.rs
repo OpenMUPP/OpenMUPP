@@ -13,7 +13,7 @@ pub const IDENTITY_REPLY: &[u8] = b"\x01\x01\x01\x03\x09stlinkv21\x07v0.13.0";
 /// Format 1: app-8k, active CMSIS-DAP, Versaloon, CMSIS-DAP and WCH-Link in the image.
 pub const DAP_IDENTITY_REPLY: &[u8] = b"\x01\x01\x01\x07\x0aopenmuppv1\x07v0.16.0";
 
-/// The replies of CMSIS-DAP firmware with all status commands: supply 3.3V, VTREF 3300 mV, UART single wire.
+/// The replies of CMSIS-DAP firmware with all status commands: supply 3.3V, VTREF 3300 mV, UART single wire, JTAG 4-wire.
 pub fn dap_replies() -> HashMap<Vec<u8>, Vec<u8>> {
     HashMap::from([
         (vec![0x00, 0x09], b"\x00\x08v0.12.0\x00".to_vec()),
@@ -21,6 +21,7 @@ pub fn dap_replies() -> HashMap<Vec<u8>, Vec<u8>> {
         (vec![0x82, 0x02], vec![0x82, 0, 0xE4, 0x0C, 1]),
         (vec![0x81, 0x04], vec![0x81, 0, 2, 2, 1]),
         (vec![0x86, 0x02], vec![0x86, 0, 1]),
+        (vec![0x87, 0x7F], vec![0x87, 0, 0, 0]),
     ])
 }
 
