@@ -7,7 +7,7 @@ use crate::actions::{
 };
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
-use openmupp::setup::SETUP_HINT;
+use openmupp::setup::{CANCELLED_REASON, SETUP_HINT};
 use openmupp::update::Step;
 use openmupp::usb::Personality;
 use std::collections::{HashMap, HashSet};
@@ -96,6 +96,8 @@ pub const SETUP_CLOSE_NOTE: &str =
 pub const CHECK_LABEL: &str = "Check for probes";
 /// The button that runs `mupp setup`.
 pub const INSTALL_LABEL: &str = "Install udev rules";
+/// The line for all missing or old udev rule files together. The button for the fix is above it.
+pub const RULES_TEXT: &str = "The udev rules are not installed or are old.";
 /// The button that reads the CMSIS-DAP fields of the selected probe.
 pub const READ_LABEL: &str = "Read CMSIS-DAP fields";
 
@@ -175,9 +177,16 @@ impl GuiState {
     /// The result of the last check for probes, with its age: the list above it can be newer. None: no check yet.
     pub fn check_text(&self) -> Option<String> {
         let (text, time) = self.check.as_ref()?;
-        // The window has a button for the command
-        let text = text.replace(SETUP_HINT, &format!("click \"{INSTALL_LABEL}\""));
-        Some(format!("Last check: {}\n{text}", age(time.elapsed())))
+        let mut lines = vec![format!("Last check: {}", age(time.elapsed()))];
+        for line in text.lines() {
+            // mupp tells each rule file: here, the first one gives the line for all
+            if !line.contains(SETUP_HINT) {
+                lines.push(line.to_owned());
+            } else if !lines.iter().any(|line| line == RULES_TEXT) {
+                lines.push(RULES_TEXT.to_owned());
+            }
+        }
+        Some(lines.join("\n"))
     }
 
     /// True when the last check found missing or old udev rules. Only Linux has them.
@@ -368,7 +377,7 @@ impl GuiState {
             }
             return None;
         }
-        self.start_action(&button.label, button.arguments)
+        self.start_action(&button.name, button.arguments)
     }
 
     /// True while the window shows the 5 V warning and waits for [`GuiState::answer_5v`].
@@ -379,7 +388,7 @@ impl GuiState {
     /// The answer to the 5 V warning. Only confirmed true gives a request.
     pub fn answer_5v(&mut self, confirmed: bool) -> Option<Request> {
         let button = self.confirm_5v.take().filter(|_| confirmed)?;
-        self.start_action(&button.label, button.arguments)
+        self.start_action(&button.name, button.arguments)
     }
 
     /// Starts an action on the selected probe. arguments None is "Clear fault".
@@ -440,7 +449,16 @@ impl GuiState {
             return None;
         }
         // Show the state after the installation, and keep the message of the installation
-        self.install_result = if ok { text } else { format!("Failed: {text}") };
+        self.install_result = if ok {
+            text
+        } else {
+            let reason = if text.contains(CANCELLED_REASON) {
+                "The installation was cancelled"
+            } else {
+                &text
+            };
+            format!("{reason}. To install in a terminal, run: mupp setup")
+        };
         self.check_probes()
     }
 
@@ -599,7 +617,7 @@ mod tests {
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
-            .map(|button| button.label)
+            .map(|button| button.name)
             .collect()
     }
 
@@ -608,7 +626,7 @@ mod tests {
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
-            .find(|button| button.label == label)
+            .find(|button| button.name == label)
             .unwrap_or_else(|| panic!("no button {label}"));
         state.click(button)
     }
@@ -683,14 +701,14 @@ mod tests {
         state.select(Some("A".to_owned()));
         state.show_probes(rows(&[dap_status("A", Some(false))], true), String::new());
         assert_eq!(
-            click(&mut state, "Power 3.3 V"),
+            click(&mut state, "Target power: 3.3 V"),
             Some(Request::Run {
                 serial: "A".to_owned(),
                 arguments: vec!["power".to_owned(), "3.3V".to_owned()]
             })
         );
         assert!(state.busy());
-        assert_eq!(state.result(), "Power 3.3 V ...");
+        assert_eq!(state.result(), "Target power: 3.3 V ...");
         // The other requests wait for the end of the action
         assert_eq!(state.refresh(), None);
         assert_eq!(click(&mut state, "Reset probe"), None);
@@ -709,7 +727,7 @@ mod tests {
         );
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
         // A switch-on that works clears it
-        click(&mut state, "Power 3.3 V");
+        click(&mut state, "Target power: 3.3 V");
         state.action_done(true, "Supply: 3.3V, VTREF 3300 mV".to_owned());
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
     }
@@ -717,7 +735,7 @@ mod tests {
     #[test]
     fn switch_to_5v_needs_a_confirmation() {
         let mut state = firmware_window();
-        assert_eq!(click(&mut state, "Power 5 V"), None);
+        assert_eq!(click(&mut state, "Target power: 5 V"), None);
         assert!(state.asks_5v() && !state.busy());
         // Cancel
         assert_eq!(state.answer_5v(false), None);
@@ -725,7 +743,7 @@ mod tests {
         assert_eq!(state.result(), "");
         assert_eq!(state.answer_5v(true), None);
         // Confirm
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         assert_eq!(
             state.answer_5v(true),
             Some(Request::Run {
@@ -735,7 +753,7 @@ mod tests {
         );
         assert!(!state.asks_5v());
         // The other buttons wait for the end of the action
-        assert_eq!(click(&mut state, "Power 5 V"), None);
+        assert_eq!(click(&mut state, "Target power: 5 V"), None);
         assert!(!state.asks_5v());
     }
 
@@ -756,15 +774,15 @@ mod tests {
                 request => panic!("{request:?}"),
             }
         };
-        assert_eq!(run(&mut state, "RISC-V bridge on"), "bridge on");
+        assert_eq!(run(&mut state, "RISC-V bridge: On"), "bridge on");
         state.set_store("RISC-V bridge", true);
-        assert_eq!(run(&mut state, "RISC-V bridge on"), "bridge on --store");
-        assert_eq!(run(&mut state, "Power off"), "power off");
+        assert_eq!(run(&mut state, "RISC-V bridge: On"), "bridge on --store");
+        assert_eq!(run(&mut state, "Target power: Off"), "power off");
         // A poll keeps the checkbox, and the user can clear it
         state.show_probes(rows(std::slice::from_ref(&bridge), true), String::new());
         assert!(state.stores("RISC-V bridge"));
         state.set_store("RISC-V bridge", false);
-        assert_eq!(run(&mut state, "RISC-V bridge auto"), "bridge auto");
+        assert_eq!(run(&mut state, "RISC-V bridge: Auto"), "bridge auto");
         // Another probe, or the same one after an unplug, starts without the store
         state.set_store("RISC-V bridge", true);
         state.select(Some("B".to_owned()));
@@ -777,12 +795,12 @@ mod tests {
     #[test]
     fn confirmation_ends_when_the_probe_goes_away() {
         let mut state = firmware_window();
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.show_probes(rows(&[status("B")], false), String::new());
         assert!(!state.asks_5v());
         assert_eq!(state.answer_5v(true), None);
         let mut state = firmware_window();
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.select(Some("B".to_owned()));
         assert!(!state.asks_5v());
     }
@@ -790,7 +808,7 @@ mod tests {
     #[test]
     fn a_fault_at_5v_stays_until_a_switch_on_works() {
         let mut state = firmware_window();
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.answer_5v(true);
         state.action_done(
             false,
@@ -798,10 +816,10 @@ mod tests {
         );
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
         // "off" does not clear it
-        click(&mut state, "Power off");
+        click(&mut state, "Target power: Off");
         state.action_done(true, "The target power is off".to_owned());
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.answer_5v(true);
         state.action_done(true, "The target power is 5V".to_owned());
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
@@ -847,7 +865,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Resource busy"), "{text}");
-        assert!(labels(&state).contains(&"Power 3.3 V".to_owned()));
+        assert!(labels(&state).contains(&"Target power: 3.3 V".to_owned()));
     }
 
     #[test]
@@ -1038,9 +1056,9 @@ mod tests {
         assert_eq!(state.check_latest(), None);
     }
 
-    const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'";
-    /// MISSING in the window: the fix is a click.
-    const MISSING_TEXT: &str = "Last check: 0 s ago\nProbes found: 0\nNo udev rules 70-openmupp-avr.rules: click \"Install udev rules\"";
+    const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'\n/etc/udev/rules.d/70-openmupp-swim.rules is not the version of this package: run 'mupp setup'\nNote: x";
+    /// MISSING in the window: one line for all rule files.
+    const MISSING_TEXT: &str = "Last check: 0 s ago\nProbes found: 0\nThe udev rules are not installed or are old.\nNote: x";
 
     #[test]
     fn check_needs_no_probe() {
@@ -1089,14 +1107,24 @@ mod tests {
 
     #[test]
     fn failed_install_keeps_its_message() {
-        let mut state = GuiState::default();
-        state.install_rules();
-        let text = "The installation failed (exit code 126): the password dialog was cancelled";
-        assert!(state.action_done(false, text.to_owned()).is_some());
-        state.action_done(false, MISSING.to_owned());
-        assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
-        assert!(state.can_install_rules());
-        assert_eq!(state.result(), format!("Failed: {text}"));
+        for (text, reason) in [
+            (
+                "The installation failed (exit code 126): the password dialog was cancelled",
+                "The installation was cancelled",
+            ),
+            ("pkexec is not available", "pkexec is not available"),
+        ] {
+            let mut state = GuiState::default();
+            state.install_rules();
+            assert!(state.action_done(false, text.to_owned()).is_some());
+            state.action_done(false, MISSING.to_owned());
+            assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
+            assert!(state.can_install_rules());
+            assert_eq!(
+                state.result(),
+                format!("{reason}. To install in a terminal, run: mupp setup")
+            );
+        }
     }
 
     #[test]
