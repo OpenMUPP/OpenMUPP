@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The window of mupp-gui: it shows the [`GuiState`] and sends the requests to the [`Worker`].
 
+use crate::actions::WARNING_5V;
 use crate::poll::{COLUMNS, row_texts};
 use crate::services::Services;
 use crate::state::{GuiState, Request};
@@ -129,9 +130,14 @@ impl App {
                 // Only the buttons wait for the end of an action: the texts stay readable
                 ui.add_enabled_ui(!self.state.busy(), |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        for (label, arguments) in group.buttons {
-                            if ui.button(&label).clicked() {
-                                request = self.state.start_action(&label, arguments);
+                        for button in group.buttons {
+                            let mut widget = egui::Button::new(&button.label);
+                            // selected(false) would make each button a toggle for a screen reader
+                            if button.active {
+                                widget = widget.selected(true);
+                            }
+                            if ui.add(widget).clicked() {
+                                request = self.state.click(button);
                             }
                         }
                     });
@@ -139,6 +145,27 @@ impl App {
             });
         }
         request
+    }
+
+    /// The 5 V warning. Returns the request after a confirmation.
+    fn confirm_5v(&mut self, ctx: &egui::Context) -> Option<Request> {
+        if !self.state.asks_5v() {
+            return None;
+        }
+        let modal = egui::Modal::new(egui::Id::unique("confirm_5v")).show(ctx, |ui| {
+            ui.label(WARNING_5V);
+            ui.horizontal(|ui| {
+                let cancelled = ui.button("Cancel").clicked();
+                let confirmed = ui.button("Switch to 5 V").clicked();
+                (cancelled, confirmed)
+            })
+            .inner
+        });
+        let (cancelled, confirmed) = modal.inner;
+        if confirmed || cancelled || modal.should_close() {
+            return self.state.answer_5v(confirmed);
+        }
+        None
     }
 
     /// The firmware panel. The installed version is in the status panel. Returns the request of a button.
@@ -240,6 +267,7 @@ impl eframe::App for App {
             }
         }
         self.check_close(ui.ctx());
+        requests.extend(self.confirm_5v(ui.ctx()));
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             // Here, not after the panels: the result of a click stays in view in a small window
             if !self.state.result().is_empty() {
@@ -436,7 +464,11 @@ mod tests {
         // One highlight on the full row, and the rows touch
         let row = harness.get_by_label(&b).rect();
         let color = harness.ctx.global_style().visuals.selection.bg_fill;
-        assert_eq!(filled(&harness, color), [row]);
+        // The buttons of the active settings, below the table, have the same color
+        let table_end = harness.get_by_label("Refresh").rect().top();
+        let mut highlights = filled(&harness, color);
+        highlights.retain(|rect| rect.top() < table_end);
+        assert_eq!(highlights, [row]);
         assert_eq!(harness.get_by_label(&a).rect().bottom(), row.top());
         for text in harness.get_all_by_label("v0.16.0") {
             assert!(row.x_range().contains(text.rect().right()));
@@ -532,7 +564,7 @@ mod tests {
         for label in [
             "Now: cmsis-dap",
             "Target power",
-            "Supplies the target with 3.3 V from the probe.",
+            "Supplies the target with 3.3 V or 5 V from the probe.",
             "Now: 3.3V",
             "RISC-V bridge",
             "Now: auto",
@@ -543,7 +575,7 @@ mod tests {
         }
         // The value and the buttons of a group are together, the next group is below them
         let y = |label: &str| harness.get_by_label(label).rect().center().y;
-        assert!(y("Target power") < y("Power on") && y("Power off") < y("RISC-V bridge"));
+        assert!(y("Target power") < y("Power 3.3 V") && y("Power off") < y("RISC-V bridge"));
         assert!(y("RISC-V bridge") < y("Bridge auto") && y("Bridge auto") < y("UART"));
         // The value follows an action
         let mut replies = dap_replies();
@@ -551,11 +583,81 @@ mod tests {
             replies.insert(vec![0x82, operation], vec![0x82, 0, 0, 0, 0]);
         }
         let _ = device.clone().replies(replies);
+        let marked = |harness: &Harness<App>, label: &str| {
+            harness.get_by_label(label).accesskit_node().toggled()
+        };
+        let on = Some(egui::accesskit::Toggled::True);
+        assert_eq!(marked(&harness, "Power 3.3 V"), on);
+        assert_eq!(marked(&harness, "Power off"), None);
         harness.get_by_label("Power off").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label("Now: off").is_some()
         });
         assert!(harness.query_by_label("Now: 3.3V").is_none());
+        assert_eq!(marked(&harness, "Power 3.3 V"), None);
+        assert_eq!(marked(&harness, "Power off"), on);
+    }
+
+    #[test]
+    fn cancelled_5v_sends_nothing() {
+        let device = cmsis_dap("A");
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        let written = device.writes();
+        let cancel: [fn(&mut Harness<App>); 3] = [
+            |harness| harness.get_by_label("Cancel").click(),
+            |harness| harness.key_press(egui::Key::Escape),
+            // Outside of the dialog
+            |harness| click_at(harness, egui::pos2(5.0, 5.0)),
+        ];
+        for cancel in cancel {
+            harness.get_by_label("Power 5 V").click();
+            wait_for(&mut harness, |harness| {
+                harness.query_by_label(WARNING_5V).is_some()
+            });
+            cancel(&mut harness);
+            wait_for(&mut harness, |harness| {
+                harness.query_by_label(WARNING_5V).is_none()
+            });
+            assert!(!harness.state().state().busy());
+            // Two polls later, the worker had the time to send a request
+            let read = identities(&device);
+            wait_for(&mut harness, |_| identities(&device) >= read + 2);
+            assert_eq!(device.writes(), written);
+        }
+    }
+
+    #[test]
+    fn confirmed_5v_switches_the_supply() {
+        let mut replies = dap_replies();
+        let device = cmsis_dap_with("A", replies.clone());
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        let request = vec![0x82, 0x03, 0x88, 0x13];
+        for read in [request.clone(), vec![0x82, 0x02]] {
+            replies.insert(read, vec![0x82, 0, 0x88, 0x13, 2]);
+        }
+        let _ = device.clone().replies(replies);
+        harness.get_by_label("Power 5 V").click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label(WARNING_5V).is_some()
+        });
+        assert!(!device.writes().contains(&request));
+        harness.get_by_label("Switch to 5 V").click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("Now: 5V").is_some()
+        });
+        assert_eq!(
+            result(&harness),
+            "The target power is 5V\nTarget voltage: 5000 mV"
+        );
+        let switches = device
+            .writes()
+            .into_iter()
+            .filter(|w| *w == request)
+            .count();
+        assert_eq!(switches, 1);
+        assert!(harness.query_by_label(WARNING_5V).is_none());
     }
 
     #[test]
@@ -611,7 +713,7 @@ mod tests {
         });
         assert!(status_has(&harness, "Resource busy"));
         assert!(status_has(&harness, "Supply:        3.3V"));
-        assert!(harness.query_by_label("Power on").is_some());
+        assert!(harness.query_by_label("Power 3.3 V").is_some());
         // No retry until the next request
         let (claimed, read) = (claims(&device), identities(&device));
         wait_for(&mut harness, |_| identities(&device) >= read + 2);
@@ -619,8 +721,8 @@ mod tests {
     }
 
     #[test]
-    fn power_on_into_a_short_keeps_the_fault() {
-        // The supply switch trips during the switch-on: the reply of "on" takes the fault report, the poll does not
+    fn switch_on_into_a_short_keeps_the_fault() {
+        // The supply switch trips during the switch-on: the reply of the switch-on takes the fault report, the poll does not
         // see it
         let mut replies = dap_replies();
         replies.insert(vec![0x82, 0x02], vec![0x82, 0, 0, 0, 0]);
@@ -632,9 +734,9 @@ mod tests {
         });
         harness.get_by_label("A").click();
         wait_for(&mut harness, |harness| {
-            harness.query_by_label("Power on").is_some()
+            harness.query_by_label("Power 3.3 V").is_some()
         });
-        harness.get_by_label("Power on").click();
+        harness.get_by_label("Power 3.3 V").click();
         wait_for(&mut harness, |harness| {
             harness.state().state().result().starts_with("Failed: ")
         });

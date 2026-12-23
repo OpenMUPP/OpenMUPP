@@ -601,6 +601,7 @@ Thus, before `82 01`, wait until `82 02` gives a voltage below 1.0 V.
 | `mupp power status` | `82 02` |
 
 `mupp power 5V` does not ask for a confirmation. 5 V can damage a 3.3 V target.
+`mupp-gui` has the same settings, and it asks for a confirmation before 5 V (see [mupp-gui.md](mupp-gui.md#target-power)).
 
 `tools/mupp_probe.py` also sends the command, but it cannot select 5 V. It needs the `pyusb` package and no connection to the target:
 
