@@ -40,7 +40,11 @@ pub const WARNING_5V: &str =
 /// A button of a [`Group`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Button {
+    /// The text on the button. The title of the group gives the subject.
     pub label: String,
+    /// The label with its subject, for a screen reader and for the text of the running action: they do not show the
+    /// title of the group.
+    pub name: String,
     /// The mupp arguments. "Clear fault" has none: it changes only the state of the window.
     pub arguments: Option<Arguments>,
     /// The button of the active setting: the window marks it.
@@ -52,10 +56,20 @@ pub struct Button {
 /// The button that runs mupp with these words.
 fn button(label: String, words: &[&str]) -> Button {
     Button {
+        name: label.clone(),
         label,
         arguments: Some(arguments(words)),
         active: false,
         confirm_5v: false,
+    }
+}
+
+/// The button of a setting in the group with this title.
+fn setting(title: &str, label: &str, active: bool, words: &[&str]) -> Button {
+    Button {
+        name: format!("{title}: {label}"),
+        active,
+        ..button(label.to_owned(), words)
     }
 }
 
@@ -88,21 +102,23 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
         if let Some(supply) = &status.supply {
             let has_5v = has_5v_supply(status.board.as_deref());
             // The operations have the names of the supply states
-            let mut buttons: Vec<_> = [("3.3 V", "3.3V"), ("5 V", "5V"), ("off", "off")]
+            let mut buttons: Vec<_> = [("3.3 V", "3.3V"), ("5 V", "5V"), ("Off", "off")]
                 .into_iter()
                 .filter(|(_, operation)| has_5v || *operation != "5V")
-                .map(|(name, operation)| Button {
-                    active: supply == operation,
+                .map(|(label, operation)| Button {
                     confirm_5v: operation == "5V",
-                    ..button(format!("Power {name}"), &["power", operation])
+                    ..setting(
+                        "Target power",
+                        label,
+                        supply == operation,
+                        &["power", operation],
+                    )
                 })
                 .collect();
             if fault {
                 buttons.push(Button {
-                    label: "Clear fault".to_owned(),
                     arguments: None,
-                    active: false,
-                    confirm_5v: false,
+                    ..button("Clear fault".to_owned(), &[])
                 });
             }
             result.push(Group {
@@ -129,22 +145,23 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
                     Auto: the probe finds the target at the first JTAG command after each connect.",
                 can_store: true,
                 value: bridge_text(status),
-                buttons: ["off", "on", "auto"]
-                    .map(|mode| Button {
-                        active: bridge == mode,
-                        ..button(format!("RISC-V bridge {mode}"), &["bridge", mode])
+                buttons: [("Off", "off"), ("On", "on"), ("Auto", "auto")]
+                    .map(|(label, mode)| {
+                        setting("RISC-V bridge", label, bridge == mode, &["bridge", mode])
                     })
                     .into(),
             });
         }
         if let Some(uart) = &status.uart {
+            let modes = [("Normal", "normal"), ("Single wire", "single")];
+            let active = modes.iter().find(|(_, mode)| uart == mode);
             result.push(Group {
                 title: "UART",
-                text: "Normal uses two wires, TX and RX. Single sends and receives on the TX pin.",
+                text: "Normal uses two wires, TX and RX. Single wire sends and receives on the TX pin.",
                 can_store: false,
-                value: Some(uart.clone()),
-                buttons: ["normal", "single"]
-                    .map(|mode| button(format!("UART {mode}"), &["uart", mode]))
+                value: Some(active.map_or(uart.as_str(), |(label, _)| label).to_owned()),
+                buttons: modes
+                    .map(|(label, mode)| setting("UART", label, uart == mode, &["uart", mode]))
                     .into(),
             });
         }
@@ -158,13 +175,16 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
                     The firmware does not tell the stored mode, so it is not shown here.",
                 can_store: true,
                 value: jtag_text(status),
-                // (name of the mode in the status, mode of the command)
-                buttons: [("4-wire", "4-wire"), ("cJTAG", "cjtag"), ("auto", "auto")]
-                    .map(|(name, mode)| Button {
-                        active: jtag == name,
-                        ..button(format!("JTAG wire {name}"), &["jtag-mode", mode])
-                    })
-                    .into(),
+                // (label, name of the mode in the status, mode of the command)
+                buttons: [
+                    ("4-wire", "4-wire", "4-wire"),
+                    ("cJTAG", "cJTAG", "cjtag"),
+                    ("Auto", "auto", "auto"),
+                ]
+                .map(|(label, name, mode)| {
+                    setting("JTAG wire", label, jtag == name, &["jtag-mode", mode])
+                })
+                .into(),
             });
         }
     }
@@ -289,7 +309,7 @@ mod tests {
         groups(&rows[0].status, false)
             .into_iter()
             .flat_map(|group| group.buttons)
-            .map(|button| button.label)
+            .map(|button| button.name)
             .collect()
     }
 
@@ -306,22 +326,28 @@ mod tests {
             [
                 "Switch to versaloon",
                 "Switch to wch-link",
-                "Power 3.3 V",
-                "Power 5 V",
-                "Power off",
-                "RISC-V bridge off",
-                "RISC-V bridge on",
-                "RISC-V bridge auto",
-                "UART normal",
-                "UART single",
-                "JTAG wire 4-wire",
-                "JTAG wire cJTAG",
-                "JTAG wire auto",
+                "Target power: 3.3 V",
+                "Target power: 5 V",
+                "Target power: Off",
+                "RISC-V bridge: Off",
+                "RISC-V bridge: On",
+                "RISC-V bridge: Auto",
+                "UART: Normal",
+                "UART: Single wire",
+                "JTAG wire: 4-wire",
+                "JTAG wire: cJTAG",
+                "JTAG wire: Auto",
                 "Reset probe"
             ]
         );
         let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
         let all = groups(&rows[0].status, false);
+        // The title of the group gives the subject, so the buttons of a setting do not repeat it
+        for group in &all[1..5] {
+            for button in &group.buttons {
+                assert_eq!(button.name, format!("{}: {}", group.title, button.label));
+            }
+        }
         let first = |group: usize| all[group].buttons[0].arguments.clone().unwrap();
         assert_eq!(first(0), ["switch", "versaloon"]);
         assert_eq!(first(1), ["power", "3.3V"]);
@@ -340,9 +366,9 @@ mod tests {
     #[test]
     fn power_marks_the_active_setting() {
         for (supply, active) in [
-            ("3.3V", &["Power 3.3 V"][..]),
-            ("5V", &["Power 5 V"]),
-            ("off", &["Power off"]),
+            ("3.3V", &["3.3 V"][..]),
+            ("5V", &["5 V"]),
+            ("off", &["Off"]),
             ("state 3", &[]),
         ] {
             let labels: Vec<_> = power_buttons(Some("openmuppv1"), supply)
@@ -367,7 +393,24 @@ mod tests {
             assert_eq!(group.value, Some(format!("{mode}, stored auto")));
             let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
             assert_eq!(active.len(), 1);
-            assert_eq!(active[0].label, format!("RISC-V bridge {mode}"));
+            assert_eq!(active[0].arguments, Some(arguments(&["bridge", mode])));
+        }
+    }
+
+    #[test]
+    fn uart_marks_the_active_mode() {
+        for (mode, label) in [("normal", "Normal"), ("single", "Single wire")] {
+            let status = Status {
+                personality: "cmsis-dap".to_owned(),
+                uart: Some(mode.to_owned()),
+                ..Status::default()
+            };
+            let group = groups(&status, false).swap_remove(0);
+            assert_eq!(group.value.as_deref(), Some(label));
+            let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].label, label);
+            assert_eq!(active[0].arguments, Some(arguments(&["uart", mode])));
         }
     }
 
@@ -407,7 +450,7 @@ mod tests {
                 .into_iter()
                 .map(|button| button.label)
                 .collect();
-            assert_eq!(labels, ["Power 3.3 V", "Power off"], "{board:?}");
+            assert_eq!(labels, ["3.3 V", "Off"], "{board:?}");
         }
         let confirm: Vec<_> = power_buttons(Some("openmuppv1"), "off")
             .into_iter()
@@ -436,7 +479,7 @@ mod tests {
                 ("Personality", value("cmsis-dap")),
                 ("Target power", value("3.3V")),
                 ("RISC-V bridge", value("auto, stored auto")),
-                ("UART", value("single")),
+                ("UART", value("Single wire")),
                 ("JTAG wire", value("4-wire")),
                 ("Reset", None),
             ]

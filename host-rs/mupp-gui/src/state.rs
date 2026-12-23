@@ -377,7 +377,7 @@ impl GuiState {
             }
             return None;
         }
-        self.start_action(&button.label, button.arguments)
+        self.start_action(&button.name, button.arguments)
     }
 
     /// True while the window shows the 5 V warning and waits for [`GuiState::answer_5v`].
@@ -388,7 +388,7 @@ impl GuiState {
     /// The answer to the 5 V warning. Only confirmed true gives a request.
     pub fn answer_5v(&mut self, confirmed: bool) -> Option<Request> {
         let button = self.confirm_5v.take().filter(|_| confirmed)?;
-        self.start_action(&button.label, button.arguments)
+        self.start_action(&button.name, button.arguments)
     }
 
     /// Starts an action on the selected probe. arguments None is "Clear fault".
@@ -617,7 +617,7 @@ mod tests {
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
-            .map(|button| button.label)
+            .map(|button| button.name)
             .collect()
     }
 
@@ -626,7 +626,7 @@ mod tests {
             .groups()
             .into_iter()
             .flat_map(|group| group.buttons)
-            .find(|button| button.label == label)
+            .find(|button| button.name == label)
             .unwrap_or_else(|| panic!("no button {label}"));
         state.click(button)
     }
@@ -701,14 +701,14 @@ mod tests {
         state.select(Some("A".to_owned()));
         state.show_probes(rows(&[dap_status("A", Some(false))], true), String::new());
         assert_eq!(
-            click(&mut state, "Power 3.3 V"),
+            click(&mut state, "Target power: 3.3 V"),
             Some(Request::Run {
                 serial: "A".to_owned(),
                 arguments: vec!["power".to_owned(), "3.3V".to_owned()]
             })
         );
         assert!(state.busy());
-        assert_eq!(state.result(), "Power 3.3 V ...");
+        assert_eq!(state.result(), "Target power: 3.3 V ...");
         // The other requests wait for the end of the action
         assert_eq!(state.refresh(), None);
         assert_eq!(click(&mut state, "Reset probe"), None);
@@ -727,7 +727,7 @@ mod tests {
         );
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
         // A switch-on that works clears it
-        click(&mut state, "Power 3.3 V");
+        click(&mut state, "Target power: 3.3 V");
         state.action_done(true, "Supply: 3.3V, VTREF 3300 mV".to_owned());
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
     }
@@ -735,7 +735,7 @@ mod tests {
     #[test]
     fn switch_to_5v_needs_a_confirmation() {
         let mut state = firmware_window();
-        assert_eq!(click(&mut state, "Power 5 V"), None);
+        assert_eq!(click(&mut state, "Target power: 5 V"), None);
         assert!(state.asks_5v() && !state.busy());
         // Cancel
         assert_eq!(state.answer_5v(false), None);
@@ -743,7 +743,7 @@ mod tests {
         assert_eq!(state.result(), "");
         assert_eq!(state.answer_5v(true), None);
         // Confirm
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         assert_eq!(
             state.answer_5v(true),
             Some(Request::Run {
@@ -753,7 +753,7 @@ mod tests {
         );
         assert!(!state.asks_5v());
         // The other buttons wait for the end of the action
-        assert_eq!(click(&mut state, "Power 5 V"), None);
+        assert_eq!(click(&mut state, "Target power: 5 V"), None);
         assert!(!state.asks_5v());
     }
 
@@ -774,15 +774,15 @@ mod tests {
                 request => panic!("{request:?}"),
             }
         };
-        assert_eq!(run(&mut state, "RISC-V bridge on"), "bridge on");
+        assert_eq!(run(&mut state, "RISC-V bridge: On"), "bridge on");
         state.set_store("RISC-V bridge", true);
-        assert_eq!(run(&mut state, "RISC-V bridge on"), "bridge on --store");
-        assert_eq!(run(&mut state, "Power off"), "power off");
+        assert_eq!(run(&mut state, "RISC-V bridge: On"), "bridge on --store");
+        assert_eq!(run(&mut state, "Target power: Off"), "power off");
         // A poll keeps the checkbox, and the user can clear it
         state.show_probes(rows(std::slice::from_ref(&bridge), true), String::new());
         assert!(state.stores("RISC-V bridge"));
         state.set_store("RISC-V bridge", false);
-        assert_eq!(run(&mut state, "RISC-V bridge auto"), "bridge auto");
+        assert_eq!(run(&mut state, "RISC-V bridge: Auto"), "bridge auto");
         // Another probe, or the same one after an unplug, starts without the store
         state.set_store("RISC-V bridge", true);
         state.select(Some("B".to_owned()));
@@ -795,12 +795,12 @@ mod tests {
     #[test]
     fn confirmation_ends_when_the_probe_goes_away() {
         let mut state = firmware_window();
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.show_probes(rows(&[status("B")], false), String::new());
         assert!(!state.asks_5v());
         assert_eq!(state.answer_5v(true), None);
         let mut state = firmware_window();
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.select(Some("B".to_owned()));
         assert!(!state.asks_5v());
     }
@@ -808,7 +808,7 @@ mod tests {
     #[test]
     fn a_fault_at_5v_stays_until_a_switch_on_works() {
         let mut state = firmware_window();
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.answer_5v(true);
         state.action_done(
             false,
@@ -816,10 +816,10 @@ mod tests {
         );
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
         // "off" does not clear it
-        click(&mut state, "Power off");
+        click(&mut state, "Target power: Off");
         state.action_done(true, "The target power is off".to_owned());
         assert!(labels(&state).contains(&"Clear fault".to_owned()));
-        click(&mut state, "Power 5 V");
+        click(&mut state, "Target power: 5 V");
         state.answer_5v(true);
         state.action_done(true, "The target power is 5V".to_owned());
         assert!(!labels(&state).contains(&"Clear fault".to_owned()));
@@ -865,7 +865,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Resource busy"), "{text}");
-        assert!(labels(&state).contains(&"Power 3.3 V".to_owned()));
+        assert!(labels(&state).contains(&"Target power: 3.3 V".to_owned()));
     }
 
     #[test]

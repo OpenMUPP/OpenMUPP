@@ -64,14 +64,16 @@ When a read fails, for example because a debugger uses the probe, the panel keep
 Below the status panel, each function of the probe has a group.
 A group has a title, a short text that tells what the setting does, and the buttons.
 "Now:" shows the current value of the setting. The status panel shows the same value.
+The group marks the button of the active setting. "Personality" has buttons only for the other personalities, so it marks none.
+The buttons do not repeat the title of the group. A screen reader reads the title and the button, for example "RISC-V bridge: Off".
 
 | Group | Buttons | Function |
 |---|---|---|
 | Personality | "Switch to ..." | Selects the USB protocol of the probe, and thus the tools that can use it. |
-| Target power | "Power 3.3 V", "Power 5 V", "Power off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
-| RISC-V bridge | "RISC-V bridge off", "RISC-V bridge on", "RISC-V bridge auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
-| UART | "UART normal", "UART single" | Selects two wires (TX and RX), or one wire on the TX pin. |
-| JTAG wire | "JTAG wire 4-wire", "JTAG wire cJTAG", "JTAG wire auto" | Selects 4-wire JTAG or 2-pin cJTAG. Only OpenMUPP v1 has this group (see [JTAG wire](#jtag-wire)). |
+| Target power | "3.3 V", "5 V", "Off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
+| RISC-V bridge | "Off", "On", "Auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
+| UART | "Normal", "Single wire" | Selects two wires (TX and RX), or one wire on the TX pin. The status panel shows "single" for "Single wire". |
+| JTAG wire | "4-wire", "cJTAG", "Auto" | Selects 4-wire JTAG or 2-pin cJTAG. Only OpenMUPP v1 has this group (see [JTAG wire](#jtag-wire)). |
 | Reset | "Reset probe" | Restarts the probe. This group has no value. |
 
 The GUI shows only the groups that the active personality and the firmware support.
@@ -80,14 +82,12 @@ The bottom of the window shows the result of the last action. It stays in view w
 
 ### Target power
 
-The group marks the button of the active setting: 3.3 V, 5 V or off.
-
-"Power 5 V" is there only when the board has a 5 V supply. The GUI knows this from the board name, and only OpenMUPP v1 has this supply.
+"5 V" is there only when the board has a 5 V supply. The GUI knows this from the board name, and only OpenMUPP v1 has this supply.
 When the board shows `-`, the GUI does not offer 5 V.
 
 5 V can damage a 3.3 V target.
-Thus "Power 5 V" first shows a warning. Click "Switch to 5 V" to confirm.
-The warning ignores clicks in the first second, so that a double click on "Power 5 V" does not confirm it.
+Thus "5 V" first shows a warning. Click "Switch to 5 V" to confirm.
+The warning ignores clicks in the first second, so that a double click on "5 V" does not confirm it.
 "Cancel", the Esc key and a click outside of the warning send nothing to the probe.
 
 The firmware can refuse a switch-on. The result then shows the possible causes, for example a target that has its own supply (see [Target power](cmsis-dap.md#target-power) in `cmsis-dap.md`).

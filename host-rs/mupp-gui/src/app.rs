@@ -153,7 +153,12 @@ impl App {
                             if button.active {
                                 widget = widget.selected(true);
                             }
-                            if ui.add(widget).clicked() {
+                            let response = ui.add(widget);
+                            // A screen reader reads the button without the title of the group
+                            ui.ctx().accesskit_node_builder(response.id, |node| {
+                                node.set_label(button.name.as_str());
+                            });
+                            if response.clicked() {
                                 request = self.state.click(button);
                             }
                         }
@@ -409,6 +414,12 @@ mod tests {
         !harness.get_by_label(label).accesskit_node().is_disabled()
     }
 
+    /// True for the button of the active setting and for a selected checkbox.
+    fn marked(harness: &Harness<App>, label: &str) -> bool {
+        harness.get_by_label(label).accesskit_node().toggled()
+            == Some(egui::accesskit::Toggled::True)
+    }
+
     fn result(harness: &Harness<App>) -> String {
         harness.state().state().result().to_owned()
     }
@@ -595,10 +606,13 @@ mod tests {
     fn status_panel_and_action() {
         let mut replies = dap_replies();
         replies.insert(vec![0x86, 0x00], vec![0x86, 0, 0]);
-        let device = cmsis_dap_with("A", replies);
+        let device = cmsis_dap_with("A", replies.clone());
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
-        harness.get_by_label("UART normal").click();
+        assert!(marked(&harness, "UART: Single wire") && !marked(&harness, "UART: Normal"));
+        replies.insert(vec![0x86, 0x02], vec![0x86, 0, 0]);
+        let _ = device.clone().replies(replies);
+        harness.get_by_label("UART: Normal").click();
         wait_for(&mut harness, |harness| {
             harness.state().state().result() == "UART mode: normal (two wires)"
         });
@@ -619,15 +633,18 @@ mod tests {
             "RISC-V bridge",
             "Now: auto, stored auto",
             "UART",
-            "Now: single",
+            "Now: Single wire",
         ] {
             assert!(harness.query_by_label(label).is_some(), "{label}");
         }
         // The value and the buttons of a group are together, the next group is below them
         let y = |label: &str| harness.get_by_label(label).rect().center().y;
-        assert!(y("Target power") < y("Power 3.3 V") && y("Power off") < y("RISC-V bridge"));
         assert!(
-            y("RISC-V bridge") < y("RISC-V bridge auto") && y("RISC-V bridge auto") < y("UART")
+            y("Target power") < y("Target power: 3.3 V")
+                && y("Target power: Off") < y("RISC-V bridge")
+        );
+        assert!(
+            y("RISC-V bridge") < y("RISC-V bridge: Auto") && y("RISC-V bridge: Auto") < y("UART")
         );
         // The value follows an action
         let mut replies = dap_replies();
@@ -635,19 +652,15 @@ mod tests {
             replies.insert(vec![0x82, operation], vec![0x82, 0, 0, 0, 0]);
         }
         let _ = device.clone().replies(replies);
-        let marked = |harness: &Harness<App>, label: &str| {
-            harness.get_by_label(label).accesskit_node().toggled()
-        };
-        let on = Some(egui::accesskit::Toggled::True);
-        assert_eq!(marked(&harness, "Power 3.3 V"), on);
-        assert_eq!(marked(&harness, "Power off"), None);
-        harness.get_by_label("Power off").click();
+        assert!(marked(&harness, "Target power: 3.3 V"));
+        assert!(!marked(&harness, "Target power: Off"));
+        harness.get_by_label("Target power: Off").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label("Now: off").is_some()
         });
         assert!(harness.query_by_label("Now: 3.3V").is_none());
-        assert_eq!(marked(&harness, "Power 3.3 V"), None);
-        assert_eq!(marked(&harness, "Power off"), on);
+        assert!(!marked(&harness, "Target power: 3.3 V"));
+        assert!(marked(&harness, "Target power: Off"));
     }
 
     #[test]
@@ -665,7 +678,7 @@ mod tests {
         assert_eq!(count(&harness, STORE_OFF_TEXT), 2);
         replies.insert(vec![0x81, 0x04], after(1, 2));
         let _ = device.clone().replies(replies.clone());
-        harness.get_by_label("RISC-V bridge on").click();
+        harness.get_by_label("RISC-V bridge: On").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label("Now: on, stored auto").is_some()
         });
@@ -684,7 +697,7 @@ mod tests {
         assert_eq!(device.writes(), written);
         replies.insert(vec![0x81, 0x04], after(0, 0));
         let _ = device.clone().replies(replies);
-        harness.get_by_label("RISC-V bridge off").click();
+        harness.get_by_label("RISC-V bridge: Off").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label("Now: off, stored off").is_some()
         });
@@ -706,7 +719,7 @@ mod tests {
         assert!(status_has(&harness, "JTAG wire:     4-wire"));
         replies.insert(vec![0x87, 0x7F], vec![0x87, 0, 1, 1]);
         let _ = device.clone().replies(replies.clone());
-        harness.get_by_label("JTAG wire cJTAG").click();
+        harness.get_by_label("JTAG wire: cJTAG").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label("Now: cJTAG").is_some()
         });
@@ -719,7 +732,7 @@ mod tests {
         });
         replies.insert(vec![0x87, 0x7F], vec![0x87, 0, 2, 0]);
         let _ = device.clone().replies(replies);
-        harness.get_by_label("JTAG wire auto").click();
+        harness.get_by_label("JTAG wire: Auto").click();
         wait_for(&mut harness, |harness| {
             harness
                 .query_by_label("Now: auto (4-wire at the last port start)")
@@ -761,7 +774,7 @@ mod tests {
             |harness| click_at(harness, egui::pos2(5.0, 5.0)),
         ];
         for cancel in cancel {
-            harness.get_by_label("Power 5 V").click();
+            harness.get_by_label("Target power: 5 V").click();
             wait_for(&mut harness, |harness| {
                 harness.query_by_label(WARNING_5V).is_some()
             });
@@ -780,16 +793,16 @@ mod tests {
 
     #[test]
     fn double_click_does_not_confirm_5v() {
-        // In a window of 640 points, "Switch to 5 V" opens on top of "Power 5 V"
-        for (width, on_top) in [(640.0, true), (720.0, false)] {
+        // In a window of 490 points, "Switch to 5 V" opens on top of "5 V"
+        for (width, on_top) in [(490.0, true), (720.0, false)] {
             let device = cmsis_dap("A");
             let mut harness = window(std::slice::from_ref(&device));
             harness.set_size(egui::vec2(width, 840.0));
             select(&mut harness);
             harness.run_steps(2);
             let written = device.writes();
-            let power = harness.get_by_label("Power 5 V").rect();
-            // The dialog is in the center of the window, with its buttons 10 points below: at the height of "Power 5 V"
+            let power = harness.get_by_label("Target power: 5 V").rect();
+            // The dialog is in the center of the window, with its buttons 10 points below: at the height of "5 V"
             harness.set_size(egui::vec2(width, 2.0 * (power.center().y - 10.0)));
             harness.run_steps(2);
             let pos = power.lerp_inside(egui::vec2(0.7, 0.5));
@@ -825,7 +838,7 @@ mod tests {
             replies.insert(read, vec![0x82, 0, 0x88, 0x13, 2]);
         }
         let _ = device.clone().replies(replies);
-        harness.get_by_label("Power 5 V").click();
+        harness.get_by_label("Target power: 5 V").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label(WARNING_5V).is_some()
         });
@@ -901,7 +914,7 @@ mod tests {
         });
         assert!(status_has(&harness, "Resource busy"));
         assert!(status_has(&harness, "Supply:        3.3V"));
-        assert!(harness.query_by_label("Power 3.3 V").is_some());
+        assert!(harness.query_by_label("Target power: 3.3 V").is_some());
         // No retry until the next request
         let (claimed, read) = (claims(&device), identities(&device));
         wait_for(&mut harness, |_| identities(&device) >= read + 2);
@@ -922,9 +935,9 @@ mod tests {
         });
         harness.get_by_label("A").click();
         wait_for(&mut harness, |harness| {
-            harness.query_by_label("Power 3.3 V").is_some()
+            harness.query_by_label("Target power: 3.3 V").is_some()
         });
-        harness.get_by_label("Power 3.3 V").click();
+        harness.get_by_label("Target power: 3.3 V").click();
         wait_for(&mut harness, |harness| {
             harness.state().state().result().starts_with("Failed: ")
         });
