@@ -959,7 +959,7 @@ Shared resources:
 - A stop puts back the channel without the circular mode and without interrupts, because the JTAG fast path does not set them.
 - A stop resets TIM5, so the timer sends no more DMA requests on DMA2 channel 2.
 - The one-wire engine (DMA2 channels 10 and 11), the UART bridge (DMA2 channels 8 and 9) and the UART mode (DMA1 channel 6) use other channels.
-- TIM2_CH4 on DMA1 channel 7 is not used: the SWIM plan uses TIM2_CH2 on PA1, which shares DMA1 channel 7.
+- TIM2_CH4 on DMA1 channel 7 is not used: the SWIM wire uses TIM2_CH2 on PA1, which shares DMA1 channel 7.
 
 ### SWO trace endpoint
 

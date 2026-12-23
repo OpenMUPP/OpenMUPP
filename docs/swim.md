@@ -1,11 +1,11 @@
-# STM8 SWIM with the ST-Link protocol (draft)
+# STM8 SWIM with the ST-Link protocol
 
 This document describes the USB protocol of the ST-Link/V2 in SWIM mode, and the SWIM wire protocol between the probe and an STM8 target.
 SWIM (single wire interface module) is the debug interface of the STM8.
-OpenMUPP will speak this protocol, so that OpenOCD and stm8flash can program and debug STM8 targets.
+OpenMUPP v1 speaks this protocol, so that OpenOCD can program and debug STM8 targets, and stm8flash can program them.
 
-Status: draft. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)) the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
-The OpenMUPP v1 passed the hardware test on Linux with OpenOCD and stm8flash. The test did not examine NRST, Windows or macOS (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
+Status: implemented on the OpenMUPP v1. The firmware has the SWIM engine (see [SWIM engine](#swim-engine)), the wire of the OpenMUPP v1 (see [Wire of the OpenMUPP v1](#wire-of-the-openmupp-v1)), the ST-Link command processor (see [ST-Link processor](#st-link-processor)) and the USB interface (see [USB interface of the probe](#usb-interface-of-the-probe)).
+The OpenMUPP v1 passed the hardware test on Linux with OpenOCD and stm8flash, on an STM8L050J3. The test did not examine NRST, other STM8 devices, Windows or macOS (see [Hardware test of the OpenMUPP v1](#hardware-test-of-the-openmupp-v1)).
 The facts in this document come from ST UM0470, the OpenOCD source, the stm8flash source and captures of a real ST-Link/V2 (see [Sources](#sources)).
 The captures confirm or correct the facts from the sources. [Open questions](#open-questions) lists the facts that no capture shows.
 No vendor code was copied.
@@ -282,7 +282,7 @@ The pins and the timers come from `docs/hardware.md` of the [openmupp-v1](https:
   The other DMA1 users are the JTAG fast path (channels 4 and 5).
   `TIM10_CH3` makes no DMA request, so DMA2 channel 9 stays with UART7 RX. SWIM does not use TIM5, the SWO timer.
 - The release DMA writes the full `GPIOC_CFGHR` (PC8 to PC15). The other pins keep their configuration, because only the main loop changes it, and the main loop waits in the transfer.
-- The SWIM wire uses the debug pins without the pin owner. The ST-Link interface (S4) adds the owner.
+- The SWIM wire uses the debug pins without the pin owner. The ST-Link interface adds the owner.
 
 ### Bench test
 
@@ -646,7 +646,7 @@ The firmware follows the real probe.
 ## Reference transcripts
 
 The files `tests/replay/stlink-swim-*.trace` hold the USB transfers of the host sequences above.
-They come from the host sources. The replies are those that OpenMUPP will send, with a mock target.
+They come from the host sources. The replies are those that OpenMUPP sends, with a mock target.
 The connect part of the OpenOCD traces has the same commands as the capture `openocd-connect-cold`.
 The stm8flash trace takes `HSIT` = 1 and an erased block. Thus it has the high-speed path and fast block programming, which the captures do not have.
 At high speed, `SWIM_CSR` reads `b3` (`HS` set). Thus stm8flash writes `b7` for the reset at the end.
