@@ -31,11 +31,26 @@ Thus the GUI reads these fields only at these times:
 The panel shows the age of the last read.
 When a read fails, for example because a debugger uses the probe, the panel keeps the old values and shows the error.
 
-The buttons switch the personality, switch the target supply, set the bridge mode and the UART mode, and reset the probe.
-The GUI shows only the buttons for the commands that the active personality and the firmware have.
+## Action groups
+
+Below the status panel, each function of the probe has a group.
+A group has a title, a short text that tells what the setting does, and the buttons.
+"Now:" shows the current value of the setting. The status panel shows the same value.
+
+| Group | Buttons | Function |
+|---|---|---|
+| Personality | "Switch to ..." | Selects the USB protocol of the probe, and thus the tools that can use it. |
+| Target power | "Power on", "Power off", "Clear fault" | Supplies the target with 3.3 V. "Clear fault" is there only after a supply fault. |
+| RISC-V bridge | "Bridge off", "Bridge on", "Bridge auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP. |
+| UART | "UART normal", "UART single" | Selects two wires (TX and RX), or one wire on the TX pin. |
+| Reset | "Reset probe" | Restarts the probe. This group has no value. |
+
+The GUI shows only the groups that the active personality and the firmware support.
 
 The firmware reports a supply fault in one reply only.
-The panel keeps the text "a fault switched it off" until you click "Clear fault", or until "Power on" succeeds.
+The status panel and the "Target power" group keep the text "a fault switched it off" until you click "Clear fault", or until "Power on" succeeds.
+
+The bottom of the window shows the result of the last action. It stays in view when you scroll the panels.
 
 ## Firmware panel
 

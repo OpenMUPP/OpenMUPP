@@ -5,7 +5,7 @@
 
 use crate::services::{Progress, Services};
 use mupp::quote_word;
-use openmupp::probe::{Status, status_text};
+use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, status_text};
 use openmupp::setup;
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
@@ -16,41 +16,92 @@ fn arguments(words: &[&str]) -> Arguments {
     words.iter().map(|word| (*word).to_owned()).collect()
 }
 
-/// (label, mupp arguments) of each action that the active personality and the firmware of the probe have.
-pub fn actions(status: &Status) -> Vec<(String, Arguments)> {
+/// The buttons of one function of the probe.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub title: &'static str,
+    /// What the setting does.
+    pub text: &'static str,
+    /// The current value of the setting. None: the group has no setting.
+    pub value: Option<String>,
+    /// (label, mupp arguments). "Clear fault" has no arguments: it changes only the state of the window.
+    pub buttons: Vec<(String, Option<Arguments>)>,
+}
+
+/// The button that runs mupp with these words.
+fn button(label: String, words: &[&str]) -> (String, Option<Arguments>) {
+    (label, Some(arguments(words)))
+}
+
+/// The groups of the functions that the active personality and the firmware of the probe have. fault is the latched
+/// supply fault.
+pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
     let active = status.personality.as_str();
     if active == Personality::Bootloader.name() || active == UNKNOWN {
         return Vec::new();
     }
-    let mut result: Vec<(String, Arguments)> = status
+    let mut result = Vec::new();
+    let others: Vec<_> = status
         .personalities
         .iter()
         .flatten()
         .filter(|name| *name != active)
-        .map(|name| (format!("Switch to {name}"), arguments(&["switch", name])))
+        .map(|name| button(format!("Switch to {name}"), &["switch", name]))
         .collect();
+    if !others.is_empty() {
+        result.push(Group {
+            title: "Personality",
+            text: "Selects the USB protocol of the probe, and thus the tools that can use it.",
+            value: Some(active.to_owned()),
+            buttons: others,
+        });
+    }
     if active == Personality::CmsisDap.name() {
         // A field is None when the firmware does not have the command
-        if status.supply.is_some() {
-            for operation in ["on", "off"] {
-                result.push((
-                    format!("Power {operation}"),
-                    arguments(&["power", operation]),
-                ));
+        if let Some(supply) = &status.supply {
+            let mut buttons: Vec<_> = ["on", "off"]
+                .map(|operation| button(format!("Power {operation}"), &["power", operation]))
+                .into();
+            if fault {
+                buttons.push(("Clear fault".to_owned(), None));
             }
+            result.push(Group {
+                title: "Target power",
+                text: "Supplies the target with 3.3 V from the probe.",
+                value: Some(format!(
+                    "{supply}{}",
+                    if fault { SUPPLY_FAULT_TEXT } else { "" }
+                )),
+                buttons,
+            });
         }
-        if status.bridge.is_some() {
-            for mode in ["off", "on", "auto"] {
-                result.push((format!("Bridge {mode}"), arguments(&["bridge", mode])));
-            }
+        if let Some(bridge) = &status.bridge {
+            result.push(Group {
+                title: "RISC-V bridge",
+                text: "Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP.",
+                value: Some(bridge.clone()),
+                buttons: ["off", "on", "auto"]
+                    .map(|mode| button(format!("Bridge {mode}"), &["bridge", mode]))
+                    .into(),
+            });
         }
-        if status.uart.is_some() {
-            for mode in ["normal", "single"] {
-                result.push((format!("UART {mode}"), arguments(&["uart", mode])));
-            }
+        if let Some(uart) = &status.uart {
+            result.push(Group {
+                title: "UART",
+                text: "Normal uses two wires, TX and RX. Single sends and receives on the TX pin.",
+                value: Some(uart.clone()),
+                buttons: ["normal", "single"]
+                    .map(|mode| button(format!("UART {mode}"), &["uart", mode]))
+                    .into(),
+            });
         }
     }
-    result.push(("Reset".to_owned(), arguments(&["reset"])));
+    result.push(Group {
+        title: "Reset",
+        text: "Restarts the probe. Its USB connection stops for a moment.",
+        value: None,
+        buttons: vec![button("Reset probe".to_owned(), &["reset"])],
+    });
     result
 }
 
@@ -174,8 +225,9 @@ mod tests {
 
     fn labels(device: FakeDevice, dap_serial: Option<&str>) -> Vec<String> {
         let (rows, _) = poll(&FakeUsb::new(&[device]), dap_serial);
-        actions(&rows[0].status)
+        groups(&rows[0].status, false)
             .into_iter()
+            .flat_map(|group| group.buttons)
             .map(|(label, _)| label)
             .collect()
     }
@@ -200,20 +252,52 @@ mod tests {
                 "Bridge auto",
                 "UART normal",
                 "UART single",
-                "Reset"
+                "Reset probe"
             ]
         );
         let (rows, _) = poll(&FakeUsb::new(&[cmsis_dap("A")]), Some("A"));
-        let all = actions(&rows[0].status);
-        assert_eq!(all[0].1, ["switch", "versaloon"]);
-        assert_eq!(all[2].1, ["power", "on"]);
+        let all = groups(&rows[0].status, false);
+        let first = |group: usize| all[group].buttons[0].1.clone().unwrap();
+        assert_eq!(first(0), ["switch", "versaloon"]);
+        assert_eq!(first(1), ["power", "on"]);
+    }
+
+    #[test]
+    fn groups_show_the_current_values() {
+        let values = |device: FakeDevice, fault: bool| -> Vec<(&str, Option<String>)> {
+            let (rows, _) = poll(&FakeUsb::new(&[device]), Some("A"));
+            groups(&rows[0].status, fault)
+                .into_iter()
+                .map(|group| (group.title, group.value))
+                .collect()
+        };
+        let value = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            values(cmsis_dap("A"), false),
+            [
+                ("Personality", value("cmsis-dap")),
+                ("Target power", value("3.3V")),
+                ("RISC-V bridge", value("auto")),
+                ("UART", value("single")),
+                ("Reset", None),
+            ]
+        );
+        assert_eq!(
+            values(cmsis_dap("A"), true)[1].1,
+            value("3.3V, a fault switched it off")
+        );
+        // The supply fault of the CMSIS-DAP personality adds no group to another personality
+        assert_eq!(
+            values(versaloon(), true),
+            [("Personality", value("versaloon")), ("Reset", None)]
+        );
     }
 
     #[test]
     fn versaloon_has_no_dap_actions() {
         assert_eq!(
             labels(versaloon(), Some("A")),
-            ["Switch to cmsis-dap", "Reset"]
+            ["Switch to cmsis-dap", "Reset probe"]
         );
     }
 
@@ -221,7 +305,7 @@ mod tests {
     fn firmware_without_the_commands() {
         assert_eq!(
             labels(cmsis_dap("A"), None),
-            ["Switch to versaloon", "Switch to wch-link", "Reset"]
+            ["Switch to versaloon", "Switch to wch-link", "Reset probe"]
         );
     }
 

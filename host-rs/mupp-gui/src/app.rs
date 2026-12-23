@@ -113,6 +113,34 @@ impl App {
         clicked.and_then(|serial| self.state.select(Some(serial)))
     }
 
+    /// The groups of the action buttons. Returns the request of a button.
+    fn action_groups(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+        let mut request = None;
+        for group in self.state.groups() {
+            ui.group(|ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(group.title);
+                    if let Some(value) = &group.value {
+                        ui.label(format!("Now: {value}"));
+                    }
+                });
+                ui.label(group.text);
+                // Only the buttons wait for the end of an action: the texts stay readable
+                ui.add_enabled_ui(!self.state.busy(), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, arguments) in group.buttons {
+                            if ui.button(&label).clicked() {
+                                request = self.state.start_action(&label, arguments);
+                            }
+                        }
+                    });
+                });
+            });
+        }
+        request
+    }
+
     /// The firmware panel. The installed version is in the status panel. Returns the request of a button.
     fn firmware_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
@@ -232,14 +260,8 @@ impl eframe::App for App {
                     if ui.button("Refresh").clicked() {
                         requests.extend(self.state.refresh());
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        for (label, arguments) in self.state.buttons() {
-                            if ui.button(&label).clicked() {
-                                requests.extend(self.state.start_action(&label, arguments));
-                            }
-                        }
-                    });
                 });
+                requests.extend(self.action_groups(ui));
                 ui.separator();
                 requests.extend(self.firmware_panel(ui));
                 ui.separator();
@@ -269,10 +291,13 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
+    /// High enough for all panels: a click needs the button in view.
+    const WINDOW_SIZE: egui::Vec2 = egui::vec2(720.0, 1000.0);
+
     fn window(devices: &[FakeDevice]) -> Harness<'static, App> {
         let usb = FakeUsb::new(devices);
         Harness::builder()
-            .with_size(egui::vec2(720.0, 560.0))
+            .with_size(WINDOW_SIZE)
             .build_eframe(move |cc| App::new(&cc.egui_ctx, usb, FakeServices::new()))
     }
 
@@ -288,7 +313,7 @@ mod tests {
     ) {
         let (hold, state) = (services.hold.clone(), world.state.clone());
         let harness = Harness::builder()
-            .with_size(egui::vec2(720.0, 640.0))
+            .with_size(WINDOW_SIZE)
             .build_eframe(move |cc| App::new(&cc.egui_ctx, world, services));
         (harness, hold, state)
     }
@@ -497,6 +522,40 @@ mod tests {
         });
         assert!(device.writes().contains(&vec![0x86, 0x00]));
         assert!(!harness.state().state().busy());
+    }
+
+    #[test]
+    fn groups_show_a_title_a_text_and_the_value() {
+        let device = cmsis_dap("A");
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        for label in [
+            "Now: cmsis-dap",
+            "Target power",
+            "Supplies the target with 3.3 V from the probe.",
+            "Now: 3.3V",
+            "RISC-V bridge",
+            "Now: auto",
+            "UART",
+            "Now: single",
+        ] {
+            assert!(harness.query_by_label(label).is_some(), "{label}");
+        }
+        // The value and the buttons of a group are together, the next group is below them
+        let y = |label: &str| harness.get_by_label(label).rect().center().y;
+        assert!(y("Target power") < y("Power on") && y("Power off") < y("RISC-V bridge"));
+        assert!(y("RISC-V bridge") < y("Bridge auto") && y("Bridge auto") < y("UART"));
+        // The value follows an action
+        let mut replies = dap_replies();
+        for operation in [0x00, 0x02] {
+            replies.insert(vec![0x82, operation], vec![0x82, 0, 0, 0, 0]);
+        }
+        let _ = device.clone().replies(replies);
+        harness.get_by_label("Power off").click();
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("Now: off").is_some()
+        });
+        assert!(harness.query_by_label("Now: 3.3V").is_none());
     }
 
     #[test]
@@ -742,7 +801,7 @@ mod tests {
         let hold = services.hold.clone();
         let usb = FakeUsb::new(&[cmsis_dap("A")]);
         let harness = Harness::builder()
-            .with_size(egui::vec2(720.0, 720.0))
+            .with_size(WINDOW_SIZE)
             .build_eframe(move |cc| App::new(&cc.egui_ctx, usb, services));
         (harness, rules, hold)
     }
@@ -823,7 +882,7 @@ mod tests {
         // The other actions wait for the end of the setup
         for label in [
             "Refresh",
-            "Reset",
+            "Reset probe",
             "Check setup",
             "Install udev rules",
             "Check latest",

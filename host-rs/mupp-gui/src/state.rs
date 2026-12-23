@@ -2,7 +2,7 @@
 //! The state of the window, without egui, so that the tests need no window.
 
 use crate::actions::{
-    Arguments, SETUP_CHECK, actions, can_read_release, recovery_command, setup_actions,
+    Arguments, Group, SETUP_CHECK, can_read_release, groups, recovery_command, setup_actions,
     status_lines, update_arguments,
 };
 use crate::poll::Row;
@@ -316,7 +316,7 @@ impl GuiState {
         self.selected.clone().map(Request::Refresh)
     }
 
-    /// The click on an action button: arguments from [`GuiState::buttons`].
+    /// The click on an action button: arguments from [`GuiState::groups`].
     pub fn start_action(&mut self, label: &str, arguments: Option<Arguments>) -> Option<Request> {
         if self.busy() {
             return None;
@@ -390,32 +390,24 @@ impl GuiState {
                 "Select a probe".to_owned()
             };
         };
-        let fault = status
-            .serial
-            .as_ref()
-            .is_some_and(|serial| self.faults.contains(serial));
-        let mut lines = status_lines(status, fault);
+        let mut lines = status_lines(status, self.has_fault(status));
         lines.extend(self.dap_note(status));
         lines.join("\n")
     }
 
-    /// (label, mupp arguments) of the action buttons. "Clear fault" has no arguments.
-    pub fn buttons(&self) -> Vec<(String, Option<Arguments>)> {
-        let Some(status) = &self.current else {
-            return Vec::new();
-        };
-        let mut buttons: Vec<(String, Option<Arguments>)> = actions(status)
-            .into_iter()
-            .map(|(label, arguments)| (label, Some(arguments)))
-            .collect();
-        if status
+    /// The groups of the action buttons.
+    pub fn groups(&self) -> Vec<Group> {
+        self.current
+            .as_ref()
+            .map_or_else(Vec::new, |status| groups(status, self.has_fault(status)))
+    }
+
+    /// True when the probe has a supply fault that the user did not clear yet.
+    fn has_fault(&self, status: &Status) -> bool {
+        status
             .serial
             .as_ref()
             .is_some_and(|serial| self.faults.contains(serial))
-        {
-            buttons.push(("Clear fault".to_owned(), None));
-        }
-        buttons
     }
 
     /// The status of the row with the last CMSIS-DAP fields. A poll without a DAP read keeps them, a failed read
@@ -517,16 +509,18 @@ mod tests {
 
     fn labels(state: &GuiState) -> Vec<String> {
         state
-            .buttons()
+            .groups()
             .into_iter()
+            .flat_map(|group| group.buttons)
             .map(|(label, _)| label)
             .collect()
     }
 
     fn click(state: &mut GuiState, label: &str) -> Option<Request> {
         let (_, arguments) = state
-            .buttons()
+            .groups()
             .into_iter()
+            .flat_map(|group| group.buttons)
             .find(|(button, _)| button == label)
             .unwrap_or_else(|| panic!("no button {label}"));
         state.start_action(label, arguments)
@@ -593,7 +587,7 @@ mod tests {
         );
         state.select(Some("A".to_owned()));
         state.show_probes(rows(&[bootloader], false), String::new());
-        assert!(state.buttons().is_empty());
+        assert!(state.groups().is_empty());
     }
 
     #[test]
@@ -612,7 +606,7 @@ mod tests {
         assert_eq!(state.result(), "Power on ...");
         // The other requests wait for the end of the action
         assert_eq!(state.refresh(), None);
-        assert_eq!(click(&mut state, "Reset"), None);
+        assert_eq!(click(&mut state, "Reset probe"), None);
         state.action_done(
             false,
             "Supply: off, a fault switched it off, VTREF 0 mV".to_owned(),
@@ -751,7 +745,7 @@ mod tests {
         assert_eq!(state.select(None), None);
         assert_eq!(state.check_latest(), None);
         assert_eq!(state.start_update(None), None);
-        assert_eq!(click(&mut state, "Reset"), None);
+        assert_eq!(click(&mut state, "Reset probe"), None);
         state.show_progress(Step::Check, 0, 0);
         assert_eq!(state.result(), "Checking the image ...");
         state.show_progress(Step::Write, 0, 1000);
@@ -940,7 +934,7 @@ mod tests {
         assert_eq!(state.refresh(), None);
         assert_eq!(state.select(None), None);
         assert_eq!(state.check_latest(), None);
-        assert_eq!(click(&mut state, "Reset"), None);
+        assert_eq!(click(&mut state, "Reset probe"), None);
         assert_eq!(setup(&mut state, "Check setup"), None);
         // The worker waits for the password dialog
         assert!(!state.close_requested());
