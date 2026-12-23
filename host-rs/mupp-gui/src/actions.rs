@@ -5,7 +5,7 @@
 
 use crate::services::{Progress, Services};
 use mupp::quote_word;
-use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, has_5v_supply};
+use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, has_5v_supply, vtref_text};
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
 /// The mupp arguments of an action.
@@ -281,7 +281,7 @@ pub fn details(status: &Status) -> Vec<(&'static str, String)> {
     if status.personality == Personality::CmsisDap.name() {
         result.extend([
             ("Adapter", status.adapter.clone()),
-            ("VTREF", status.vtref_mv.map(|mv| format!("{mv} mV"))),
+            ("VTREF", status.vtref_mv.map(vtref_text)),
         ]);
     }
     result

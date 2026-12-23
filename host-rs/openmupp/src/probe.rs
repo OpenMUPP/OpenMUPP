@@ -54,6 +54,9 @@ const VPP_TARGET_FAULT: u8 = 3;
 pub const VPP_TIMEOUT_MS: u32 = 3000;
 /// TargetPower::externalSupplyMillivolts (src/protocol/TargetPower.h): keep both equal.
 const TARGET_SUPPLY_MV: u16 = 1000;
+/// The level shifters isolate the target below this voltage, so a lower VTREF is no supply. With no target, the
+/// offset of the ADC gives some mV.
+const VTREF_MIN_MV: u16 = 100;
 /// The board revisions that the firmware knows, by board ID slot.
 fn board_revision(slot: u8) -> Option<&'static str> {
     match slot {
@@ -935,6 +938,11 @@ fn jtag_text(status: &Status) -> Option<String> {
     })
 }
 
+/// VTREF as text, for example "3300 mV". Below VTREF_MIN_MV it is "0 mV"; status_json() has the measured value.
+pub fn vtref_text(mv: u16) -> String {
+    format!("{} mV", if mv < VTREF_MIN_MV { 0 } else { mv })
+}
+
 /// The lines of the status view of one probe. "-" is a field that the probe does not have.
 pub fn status_text(status: &Status) -> Vec<String> {
     let mut supply = status.supply.clone();
@@ -954,7 +962,7 @@ pub fn status_text(status: &Status) -> Vec<String> {
         ("Version", status.version.clone()),
         ("Adapter", status.adapter.clone()),
         ("Supply", supply),
-        ("VTREF", status.vtref_mv.map(|mv| format!("{mv} mV"))),
+        ("VTREF", status.vtref_mv.map(vtref_text)),
         ("RISC-V bridge", bridge_text(status)),
         ("UART", status.uart.clone()),
         ("JTAG wire", jtag_text(status)),
@@ -1484,6 +1492,20 @@ mod tests {
                 "Error:         Operation timed out",
             ]
         );
+    }
+
+    #[test]
+    fn small_vtref_shows_zero() {
+        assert_eq!(vtref_text(5), "0 mV");
+        assert_eq!(vtref_text(99), "0 mV");
+        assert_eq!(vtref_text(100), "100 mV");
+        let status = Status {
+            vtref_mv: Some(5),
+            ..Status::default()
+        };
+        assert!(status_text(&status).contains(&"VTREF:         0 mV".to_owned()));
+        // The JSON keeps the measured value
+        assert!(status_json(&[status]).contains("\"vtref_mv\": 5,"));
     }
 
     #[test]

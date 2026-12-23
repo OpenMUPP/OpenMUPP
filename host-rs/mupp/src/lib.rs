@@ -38,7 +38,8 @@ personalities of the image, the firmware version, the adapter, the target supply
 mode of the RISC-V bridge with its stored mode, the wire mode of the UART and the JTAG wire mode. A field that the personality or the firmware does not have \
 shows \"-\". Only the CMSIS-DAP personality has the adapter, the supply, VTREF, the bridge, the UART and the JTAG wire mode. For firmware \
 without the identity request, the version comes from DAP_Info. A dongle in the bootloader shows only the USB fields. \
---json writes the same fields as a JSON list, with null for \"-\" and VTREF in mV (vtref_mv). The command takes the \
+A VTREF below 100 mV shows as 0 mV. \
+--json writes the same fields as a JSON list, with null for \"-\" and the measured VTREF in mV (vtref_mv). The command takes the \
 fault report of the target supply: the fault shows one time.
 
 \"update --file <image>\" writes an app-8k image (.bin or .hex) to the probe: it reads the identity, checks the image \
@@ -81,7 +82,7 @@ next read does not show the fault again.
 \"power\" switches the target supply and reads the target voltage: \"3.3V\" or \"on\" selects 3.3 V, \"5V\" \
 selects 5 V, and \"off\" switches it off. Only OpenMUPP v1 has the 5 V supply. 5 V can damage a 3.3 V target: the \
 command does not ask for a confirmation. The firmware refuses to switch on a target that has its own supply, and it \
-refuses 5 V when the USB supply is out of range. See docs/cmsis-dap.md, \"Target power\".
+refuses 5 V when the USB supply is out of range. A target voltage below 100 mV shows as 0 mV. See docs/cmsis-dap.md, \"Target power\".
 
     mupp power 3.3V
     mupp power 5V
@@ -819,8 +820,8 @@ fn command_power<U: Usb>(
     }
     writeln!(
         output.out,
-        "Target voltage: {} mV",
-        probe::power_millivolts(&reply)
+        "Target voltage: {}",
+        probe::vtref_text(probe::power_millivolts(&reply))
     )?;
     Ok(0)
 }
@@ -2532,6 +2533,11 @@ JTAG wire:     auto (cJTAG at the last port start)
             let switched = format!("The target power is {operation}\n");
             assert_eq!(out.starts_with(&switched), operation != "status", "{out}");
             assert!(out.ends_with("Target voltage: 3300 mV\n"), "{out}");
+        }
+        // 5 mV is the offset of the ADC
+        for operation in ["off", "status"] {
+            let (_, out, _) = mupp(&[dap(&[0x82, 0, 5, 0])], &["power", operation]);
+            assert!(out.ends_with("Target voltage: 0 mV\n"), "{out}");
         }
     }
 

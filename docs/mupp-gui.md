@@ -45,6 +45,8 @@ To install the rules in a terminal, run `mupp setup`. It shows the `sudo` comman
 
 Select a probe to see its status panel. It is to the right of the probe list, or below the list in a narrow window.
 The panel shows only the fields of `mupp status` that neither the list nor a group shows: the USB ID, the image, the adapter and VTREF.
+A VTREF below 100 mV shows as 0 mV, because the level shifters of OpenMUPP v1 isolate the target below this voltage.
+With no target, the offset of the ADC gives some mV. `mupp adapter` shows the measured value.
 The identity fields update each second.
 The CMSIS-DAP fields are the adapter, VTREF and the settings in the groups, for example the target power.
 To read them, the GUI claims the USB interface. A claim can make the start of a debugger fail.
