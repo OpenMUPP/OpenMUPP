@@ -58,6 +58,7 @@ When the board shows `-`, the GUI does not offer 5 V.
 
 5 V can damage a 3.3 V target.
 Thus "Power 5 V" first shows a warning. Click "Switch to 5 V" to confirm.
+The warning ignores clicks in the first second, so that a double click on "Power 5 V" does not confirm it.
 "Cancel", the Esc key and a click outside of the warning send nothing to the probe.
 
 The firmware can refuse a switch-on. The result then shows the possible causes, for example a target that has its own supply (see [Target power](cmsis-dap.md#target-power) in `cmsis-dap.md`).

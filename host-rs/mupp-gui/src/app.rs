@@ -9,11 +9,17 @@ use crate::worker::{Reply, Worker};
 use eframe::egui;
 use openmupp::usb::Usb;
 
+/// The time in seconds from the opening of the 5 V warning until it takes a click. The dialog can open under the pointer:
+/// the second click of a double click must not confirm it, and must not close it unread.
+const CONFIRM_DELAY: f64 = 1.0;
+
 pub struct App {
     state: GuiState,
     worker: Worker,
     /// The path in the image field of the firmware panel.
     image_path: String,
+    /// The egui time of the opening of the 5 V warning. None: it is not open.
+    warned_at: Option<f64>,
 }
 
 impl App {
@@ -28,6 +34,7 @@ impl App {
             state: GuiState::default(),
             worker: Worker::start(usb, services, move || ctx.request_repaint()),
             image_path: String::new(),
+            warned_at: None,
         }
     }
 
@@ -150,19 +157,31 @@ impl App {
     /// The 5 V warning. Returns the request after a confirmation.
     fn confirm_5v(&mut self, ctx: &egui::Context) -> Option<Request> {
         if !self.state.asks_5v() {
+            self.warned_at = None;
             return None;
+        }
+        let now = ctx.input(|input| input.time);
+        let wait = *self.warned_at.get_or_insert(now) + CONFIRM_DELAY - now;
+        let ready = wait <= 0.0;
+        if !ready {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
         }
         let modal = egui::Modal::new(egui::Id::unique("confirm_5v")).show(ctx, |ui| {
             ui.label(WARNING_5V);
-            ui.horizontal(|ui| {
-                let cancelled = ui.button("Cancel").clicked();
-                let confirmed = ui.button("Switch to 5 V").clicked();
-                (cancelled, confirmed)
+            ui.add_enabled_ui(ready, |ui| {
+                ui.horizontal(|ui| {
+                    let cancelled = ui.button("Cancel").clicked();
+                    let confirmed = ui.button("Switch to 5 V").clicked();
+                    (cancelled, confirmed)
+                })
+                .inner
             })
             .inner
         });
         let (cancelled, confirmed) = modal.inner;
-        if confirmed || cancelled || modal.should_close() {
+        // Esc always closes the warning
+        let closed = modal.should_close() && (ready || !modal.backdrop_response.clicked());
+        if confirmed || cancelled || closed {
             return self.state.answer_5v(confirmed);
         }
         None
@@ -326,6 +345,8 @@ mod tests {
         let usb = FakeUsb::new(devices);
         Harness::builder()
             .with_size(WINDOW_SIZE)
+            // The frame time of a real window: the default of 0.25 s is long against CONFIRM_DELAY
+            .with_step_dt(1.0 / 60.0)
             .build_eframe(move |cc| App::new(&cc.egui_ctx, usb, FakeServices::new()))
     }
 
@@ -615,6 +636,7 @@ mod tests {
             wait_for(&mut harness, |harness| {
                 harness.query_by_label(WARNING_5V).is_some()
             });
+            wait_for(&mut harness, |harness| enabled(harness, "Switch to 5 V"));
             cancel(&mut harness);
             wait_for(&mut harness, |harness| {
                 harness.query_by_label(WARNING_5V).is_none()
@@ -624,6 +646,39 @@ mod tests {
             let read = identities(&device);
             wait_for(&mut harness, |_| identities(&device) >= read + 2);
             assert_eq!(device.writes(), written);
+        }
+    }
+
+    #[test]
+    fn double_click_does_not_confirm_5v() {
+        // In a window of 640 points, "Switch to 5 V" opens on top of "Power 5 V"
+        for (width, on_top) in [(640.0, true), (720.0, false)] {
+            let device = cmsis_dap("A");
+            let mut harness = window(std::slice::from_ref(&device));
+            harness.set_size(egui::vec2(width, 840.0));
+            select(&mut harness);
+            harness.run_steps(2);
+            let written = device.writes();
+            let power = harness.get_by_label("Power 5 V").rect();
+            let pos = power.lerp_inside(egui::vec2(0.7, 0.5));
+            click_at(&mut harness, pos);
+            wait_for(&mut harness, |harness| {
+                harness.query_by_label("Switch to 5 V").is_some()
+            });
+            let confirm = harness.get_by_label("Switch to 5 V").rect();
+            assert_eq!(confirm.contains(pos), on_top, "{pos:?} {confirm:?}");
+            click_at(&mut harness, pos);
+            // Directly on each button and outside of the dialog, so the test does not need the overlap
+            let cancel = harness.get_by_label("Cancel").rect();
+            for pos in [confirm.center(), cancel.center(), egui::pos2(5.0, 5.0)] {
+                click_at(&mut harness, pos);
+            }
+            // The warning stays, and the worker had the time to send a request
+            assert!(harness.query_by_label(WARNING_5V).is_some());
+            let read = identities(&device);
+            wait_for(&mut harness, |_| identities(&device) >= read + 2);
+            assert_eq!(device.writes(), written);
+            assert!(enabled(&harness, "Switch to 5 V"));
         }
     }
 
@@ -643,6 +698,7 @@ mod tests {
             harness.query_by_label(WARNING_5V).is_some()
         });
         assert!(!device.writes().contains(&request));
+        wait_for(&mut harness, |harness| enabled(harness, "Switch to 5 V"));
         harness.get_by_label("Switch to 5 V").click();
         wait_for(&mut harness, |harness| {
             harness.query_by_label("Now: 5V").is_some()
