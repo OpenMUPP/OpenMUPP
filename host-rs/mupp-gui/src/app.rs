@@ -4,7 +4,7 @@
 use crate::actions::WARNING_5V;
 use crate::poll::{COLUMNS, row_texts};
 use crate::services::Services;
-use crate::state::{GuiState, Request};
+use crate::state::{CHECK_LABEL, GuiState, INSTALL_LABEL, READ_LABEL, Request};
 use crate::worker::{Reply, Worker};
 use eframe::egui;
 use openmupp::usb::Usb;
@@ -263,20 +263,22 @@ impl App {
         request
     }
 
-    /// The setup panel: the host, not one probe. Returns the request of a button.
-    fn setup_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
+    /// The check for probes, at the probe list: its buttons and its result. Returns the request of a button.
+    fn check_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
-        ui.strong("Setup");
-        ui.label(self.state.setup_text());
         ui.add_enabled_ui(!self.state.busy(), |ui| {
             ui.horizontal(|ui| {
-                for (label, arguments) in self.state.setup_buttons() {
-                    if ui.button(&label).clicked() {
-                        request = self.state.start_setup(&label, arguments);
-                    }
+                if ui.button(CHECK_LABEL).clicked() {
+                    request = self.state.check_probes();
+                }
+                if self.state.can_install_rules() && ui.button(INSTALL_LABEL).clicked() {
+                    request = self.state.install_rules();
                 }
             });
         });
+        if let Some(text) = self.state.check_text() {
+            ui.label(text);
+        }
         request
     }
 
@@ -324,18 +326,22 @@ impl eframe::App for App {
                 let enabled = !self.state.busy();
                 // The worker does the action, so it also does no poll until the action ends
                 ui.add_enabled_ui(enabled, |ui| requests.extend(self.probe_list(ui)));
+                requests.extend(self.check_panel(ui));
                 ui.separator();
                 ui.monospace(self.state.status_text());
-                ui.add_enabled_ui(enabled, |ui| {
-                    if ui.button("Refresh").clicked() {
+                if self.state.has_dap_fields() {
+                    let button = ui
+                        .add_enabled(enabled, egui::Button::new(READ_LABEL))
+                        .on_hover_text(
+                            "Claims the USB interface: the start of a debugger can fail during the read",
+                        );
+                    if button.clicked() {
                         requests.extend(self.state.refresh());
                     }
-                });
+                }
                 requests.extend(self.action_groups(ui));
                 ui.separator();
                 requests.extend(self.firmware_panel(ui));
-                ui.separator();
-                requests.extend(self.setup_panel(ui));
             });
         });
         for request in requests {
@@ -509,7 +515,7 @@ mod tests {
         let row = harness.get_by_label(&b).rect();
         let color = harness.ctx.global_style().visuals.selection.bg_fill;
         // The buttons of the active settings, below the table, have the same color
-        let table_end = harness.get_by_label("Refresh").rect().top();
+        let table_end = harness.get_by_label(CHECK_LABEL).rect().top();
         let mut highlights = filled(&harness, color);
         highlights.retain(|rect| rect.top() < table_end);
         assert_eq!(highlights, [row]);
@@ -874,12 +880,12 @@ mod tests {
     }
 
     #[test]
-    fn refresh_reads_again() {
+    fn read_button_reads_the_fields_again() {
         let device = cmsis_dap("A");
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
         let claimed = claims(&device);
-        harness.get_by_label("Refresh").click();
+        harness.get_by_label(READ_LABEL).click();
         wait_for(&mut harness, |_| claims(&device) == claimed + 1);
     }
 
@@ -889,7 +895,7 @@ mod tests {
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
         let _ = device.clone().claim_error(UsbError::Busy);
-        harness.get_by_label("Refresh").click();
+        harness.get_by_label(READ_LABEL).click();
         wait_for(&mut harness, |harness| {
             status_has(harness, "The last read failed")
         });
@@ -1040,7 +1046,13 @@ mod tests {
             |harness| matches!(harness.state().state().progress(), Some((_, total)) if total > 0),
         );
         // The other actions wait for the end of the update
-        for label in ["Refresh", "Check latest", "Update", "Update from file"] {
+        for label in [
+            CHECK_LABEL,
+            READ_LABEL,
+            "Check latest",
+            "Update",
+            "Update from file",
+        ] {
             assert!(!enabled(&harness, label), "{label}");
         }
         request_close(&mut harness);
@@ -1090,33 +1102,92 @@ mod tests {
         (harness, rules, hold)
     }
 
-    fn setup_text(harness: &Harness<App>) -> String {
-        harness.state().state().setup_text().to_owned()
+    fn check_text(harness: &Harness<App>) -> String {
+        harness.state().state().check_text().unwrap_or_default()
+    }
+
+    /// Clicks "Check for probes", then waits for the missing rules and thus for the button of the installation.
+    fn check_finds_missing_rules(harness: &mut Harness<App>) {
+        harness.run_steps(2);
+        harness.get_by_label(CHECK_LABEL).click();
+        wait_for(harness, |harness| {
+            harness.query_by_label(INSTALL_LABEL).is_some()
+        });
+        // The new button moved: a click needs its last place
+        harness.run_steps(2);
     }
 
     #[test]
-    fn check_setup() {
+    fn check_for_probes_shows_the_result_at_the_list() {
         let (mut harness, _rules, _hold) = setup_window(0);
-        harness.run();
-        assert!(harness.query_by_label(crate::state::SETUP_HINT).is_some());
-        harness.get_by_label("Check setup").click();
         wait_for(&mut harness, |harness| {
-            setup_text(harness).contains("No udev rules 70-openmupp-avr.rules")
+            harness.query_by_label("A").is_some()
         });
-        assert!(setup_text(&harness).starts_with("Probes found: 1\n"));
+        // No check at the start of the window
+        harness.run_steps(2);
+        assert_eq!(check_text(&harness), "");
+        assert!(harness.query_by_label(INSTALL_LABEL).is_none());
+        check_finds_missing_rules(&mut harness);
+        let text = check_text(&harness);
+        assert!(text.contains("\nProbes found: 1\n"), "{text}");
+        assert!(
+            text.contains("No udev rules 70-openmupp-avr.rules: click \"Install udev rules\""),
+            "{text}"
+        );
+        // Between the list and the status panel
+        let list = harness.get_by_label("A").rect();
+        let button = harness.get_by_label(CHECK_LABEL).rect();
+        let result = harness.get_by_label_contains("Probes found: 1").rect();
+        let status = harness.get_by_label("Select a probe").rect();
+        assert!(list.bottom() <= button.top() && button.bottom() <= result.top());
+        assert!(result.bottom() <= status.top());
         // Problems are the result of the check, not a failure
-        assert_eq!(result(&harness), "");
-        assert!(enabled(&harness, "Check setup"));
+        assert_eq!(self::result(&harness), "");
+        assert!(enabled(&harness, CHECK_LABEL));
+    }
+
+    #[test]
+    fn check_for_probes_does_not_claim() {
+        let device = cmsis_dap("A");
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        let claimed = claims(&device);
+        harness.get_by_label(CHECK_LABEL).click();
+        wait_for(&mut harness, |harness| {
+            check_text(harness).ends_with("Probes found: 1\nNo problems found")
+        });
+        // Also not in the polls after the check
+        let read = identities(&device);
+        wait_for(&mut harness, |_| identities(&device) >= read + 2);
+        assert_eq!(claims(&device), claimed);
+        assert!(harness.query_by_label(INSTALL_LABEL).is_none());
+    }
+
+    #[test]
+    fn read_button_is_only_there_for_cmsis_dap() {
+        let versaloon = FakeDevice::new(0x0483, 0xA038)
+            .serial("V")
+            .control_reply(crate::test_data::IDENTITY_REPLY);
+        let mut harness = window(&[cmsis_dap("A"), versaloon]);
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("V").is_some()
+        });
+        assert!(harness.query_by_label(READ_LABEL).is_none());
+        harness.get_by_label("V").click();
+        wait_for(&mut harness, |harness| status_has(harness, "Board:"));
+        assert!(harness.query_by_label(READ_LABEL).is_none());
+        select(&mut harness);
+        assert!(harness.query_by_label(READ_LABEL).is_some());
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn setup_installs_the_rules_and_checks_again() {
         let (mut harness, _rules, _hold) = setup_window(0);
-        harness.run();
-        harness.get_by_label("Install udev rules").click();
+        check_finds_missing_rules(&mut harness);
+        harness.get_by_label(INSTALL_LABEL).click();
         wait_for(&mut harness, |harness| {
-            setup_text(harness).contains("No problems found")
+            check_text(harness).contains("No problems found")
         });
         assert!(
             result(&harness).starts_with("The udev rules are installed in /etc/udev/rules.d"),
@@ -1124,22 +1195,24 @@ mod tests {
             result(&harness)
         );
         assert!(!harness.state().state().busy());
-        assert!(enabled(&harness, "Install udev rules") && enabled(&harness, "Check setup"));
+        assert!(enabled(&harness, CHECK_LABEL));
+        harness.run_steps(2);
+        assert!(harness.query_by_label(INSTALL_LABEL).is_none());
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn failed_setup_shows_the_reason_and_the_commands() {
         let (mut harness, _rules, _hold) = setup_window(126);
-        harness.run();
-        harness.get_by_label("Install udev rules").click();
+        check_finds_missing_rules(&mut harness);
+        harness.get_by_label(INSTALL_LABEL).click();
         wait_for(&mut harness, |harness| {
             result(harness).starts_with("Failed: ")
         });
         let text = result(&harness);
         assert!(text.contains("the password dialog was cancelled"), "{text}");
         assert!(text.contains("sudo install -m 644 "), "{text}");
-        assert!(setup_text(&harness).contains("No udev rules 70-openmupp-avr.rules"));
+        assert!(check_text(&harness).contains("No udev rules 70-openmupp-avr.rules"));
         // The staged rules stay for the sudo commands: remove them
         let source = text
             .split("sudo install -m 644 ")
@@ -1159,16 +1232,17 @@ mod tests {
         });
         harness.get_by_label("A").click();
         wait_for(&mut harness, |harness| status_has(harness, "Board:"));
+        check_finds_missing_rules(&mut harness);
         hold.store(true, Ordering::SeqCst);
-        harness.get_by_label("Install udev rules").click();
+        harness.get_by_label(INSTALL_LABEL).click();
         harness.run_steps(2);
         assert!(harness.state().state().setting_up());
         // The other actions wait for the end of the setup
         for label in [
-            "Refresh",
+            READ_LABEL,
             "Reset probe",
-            "Check setup",
-            "Install udev rules",
+            CHECK_LABEL,
+            INSTALL_LABEL,
             "Check latest",
         ] {
             assert!(!enabled(&harness, label), "{label}");
@@ -1180,7 +1254,7 @@ mod tests {
         assert!(harness.query_by_label(SETUP_CLOSE_NOTE).is_none());
         hold.store(false, Ordering::SeqCst);
         wait_for(&mut harness, |harness| {
-            setup_text(harness).contains("No problems found")
+            check_text(harness).contains("No problems found")
         });
         assert!(harness.state_mut().state.close_requested());
     }

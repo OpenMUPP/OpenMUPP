@@ -8,7 +8,6 @@ use mupp::quote_word;
 use openmupp::probe::{
     SUPPLY_FAULT_TEXT, Status, bridge_text, has_5v_supply, jtag_text, status_text,
 };
-use openmupp::setup;
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
 /// The mupp arguments of an action.
@@ -226,18 +225,6 @@ pub fn recovery_command(serial: &str, arguments: &[String], board: Option<&str>)
         serial,
         &update_arguments(true, board, Some(path)),
     ))
-}
-
-/// The mupp arguments of "Check setup".
-pub const SETUP_CHECK: [&str; 2] = ["setup", "--check"];
-
-/// (label, mupp arguments) of the setup panel. Only Linux has udev rules to install.
-pub fn setup_actions() -> Vec<(String, Arguments)> {
-    let mut result = vec![("Check setup".to_owned(), arguments(&SETUP_CHECK))];
-    if setup::is_linux() {
-        result.push(("Install udev rules".to_owned(), arguments(&["setup"])));
-    }
-    result
 }
 
 /// (ok, text): runs `mupp setup --check` (check true) or `mupp setup` with the setup host of the services. It selects
@@ -585,21 +572,6 @@ mod tests {
         assert!(text.contains("The probe runs firmware"), "{text}");
         assert_eq!(steps.first(), Some(&Step::Check));
         assert_eq!(steps.last(), Some(&Step::Version));
-    }
-
-    #[test]
-    fn install_only_on_linux() {
-        let labels: Vec<String> = setup_actions()
-            .into_iter()
-            .map(|(label, _)| label)
-            .collect();
-        if setup::is_linux() {
-            assert_eq!(labels, ["Check setup", "Install udev rules"]);
-            assert_eq!(setup_actions()[1].1, ["setup"]);
-        } else {
-            assert_eq!(labels, ["Check setup"]);
-        }
-        assert_eq!(setup_actions()[0].1, SETUP_CHECK);
     }
 
     #[test]

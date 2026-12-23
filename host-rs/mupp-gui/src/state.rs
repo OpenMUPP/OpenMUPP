@@ -2,11 +2,12 @@
 //! The state of the window, without egui, so that the tests need no window.
 
 use crate::actions::{
-    Arguments, Button, Group, SETUP_CHECK, STORE, can_read_release, groups, recovery_command,
-    setup_actions, status_lines, update_arguments,
+    Arguments, Button, Group, STORE, can_read_release, groups, recovery_command, status_lines,
+    update_arguments,
 };
 use crate::poll::Row;
 use openmupp::probe::{SUPPLY_FAULT_TEXT, Status};
+use openmupp::setup::SETUP_HINT;
 use openmupp::update::Step;
 use openmupp::usb::Personality;
 use std::collections::{HashMap, HashSet};
@@ -91,8 +92,12 @@ pub const CLOSE_NOTE: &str = "An update is running. Close the window after it en
 /// The note of the window when the user closes it during the setup: the worker waits for the password dialog of pkexec.
 pub const SETUP_CLOSE_NOTE: &str =
     "The setup runs. Answer the password dialog first, then close the window.";
-/// The text of the setup panel before the first check.
-pub const SETUP_HINT: &str = "Click \"Check setup\" to check the host for the probe.";
+/// The button at the probe list that searches for probes and runs `mupp setup --check`.
+pub const CHECK_LABEL: &str = "Check for probes";
+/// The button that runs `mupp setup`.
+pub const INSTALL_LABEL: &str = "Install udev rules";
+/// The button that reads the CMSIS-DAP fields of the selected probe.
+pub const READ_LABEL: &str = "Read CMSIS-DAP fields";
 
 /// The state of the window: the probe list, the selection, the status panel, the firmware panel and the running
 /// action.
@@ -125,8 +130,8 @@ pub struct GuiState {
     confirm_5v: Option<Button>,
     /// The titles of the groups whose buttons also store the setting. Only for the selected probe.
     store: HashSet<&'static str>,
-    /// The output of the last setup check. Empty: no check yet.
-    setup_text: String,
+    /// The output of the last check for probes and its time. None: no check yet.
+    check: Option<(String, Instant)>,
     /// The output of "mupp setup" until the check after it ends.
     install_result: String,
 }
@@ -167,26 +172,39 @@ impl GuiState {
             .is_some_and(|(_, arguments)| arguments[0] == "setup")
     }
 
-    /// The text of the setup panel: the output of the last check.
-    pub fn setup_text(&self) -> &str {
-        if self.setup_text.is_empty() {
-            SETUP_HINT
-        } else {
-            &self.setup_text
-        }
+    /// The result of the last check for probes, with its age: the list above it can be newer. None: no check yet.
+    pub fn check_text(&self) -> Option<String> {
+        let (text, time) = self.check.as_ref()?;
+        // The window has a button for the command
+        let text = text.replace(SETUP_HINT, &format!("click \"{INSTALL_LABEL}\""));
+        Some(format!("Last check: {}\n{text}", age(time.elapsed())))
     }
 
-    /// (label, mupp arguments) of the buttons of the setup panel.
-    pub fn setup_buttons(&self) -> Vec<(String, Arguments)> {
-        setup_actions()
+    /// True when the last check found missing or old udev rules. Only Linux has them.
+    pub fn can_install_rules(&self) -> bool {
+        self.check
+            .as_ref()
+            .is_some_and(|(text, _)| text.contains(SETUP_HINT))
     }
 
-    /// The click on a setup button: arguments from [`GuiState::setup_buttons`]. The setup needs no selected probe.
-    pub fn start_setup(&mut self, label: &str, arguments: Arguments) -> Option<Request> {
+    /// The "Check for probes" button. It needs no selected probe, and it does not claim the interface of a probe.
+    pub fn check_probes(&mut self) -> Option<Request> {
+        self.start_setup(CHECK_LABEL, true)
+    }
+
+    /// The "Install udev rules" button.
+    pub fn install_rules(&mut self) -> Option<Request> {
+        self.start_setup(INSTALL_LABEL, false)
+    }
+
+    fn start_setup(&mut self, label: &str, check: bool) -> Option<Request> {
         if self.busy() {
             return None;
         }
-        let check = arguments == SETUP_CHECK;
+        let mut arguments = vec!["setup".to_owned()];
+        if check {
+            arguments.push("--check".to_owned());
+        }
         self.result = format!("{label} ...");
         self.pending = Some((None, arguments));
         Some(Request::Setup { check })
@@ -326,7 +344,14 @@ impl GuiState {
         serial.map(Request::Refresh)
     }
 
-    /// The "Refresh" button: reads the CMSIS-DAP fields of the selected probe again.
+    /// True when the selected probe has CMSIS-DAP fields. The poll already updates the other fields.
+    pub fn has_dap_fields(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|status| status.personality == Personality::CmsisDap.name())
+    }
+
+    /// The "Read CMSIS-DAP fields" button.
     pub fn refresh(&self) -> Option<Request> {
         if self.busy() {
             return None;
@@ -408,18 +433,15 @@ impl GuiState {
 
     /// The end of the setup or its check. Returns the request of the check after "mupp setup".
     fn setup_done(&mut self, ok: bool, text: String, arguments: &[String]) -> Option<Request> {
-        if arguments == SETUP_CHECK {
+        if arguments.contains(&"--check".to_owned()) {
             // A check that finds problems gives exit code 1: its output is the result, not a failure
-            self.setup_text = text;
+            self.check = Some((text, Instant::now()));
             self.result = std::mem::take(&mut self.install_result);
             return None;
         }
         // Show the state after the installation, and keep the message of the installation
         self.install_result = if ok { text } else { format!("Failed: {text}") };
-        self.start_setup(
-            "Checking the setup",
-            SETUP_CHECK.map(str::to_owned).to_vec(),
-        )
+        self.check_probes()
     }
 
     /// The text of the status panel.
@@ -524,14 +546,11 @@ impl GuiState {
             return None;
         }
         let Some(dap) = &self.dap else {
-            return Some("CMSIS-DAP fields: not read. Click Refresh.".to_owned());
+            return Some("CMSIS-DAP fields: not read".to_owned());
         };
         let read = dap.read_at.map(|time| age(time.elapsed()));
         Some(match (&dap.error, read) {
-            (None, read) => format!(
-                "CMSIS-DAP fields: read {}. Click Refresh to read them again.",
-                read.unwrap_or_default()
-            ),
+            (None, read) => format!("CMSIS-DAP fields: read {}", read.unwrap_or_default()),
             (Some(error), read) => format!(
                 "CMSIS-DAP fields: {}. The last read failed, the probe can be in use by another program: {error}",
                 read.map_or_else(|| "not read".to_owned(), |read| format!("from {read}"))
@@ -803,7 +822,7 @@ mod tests {
         assert!(
             state
                 .status_text()
-                .contains("CMSIS-DAP fields: read 0 s ago.")
+                .contains("CMSIS-DAP fields: read 0 s ago")
         );
         // A timer poll keeps the fields
         let identity = Status {
@@ -857,11 +876,7 @@ mod tests {
         );
         assert_eq!(state.status_text(), "Reading the probe ...");
         state.show_probes(rows(&[dap_status("A", None)], false), String::new());
-        assert!(
-            state
-                .status_text()
-                .ends_with("CMSIS-DAP fields: not read. Click Refresh.")
-        );
+        assert!(state.status_text().ends_with("CMSIS-DAP fields: not read"));
         assert_eq!(state.refresh(), Some(Request::Refresh("A".to_owned())));
     }
 
@@ -1023,30 +1038,22 @@ mod tests {
         assert_eq!(state.check_latest(), None);
     }
 
-    fn setup(state: &mut GuiState, label: &str) -> Option<Request> {
-        let (_, arguments) = state
-            .setup_buttons()
-            .into_iter()
-            .find(|(button, _)| button == label)
-            .unwrap_or_else(|| panic!("no setup button {label}"));
-        state.start_setup(label, arguments)
-    }
-
     const MISSING: &str = "Probes found: 0\nNo udev rules 70-openmupp-avr.rules: run 'mupp setup'";
+    /// MISSING in the window: the fix is a click.
+    const MISSING_TEXT: &str = "Last check: 0 s ago\nProbes found: 0\nNo udev rules 70-openmupp-avr.rules: click \"Install udev rules\"";
 
     #[test]
     fn check_needs_no_probe() {
         let mut state = GuiState::default();
-        assert_eq!(state.setup_text(), SETUP_HINT);
-        assert_eq!(
-            setup(&mut state, "Check setup"),
-            Some(Request::Setup { check: true })
-        );
-        assert_eq!(state.result(), "Check setup ...");
+        assert_eq!(state.check_text(), None);
+        assert!(!state.can_install_rules());
+        assert_eq!(state.check_probes(), Some(Request::Setup { check: true }));
+        assert_eq!(state.result(), "Check for probes ...");
         assert!(state.busy() && state.setting_up() && !state.updating());
-        // A check with problems gives exit code 1: the panel shows it, no failure
+        // A check with problems gives exit code 1: the list shows it, no failure
         assert_eq!(state.action_done(false, MISSING.to_owned()), None);
-        assert_eq!(state.setup_text(), MISSING);
+        assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
+        assert!(state.can_install_rules());
         assert_eq!(state.result(), "");
         assert!(!state.busy());
     }
@@ -1054,7 +1061,7 @@ mod tests {
     #[test]
     fn install_then_check() {
         let mut state = GuiState::default();
-        state.start_setup("Install udev rules", vec!["setup".to_owned()]);
+        state.install_rules();
         assert_eq!(state.result(), "Install udev rules ...");
         // The check after the installation shows the new state
         assert_eq!(
@@ -1066,9 +1073,13 @@ mod tests {
             Some(Request::Setup { check: true })
         );
         assert!(state.setting_up());
-        assert_eq!(state.result(), "Checking the setup ...");
+        assert_eq!(state.result(), "Check for probes ...");
         state.action_done(true, "Probes found: 0\nNo problems found".to_owned());
-        assert_eq!(state.setup_text(), "Probes found: 0\nNo problems found");
+        assert_eq!(
+            state.check_text().as_deref(),
+            Some("Last check: 0 s ago\nProbes found: 0\nNo problems found")
+        );
+        assert!(!state.can_install_rules());
         assert_eq!(
             state.result(),
             "The udev rules are installed in /etc/udev/rules.d. Plug in the probe again"
@@ -1079,24 +1090,25 @@ mod tests {
     #[test]
     fn failed_install_keeps_its_message() {
         let mut state = GuiState::default();
-        state.start_setup("Install udev rules", vec!["setup".to_owned()]);
+        state.install_rules();
         let text = "The installation failed (exit code 126): the password dialog was cancelled";
         assert!(state.action_done(false, text.to_owned()).is_some());
         state.action_done(false, MISSING.to_owned());
-        assert_eq!(state.setup_text(), MISSING);
+        assert_eq!(state.check_text().as_deref(), Some(MISSING_TEXT));
+        assert!(state.can_install_rules());
         assert_eq!(state.result(), format!("Failed: {text}"));
     }
 
     #[test]
     fn setup_blocks_the_other_actions_and_the_close() {
         let mut state = firmware_window();
-        state.start_setup("Install udev rules", vec!["setup".to_owned()]);
+        state.install_rules();
         assert!(!state.can_use_release() && !state.can_update_from_file());
         assert_eq!(state.refresh(), None);
         assert_eq!(state.select(None), None);
         assert_eq!(state.check_latest(), None);
         assert_eq!(click(&mut state, "Reset probe"), None);
-        assert_eq!(setup(&mut state, "Check setup"), None);
+        assert_eq!(state.check_probes(), None);
         // The worker waits for the password dialog
         assert!(!state.close_requested());
         assert_eq!(state.close_note(), Some(SETUP_CLOSE_NOTE));
@@ -1112,7 +1124,7 @@ mod tests {
     fn update_blocks_the_setup() {
         let mut state = firmware_window();
         state.start_update(Some("a.bin"));
-        assert_eq!(setup(&mut state, "Check setup"), None);
+        assert_eq!(state.check_probes(), None);
         assert!(state.updating() && !state.setting_up());
     }
 
