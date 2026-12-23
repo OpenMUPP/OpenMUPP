@@ -35,7 +35,7 @@ docs/usb-device.md, \"Identity request on EP0\".
 
 \"status\" shows one view per dongle: the personality, the USB ID, the serial number, the board, the image type, the \
 personalities of the image, the firmware version, the adapter, the target supply, the target voltage (VTREF), the \
-mode of the RISC-V bridge and the wire mode of the UART. A field that the personality or the firmware does not have \
+mode of the RISC-V bridge with its stored mode, and the wire mode of the UART. A field that the personality or the firmware does not have \
 shows \"-\". Only the CMSIS-DAP personality has the adapter, the supply, VTREF, the bridge and the UART. For firmware \
 without the identity request, the version comes from DAP_Info. A dongle in the bootloader shows only the USB fields. \
 --json writes the same fields as a JSON list, with null for \"-\" and VTREF in mV (vtref_mv). The command takes the \
@@ -1819,6 +1819,7 @@ mod tests {
     "supply_fault": false,
     "vtref_mv": 3300,
     "bridge": "auto",
+    "bridge_stored": "auto",
     "uart": "single",
     "error": null
   }
@@ -1846,7 +1847,7 @@ Version:       v0.16.0
 Adapter:       slot 6, Arm adapter
 Supply:        3.3V
 VTREF:         3300 mV
-Bridge:        auto
+RISC-V bridge: auto, stored auto
 UART:          single
 "
         );
