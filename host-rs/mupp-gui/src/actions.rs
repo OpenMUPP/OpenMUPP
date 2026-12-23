@@ -5,7 +5,9 @@
 
 use crate::services::{Progress, Services};
 use mupp::quote_word;
-use openmupp::probe::{SUPPLY_FAULT_TEXT, Status, bridge_text, has_5v_supply, status_text};
+use openmupp::probe::{
+    SUPPLY_FAULT_TEXT, Status, bridge_text, has_5v_supply, jtag_text, status_text,
+};
 use openmupp::setup;
 use openmupp::usb::{Personality, UNKNOWN, Usb};
 
@@ -144,6 +146,25 @@ pub fn groups(status: &Status, fault: bool) -> Vec<Group> {
                 value: Some(uart.clone()),
                 buttons: ["normal", "single"]
                     .map(|mode| button(format!("UART {mode}"), &["uart", mode]))
+                    .into(),
+            });
+        }
+        if let Some(jtag) = &status.jtag_mode {
+            result.push(Group {
+                title: "JTAG wire",
+                text: "Selects the wires of JTAG to the target.\n\
+                    4-wire: TCK, TMS, TDI and TDO.\n\
+                    cJTAG: 2-pin JTAG on TCK and TMS.\n\
+                    Auto: the probe finds the wire at the first JTAG command after each connect.\n\
+                    The firmware does not tell the stored mode, so it is not shown here.",
+                can_store: true,
+                value: jtag_text(status),
+                // (name of the mode in the status, mode of the command)
+                buttons: [("4-wire", "4-wire"), ("cJTAG", "cjtag"), ("auto", "auto")]
+                    .map(|(name, mode)| Button {
+                        active: jtag == name,
+                        ..button(format!("JTAG wire {name}"), &["jtag-mode", mode])
+                    })
                     .into(),
             });
         }
@@ -306,6 +327,9 @@ mod tests {
                 "RISC-V bridge auto",
                 "UART normal",
                 "UART single",
+                "JTAG wire 4-wire",
+                "JTAG wire cJTAG",
+                "JTAG wire auto",
                 "Reset probe"
             ]
         );
@@ -361,6 +385,35 @@ mod tests {
     }
 
     #[test]
+    fn jtag_marks_the_active_mode() {
+        for (mode, wire, value, argument) in [
+            ("4-wire", None, "4-wire", "4-wire"),
+            ("cJTAG", None, "cJTAG", "cjtag"),
+            (
+                "auto",
+                Some("cJTAG"),
+                "auto (cJTAG at the last port start)",
+                "auto",
+            ),
+        ] {
+            let status = Status {
+                personality: "cmsis-dap".to_owned(),
+                jtag_mode: Some(mode.to_owned()),
+                jtag_wire: wire.map(str::to_owned),
+                ..Status::default()
+            };
+            let group = groups(&status, false).swap_remove(0);
+            assert_eq!(group.value.as_deref(), Some(value));
+            let active: Vec<_> = group.buttons.iter().filter(|b| b.active).collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(
+                active[0].arguments,
+                Some(arguments(&["jtag-mode", argument]))
+            );
+        }
+    }
+
+    #[test]
     fn only_a_board_with_a_5v_supply_offers_5v() {
         for board in [Some("stlinkv21"), None] {
             let labels: Vec<_> = power_buttons(board, "off")
@@ -397,6 +450,7 @@ mod tests {
                 ("Target power", value("3.3V")),
                 ("RISC-V bridge", value("auto, stored auto")),
                 ("UART", value("single")),
+                ("JTAG wire", value("4-wire")),
                 ("Reset", None),
             ]
         );

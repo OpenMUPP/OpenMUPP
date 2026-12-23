@@ -43,6 +43,7 @@ A group has a title, a short text that tells what the setting does, and the butt
 | Target power | "Power 3.3 V", "Power 5 V", "Power off", "Clear fault" | Selects the supply of the target from the probe (see [Target power](#target-power)). |
 | RISC-V bridge | "RISC-V bridge off", "RISC-V bridge on", "RISC-V bridge auto" | Lets OpenOCD and probe-rs debug a CH32V target through CMSIS-DAP (see [RISC-V bridge](#risc-v-bridge)). |
 | UART | "UART normal", "UART single" | Selects two wires (TX and RX), or one wire on the TX pin. |
+| JTAG wire | "JTAG wire 4-wire", "JTAG wire cJTAG", "JTAG wire auto" | Selects 4-wire JTAG or 2-pin cJTAG. Only OpenMUPP v1 has this group (see [JTAG wire](#jtag-wire)). |
 | Reset | "Reset probe" | Restarts the probe. This group has no value. |
 
 The GUI shows only the groups that the active personality and the firmware support.
@@ -81,10 +82,24 @@ It lets the JTAG commands of CMSIS-DAP debug a CH32V target on the WCH debug wir
 The group marks the button of the mode that is active now. "Now:" also shows the stored mode, for example "on, stored auto".
 The stored mode is the mode at power-up and after a USB reset.
 
-"Also store the mode" selects what a click on a mode does. The text below it tells the same:
+### JTAG wire
 
-- **Not selected:** the click sets the mode only until the next USB reset or power-up (`mupp bridge <mode>`).
-- **Selected:** the click also stores the mode (`mupp bridge <mode> --store`).
+| Mode | Function |
+|---|---|
+| 4-wire | JTAG on TCK, TMS, TDI and TDO. |
+| cJTAG | 2-pin JTAG on TCK and TMS (see [cJTAG](cmsis-dap.md#cjtag)). |
+| Auto | The probe finds the wire at the first JTAG command after each connect. "Now:" then also shows the wire of the last port start. |
+
+The group marks the button of the mode that is active now.
+The firmware does not tell the stored mode, so the GUI cannot show it.
+
+### Store a mode
+
+The groups "RISC-V bridge" and "JTAG wire" each have a checkbox, for example "Also store the JTAG wire mode".
+It selects what a click on a mode does. The text below it tells the same:
+
+- **Not selected:** the click sets the mode only until the next USB reset or power-up (`mupp bridge <mode>`, `mupp jtag-mode <mode>`).
+- **Selected:** the click also stores the mode (with `--store`).
 
 The checkbox alone sends nothing to the probe. To store the mode that is active now, select the checkbox and click the marked button.
 The checkbox is clear again when you select another probe, or when you unplug the probe.
