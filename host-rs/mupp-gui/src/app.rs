@@ -37,8 +37,9 @@ impl App {
 
     /// The probe list. Returns the request of a new selection.
     fn probe_list(&mut self, ui: &mut egui::Ui) -> Option<Request> {
-        let mut request = None;
-        egui::Grid::new("probes")
+        // The rows that can be selected. Their full width is known only after the grid.
+        let mut targets = Vec::new();
+        let grid = egui::Grid::new("probes")
             .num_columns(COLUMNS.len())
             .striped(true)
             .show(ui, |ui| {
@@ -46,23 +47,70 @@ impl App {
                     ui.strong(title);
                 }
                 ui.end_row();
-                let mut clicked = None;
-                for row in self.state.rows() {
-                    let serial = row.status.serial.clone();
-                    let selected = serial.is_some() && serial.as_deref() == self.state.selected();
-                    for text in row_texts(&row.status) {
-                        // A probe without a serial number cannot be selected: the actions need it
-                        if ui.selectable_label(selected, text).clicked() && serial.is_some() {
-                            clicked = Some(serial.clone());
+                for (index, row) in self.state.rows().iter().enumerate() {
+                    let texts = row_texts(&row.status);
+                    // A probe without a serial number cannot be selected: the actions need it
+                    let Some(serial) = row.status.serial.clone() else {
+                        for text in texts {
+                            ui.add(egui::Label::new(text).selectable(false));
                         }
+                        ui.end_row();
+                        continue;
+                    };
+                    let id = egui::Id::unique(("probe_row", index));
+                    let selected = self.state.selected() == Some(serial.as_str());
+                    // A new row has no response yet
+                    let color = ui.ctx().read_response(id).map_or(
+                        ui.visuals().widgets.inactive.text_color(),
+                        |response| {
+                            let visuals = ui.style().interact_selectable(&response, selected);
+                            visuals.text_color()
+                        },
+                    );
+                    // The highlight goes behind the texts
+                    let background = ui.painter().add(egui::Shape::Noop);
+                    let top = ui.cursor().top();
+                    for text in &texts {
+                        let text = egui::RichText::new(text).color(color);
+                        ui.add(egui::Label::new(text).selectable(false));
                     }
                     ui.end_row();
-                }
-                if let Some(serial) = clicked {
-                    request = self.state.select(serial);
+                    let height = top..=ui.cursor().top();
+                    targets.push((id, serial, selected, texts.join(", "), height, background));
                 }
             });
-        request
+        // As wide as the stripes of the grid
+        let width = grid.response.rect.expand(2.0).x_range();
+        let mut clicked = None;
+        for (id, serial, selected, name, height, background) in targets {
+            let rect = egui::Rect::from_x_y_ranges(width, height);
+            let response = ui.interact(rect, id, egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::accesskit::Role::Button,
+                    ui.is_enabled(),
+                    selected,
+                    &name,
+                )
+            });
+            if selected || response.hovered() || response.has_focus() {
+                let visuals = ui.style().interact_selectable(&response, selected);
+                ui.painter().set(
+                    background,
+                    egui::epaint::RectShape::new(
+                        rect,
+                        visuals.corner_radius,
+                        visuals.weak_bg_fill,
+                        visuals.bg_stroke,
+                        egui::StrokeKind::Inside,
+                    ),
+                );
+            }
+            if response.clicked() {
+                clicked = Some(serial);
+            }
+        }
+        clicked.and_then(|serial| self.state.select(Some(serial)))
     }
 
     /// The firmware panel. The installed version is in the status panel. Returns the request of a button.
@@ -206,7 +254,9 @@ mod tests {
     use super::*;
     use crate::fake::FakeServices;
     use crate::state::CLOSE_NOTE;
-    use crate::test_data::{TempDir, cmsis_dap, cmsis_dap_with, dap_replies, image_file, v1_image};
+    use crate::test_data::{
+        DAP_IDENTITY_REPLY, TempDir, cmsis_dap, cmsis_dap_with, dap_replies, image_file, v1_image,
+    };
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
     use openmupp::update::fake::{SERIAL, State, V1_VERSION, World, WorldPorts};
@@ -301,6 +351,134 @@ mod tests {
         wait_for(harness, |harness| {
             status_has(harness, "Supply:        3.3V")
         });
+    }
+
+    /// The window with the probes A and B, and the name of their rows for a screen reader.
+    fn two_probes() -> (Harness<'static, App>, [String; 2]) {
+        let mut harness = window(&[cmsis_dap("A"), cmsis_dap("B")]);
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("B").is_some()
+        });
+        harness.run_steps(2);
+        let names = ["A", "B"].map(|serial| format!("{serial}, openmuppv1, cmsis-dap, v0.16.0"));
+        (harness, names)
+    }
+
+    /// The filled rectangles of the last frame with this color.
+    fn filled(harness: &Harness<App>, color: egui::Color32) -> Vec<egui::Rect> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.fill == color => Some(rect.rect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn click_at(harness: &mut Harness<App>, pos: egui::Pos2) {
+        harness.event(egui::Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        harness.run_steps(2);
+    }
+
+    #[test]
+    fn click_between_the_columns_selects_the_row() {
+        let (mut harness, [a, b]) = two_probes();
+        let serial = harness.get_by_label("B").rect();
+        let board = harness
+            .get_all_by_label("openmuppv1")
+            .last()
+            .unwrap()
+            .rect();
+        let gap = egui::pos2((serial.right() + board.left()) / 2.0, serial.center().y);
+        click_at(&mut harness, gap);
+        assert_eq!(harness.state().state().selected(), Some("B"));
+        let toggled = |name: &str| harness.get_by_label(name).accesskit_node().toggled();
+        assert_eq!(toggled(&a), Some(egui::accesskit::Toggled::False));
+        assert_eq!(toggled(&b), Some(egui::accesskit::Toggled::True));
+        // One highlight on the full row, and the rows touch
+        let row = harness.get_by_label(&b).rect();
+        let color = harness.ctx.global_style().visuals.selection.bg_fill;
+        assert_eq!(filled(&harness, color), [row]);
+        assert_eq!(harness.get_by_label(&a).rect().bottom(), row.top());
+        for text in harness.get_all_by_label("v0.16.0") {
+            assert!(row.x_range().contains(text.rect().right()));
+        }
+    }
+
+    #[test]
+    fn hover_highlights_the_full_row() {
+        let (mut harness, [a, _]) = two_probes();
+        let color = harness
+            .ctx
+            .global_style()
+            .visuals
+            .widgets
+            .hovered
+            .weak_bg_fill;
+        assert_eq!(filled(&harness, color), []);
+        harness.get_by_label("A").hover();
+        harness.run_steps(2);
+        assert_eq!(filled(&harness, color), [harness.get_by_label(&a).rect()]);
+    }
+
+    #[test]
+    fn keyboard_and_screen_reader_select_a_row() {
+        let (mut harness, [a, b]) = two_probes();
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert!(harness.get_by_label(&a).is_focused());
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert!(harness.get_by_label(&b).is_focused());
+        harness.key_press(egui::Key::Space);
+        harness.run_steps(2);
+        assert_eq!(harness.state().state().selected(), Some("B"));
+        harness.get_by_label(&a).click_accesskit();
+        harness.run_steps(2);
+        assert_eq!(harness.state().state().selected(), Some("A"));
+    }
+
+    #[test]
+    fn probe_without_a_serial_cannot_be_selected() {
+        let device = FakeDevice::new(0x1209, 0x0001)
+            .product("OpenMUPP CMSIS-DAP")
+            .serial_error(UsbError::NotSupported)
+            .control_reply(DAP_IDENTITY_REPLY);
+        let mut harness = window(&[device]);
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("openmuppv1").is_some()
+        });
+        harness.run_steps(2);
+        let shapes = |harness: &Harness<App>| {
+            let visuals = &harness.ctx.global_style().visuals;
+            [
+                visuals.widgets.hovered.weak_bg_fill,
+                visuals.widgets.active.weak_bg_fill,
+                visuals.selection.bg_fill,
+            ]
+            .map(|color| filled(harness, color))
+        };
+        let before = shapes(&harness);
+        harness.get_by_label("openmuppv1").click();
+        harness.run_steps(2);
+        assert_eq!(harness.state().state().selected(), None);
+        assert_eq!(shapes(&harness), before);
+        // No button for a screen reader
+        assert!(
+            harness
+                .query_by_label("-, openmuppv1, cmsis-dap, v0.16.0")
+                .is_none()
+        );
     }
 
     #[test]
