@@ -40,7 +40,7 @@ The Versaloon personality is an independent implementation of the Versaloon USB 
 
 The CMSIS-DAP, the Versaloon and the `swim` images also have a USB-CDC serial port.
 A `swim` image with the USB ID of ST (`MUPP_SWIM_ST_USB_ID`) has no serial port.
-The firmware bridges it to a UART of the board.
+The firmware bridges the serial port to a UART of the board.
 A multi image has more than one personality, and you can select one at run time (see [Use the probe](#use-the-probe)).
 
 ## Planned targets
