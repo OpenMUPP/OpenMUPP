@@ -373,8 +373,15 @@ endif ()
 if (GIT_FOUND)
     foreach (_generator ${_mupp_version_generators})
         string(MAKE_C_IDENTIFIER "${_generator}" _name)
+        # The build program can be outside PATH, for example the Ninja of CLion
+        if (_generator STREQUAL CMAKE_GENERATOR)
+            set(_make_program "${CMAKE_MAKE_PROGRAM}")
+        else ()
+            set(_make_program "${MUPP_NINJA}")
+        endif ()
         add_test(NAME version.incremental.${_name}
                 COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_BINARY_DIR}/version/${_name} -DGENERATOR=${_generator}
+                    -DMAKE_PROGRAM=${_make_program}
                     -DCXX=${CMAKE_CXX_COMPILER} -DGIT=${GIT_EXECUTABLE} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/VersionCase.cmake)
     endforeach ()
 endif ()

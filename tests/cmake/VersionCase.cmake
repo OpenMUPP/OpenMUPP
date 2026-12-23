@@ -2,7 +2,8 @@
 # Builds tests/cmake/version again and again in one build directory, with a
 # change in git before each build, and checks the version of each build.
 #
-# Usage: cmake -DDIR=<dir> -DGENERATOR=<generator> -DCXX=<compiler> -DGIT=<git> -P VersionCase.cmake
+# Usage: cmake -DDIR=<dir> -DGENERATOR=<generator> -DMAKE_PROGRAM=<path>
+#              -DCXX=<compiler> -DGIT=<git> -P VersionCase.cmake
 cmake_minimum_required(VERSION 3.21)
 
 set(_root "${CMAKE_CURRENT_LIST_DIR}/../..")
@@ -25,7 +26,8 @@ function(run_git)
 endfunction()
 
 function(configure source build)
-    execute_process(COMMAND ${CMAKE_COMMAND} -G "${GENERATOR}" -DCMAKE_CXX_COMPILER=${CXX} -S "${source}" -B "${build}"
+    execute_process(COMMAND ${CMAKE_COMMAND} -G "${GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}"
+            "-DCMAKE_CXX_COMPILER=${CXX}" -S "${source}" -B "${build}"
             COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
 endfunction()
 
