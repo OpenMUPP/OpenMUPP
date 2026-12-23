@@ -19,7 +19,8 @@ pub const RULES_SEARCH_DIRS: [&str; 4] = [
     "/usr/lib/udev/rules.d",
     "/lib/udev/rules.d",
 ];
-const SETUP_HINT: &str = "run 'mupp setup'";
+/// The fix in the text of each problem with the udev rules.
+pub const SETUP_HINT: &str = "run 'mupp setup'";
 
 /// The udev rule files of the package, sorted by name: (name, content).
 pub const RULE_FILES: [(&str, &[u8]); 5] = [

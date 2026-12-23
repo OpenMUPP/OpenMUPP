@@ -16,6 +16,28 @@ The status bar then shows a message.
 A probe with firmware from before the identity request shows `-` for the board and the version.
 A failed read also shows `-`. The status bar then shows the error.
 
+### Check for probes
+
+The list shows only the probes that the GUI can access.
+When a probe is missing or does not work, click "Check for probes" below the list.
+The GUI then searches for probes again and does the checks of `mupp setup --check`.
+It does this check only after a click, and not at the start.
+The check does not claim the USB interface.
+
+The result is below the button. It shows the age of the check, the number of probes and each problem. The text of a problem also tells the fix when the check knows it.
+The check finds these problems:
+
+- libusb does not work.
+- The udev rules are missing, or they are from another version (Linux).
+- The firmware of a probe is too old for the identity request, or the identity request fails.
+
+A note tells about each device that has a known USB ID but gives no access. It can be a probe or another device.
+
+"Install udev rules" is there only when the last check found missing or old rules, thus only on Linux.
+It runs `mupp setup`. `pkexec` asks for your password in a dialog.
+While the dialog is open, the window does not close.
+After the installation, the GUI does the check again. Then plug in the probe again.
+
 ## Status panel
 
 Select a probe to see its status panel. The panel shows the fields of `mupp status`.
@@ -29,6 +51,7 @@ Thus the GUI reads these fields only at these times:
 - when you click "Read CMSIS-DAP fields".
 
 "Read CMSIS-DAP fields" is below the panel. It is there only when the selected probe has the CMSIS-DAP personality.
+"Check for probes" does not read these fields.
 
 The panel shows the age of the last read.
 When a read fails, for example because a debugger uses the probe, the panel keeps the old values and shows the error.
@@ -118,12 +141,3 @@ Do not store a mode during a target session: on some boards, the UART bridge can
 During an update, the GUI takes no other action, and the window does not close.
 When an update fails, the GUI shows the message of `mupp update`, which tells how to recover.
 A probe that stays in the bootloader cannot tell its personalities, thus only "Update from file" is available for it.
-
-## Setup panel
-
-The setup panel checks the host, not one probe:
-
-- "Check setup" shows the result of `mupp setup --check`.
-- "Install udev rules" runs `mupp setup`. The button is there only on Linux.
-  `pkexec` asks for your password in a dialog. While the dialog is open, the window does not close.
-  After the installation, the GUI runs the check again. Then plug in the probe again.
