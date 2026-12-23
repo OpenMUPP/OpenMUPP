@@ -78,6 +78,15 @@ gives no result: the board has no sense, or the measurement failed. Firmware v0.
 or an image without the command gives a line that tells this. The read takes the fault report of the supply: the \
 next read does not show the fault again.
 
+\"power\" switches the target supply and reads the target voltage: \"3.3V\" or \"on\" selects 3.3 V, \"5V\" \
+selects 5 V, and \"off\" switches it off. Only OpenMUPP v1 has the 5 V supply. 5 V can damage a 3.3 V target: the \
+command does not ask for a confirmation. The firmware refuses to switch on a target that has its own supply, and it \
+refuses 5 V when the USB supply is out of range. See docs/cmsis-dap.md, \"Target power\".
+
+    mupp power 3.3V
+    mupp power 5V
+    mupp power off
+
 \"vpp\" sets VPP on J4 pin 19 of OpenMUPP v1 for the hardware test, switches it off, or reads the VPP senses. The \
 script sends the vendor command ID_DAP_Vendor5 of the CMSIS-DAP personality on the command interface:
 
@@ -179,8 +188,9 @@ enum Command {
         #[arg(long)]
         store: bool,
     },
-    /// switch the 3.3 V target supply or read the target voltage (CMSIS-DAP personality)
+    /// switch the target supply to 3.3 V, 5 V or off, or read the target voltage (CMSIS-DAP personality)
     Power {
+        /// on is the same as 3.3V. 5V can damage a 3.3 V target, and only OpenMUPP v1 has it
         #[arg(value_parser = PossibleValuesParser::new(probe::table_names(probe::POWER_OPS)))]
         operation: String,
     },
@@ -793,7 +803,7 @@ fn command_power<U: Usb>(
     output: &mut Output,
 ) -> io::Result<u8> {
     let code = probe::table_code(probe::POWER_OPS, operation).expect("clap checks the operation");
-    let request = [probe::DAP_VENDOR2, code];
+    let request = probe::power_request(code);
     let Some(reply) = run_dap_command(usb, args, &request, probe::check_power_reply, output)?
     else {
         return Ok(1);
@@ -2478,11 +2488,17 @@ UART:          single
 
     #[test]
     fn power_operations() {
-        for (operation, code) in [("off", 0), ("on", 1), ("status", 2)] {
+        for (operation, request) in [
+            ("off", &[0x82, 0][..]),
+            ("on", &[0x82, 1]),
+            ("3.3V", &[0x82, 1]),
+            ("5V", &[0x82, 3, 0x88, 0x13]),
+            ("status", &[0x82, 2]),
+        ] {
             let device = dap(&[0x82, 0, 0xE4, 0x0C]);
             let (status, out, _) = mupp(std::slice::from_ref(&device), &["power", operation]);
             assert_eq!(status, 0);
-            assert_eq!(device.writes(), [vec![0x82, code]]);
+            assert_eq!(device.writes(), [request]);
             let switched = format!("The target power is {operation}\n");
             assert_eq!(out.starts_with(&switched), operation != "status", "{out}");
             assert!(out.ends_with("Target voltage: 3300 mV\n"), "{out}");
@@ -2494,8 +2510,11 @@ UART:          single
         let (status, out, err) = mupp(&[dap(&[0x82, 1, 0xE4, 0x0C])], &["power", "on"]);
         assert_eq!((status, out.as_str()), (1, ""));
         assert!(err.contains("own supply"), "{err}");
+        let (status, out, err) = mupp(&[dap(&[0x82, 1, 0xE4, 0x0C, 1])], &["power", "5V"]);
+        assert_eq!((status, out.as_str()), (1, ""));
+        assert!(err.contains("for 5 V a USB supply"), "{err}");
         // A short circuit trips the switch during the switch-on: the reply carries the fault report
-        for (operation, state) in [("on", 0), ("on", 1), ("off", 0), ("status", 0)] {
+        for (operation, state) in [("on", 0), ("on", 1), ("5V", 0), ("off", 0), ("status", 0)] {
             let (status, out, err) =
                 mupp(&[dap(&[0x82, state, 0, 0, 0x80])], &["power", operation]);
             assert_eq!((status, out.as_str()), (1, ""), "{operation}");
