@@ -26,7 +26,9 @@ Thus the GUI reads these fields only at these times:
 
 - when you select the probe,
 - after each action,
-- when you click "Refresh".
+- when you click "Read CMSIS-DAP fields".
+
+"Read CMSIS-DAP fields" is below the panel. It is there only when the selected probe has the CMSIS-DAP personality.
 
 The panel shows the age of the last read.
 When a read fails, for example because a debugger uses the probe, the panel keeps the old values and shows the error.

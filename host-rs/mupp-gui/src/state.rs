@@ -91,6 +91,8 @@ pub const CLOSE_NOTE: &str = "An update is running. Close the window after it en
 /// The note of the window when the user closes it during the setup: the worker waits for the password dialog of pkexec.
 pub const SETUP_CLOSE_NOTE: &str =
     "The setup runs. Answer the password dialog first, then close the window.";
+/// The button that reads the CMSIS-DAP fields of the selected probe.
+pub const READ_LABEL: &str = "Read CMSIS-DAP fields";
 /// The text of the setup panel before the first check.
 pub const SETUP_HINT: &str = "Click \"Check setup\" to check the host for the probe.";
 
@@ -326,7 +328,14 @@ impl GuiState {
         serial.map(Request::Refresh)
     }
 
-    /// The "Refresh" button: reads the CMSIS-DAP fields of the selected probe again.
+    /// True when the selected probe has CMSIS-DAP fields. The poll already updates the other fields.
+    pub fn has_dap_fields(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|status| status.personality == Personality::CmsisDap.name())
+    }
+
+    /// The "Read CMSIS-DAP fields" button.
     pub fn refresh(&self) -> Option<Request> {
         if self.busy() {
             return None;
@@ -524,14 +533,11 @@ impl GuiState {
             return None;
         }
         let Some(dap) = &self.dap else {
-            return Some("CMSIS-DAP fields: not read. Click Refresh.".to_owned());
+            return Some("CMSIS-DAP fields: not read".to_owned());
         };
         let read = dap.read_at.map(|time| age(time.elapsed()));
         Some(match (&dap.error, read) {
-            (None, read) => format!(
-                "CMSIS-DAP fields: read {}. Click Refresh to read them again.",
-                read.unwrap_or_default()
-            ),
+            (None, read) => format!("CMSIS-DAP fields: read {}", read.unwrap_or_default()),
             (Some(error), read) => format!(
                 "CMSIS-DAP fields: {}. The last read failed, the probe can be in use by another program: {error}",
                 read.map_or_else(|| "not read".to_owned(), |read| format!("from {read}"))
@@ -803,7 +809,7 @@ mod tests {
         assert!(
             state
                 .status_text()
-                .contains("CMSIS-DAP fields: read 0 s ago.")
+                .contains("CMSIS-DAP fields: read 0 s ago")
         );
         // A timer poll keeps the fields
         let identity = Status {
@@ -857,11 +863,7 @@ mod tests {
         );
         assert_eq!(state.status_text(), "Reading the probe ...");
         state.show_probes(rows(&[dap_status("A", None)], false), String::new());
-        assert!(
-            state
-                .status_text()
-                .ends_with("CMSIS-DAP fields: not read. Click Refresh.")
-        );
+        assert!(state.status_text().ends_with("CMSIS-DAP fields: not read"));
         assert_eq!(state.refresh(), Some(Request::Refresh("A".to_owned())));
     }
 

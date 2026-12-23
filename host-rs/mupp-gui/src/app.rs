@@ -4,7 +4,7 @@
 use crate::actions::WARNING_5V;
 use crate::poll::{COLUMNS, row_texts};
 use crate::services::Services;
-use crate::state::{GuiState, Request};
+use crate::state::{GuiState, READ_LABEL, Request};
 use crate::worker::{Reply, Worker};
 use eframe::egui;
 use openmupp::usb::Usb;
@@ -326,11 +326,16 @@ impl eframe::App for App {
                 ui.add_enabled_ui(enabled, |ui| requests.extend(self.probe_list(ui)));
                 ui.separator();
                 ui.monospace(self.state.status_text());
-                ui.add_enabled_ui(enabled, |ui| {
-                    if ui.button("Refresh").clicked() {
+                if self.state.has_dap_fields() {
+                    let button = ui
+                        .add_enabled(enabled, egui::Button::new(READ_LABEL))
+                        .on_hover_text(
+                            "Claims the USB interface: the start of a debugger can fail during the read",
+                        );
+                    if button.clicked() {
                         requests.extend(self.state.refresh());
                     }
-                });
+                }
                 requests.extend(self.action_groups(ui));
                 ui.separator();
                 requests.extend(self.firmware_panel(ui));
@@ -509,7 +514,7 @@ mod tests {
         let row = harness.get_by_label(&b).rect();
         let color = harness.ctx.global_style().visuals.selection.bg_fill;
         // The buttons of the active settings, below the table, have the same color
-        let table_end = harness.get_by_label("Refresh").rect().top();
+        let table_end = harness.get_by_label(READ_LABEL).rect().top();
         let mut highlights = filled(&harness, color);
         highlights.retain(|rect| rect.top() < table_end);
         assert_eq!(highlights, [row]);
@@ -874,12 +879,12 @@ mod tests {
     }
 
     #[test]
-    fn refresh_reads_again() {
+    fn read_button_reads_the_fields_again() {
         let device = cmsis_dap("A");
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
         let claimed = claims(&device);
-        harness.get_by_label("Refresh").click();
+        harness.get_by_label(READ_LABEL).click();
         wait_for(&mut harness, |_| claims(&device) == claimed + 1);
     }
 
@@ -889,7 +894,7 @@ mod tests {
         let mut harness = window(std::slice::from_ref(&device));
         select(&mut harness);
         let _ = device.clone().claim_error(UsbError::Busy);
-        harness.get_by_label("Refresh").click();
+        harness.get_by_label(READ_LABEL).click();
         wait_for(&mut harness, |harness| {
             status_has(harness, "The last read failed")
         });
@@ -1040,7 +1045,7 @@ mod tests {
             |harness| matches!(harness.state().state().progress(), Some((_, total)) if total > 0),
         );
         // The other actions wait for the end of the update
-        for label in ["Refresh", "Check latest", "Update", "Update from file"] {
+        for label in [READ_LABEL, "Check latest", "Update", "Update from file"] {
             assert!(!enabled(&harness, label), "{label}");
         }
         request_close(&mut harness);
@@ -1073,6 +1078,23 @@ mod tests {
             "{commands:?}"
         );
         harness.step();
+    }
+
+    #[test]
+    fn read_button_is_only_there_for_cmsis_dap() {
+        let versaloon = FakeDevice::new(0x0483, 0xA038)
+            .serial("V")
+            .control_reply(crate::test_data::IDENTITY_REPLY);
+        let mut harness = window(&[cmsis_dap("A"), versaloon]);
+        wait_for(&mut harness, |harness| {
+            harness.query_by_label("V").is_some()
+        });
+        assert!(harness.query_by_label(READ_LABEL).is_none());
+        harness.get_by_label("V").click();
+        wait_for(&mut harness, |harness| status_has(harness, "Board:"));
+        assert!(harness.query_by_label(READ_LABEL).is_none());
+        select(&mut harness);
+        assert!(harness.query_by_label(READ_LABEL).is_some());
     }
 
     /// The window on probe A, with the fake installation into an empty udev rule directory, and exit code code of
@@ -1165,7 +1187,7 @@ mod tests {
         assert!(harness.state().state().setting_up());
         // The other actions wait for the end of the setup
         for label in [
-            "Refresh",
+            READ_LABEL,
             "Reset probe",
             "Check setup",
             "Install udev rules",
