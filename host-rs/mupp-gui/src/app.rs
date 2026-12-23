@@ -45,6 +45,13 @@ fn explain(response: egui::Response, name: &str, tooltip: &str) -> egui::Respons
         node.set_label(name);
         node.set_description(tooltip);
     });
+    // egui opens a tooltip only for the pointer. A click also gives the focus, but no direction.
+    let keyboard = response
+        .focused_via()
+        .is_some_and(|via| via != egui::FocusDirection::None);
+    if keyboard && !response.hovered() {
+        response.show_tooltip_text(tooltip);
+    }
     response.on_hover_text(tooltip)
 }
 
@@ -188,7 +195,7 @@ impl App {
         ui.add_enabled_ui(!self.state.busy(), |ui| {
             ui.horizontal_wrapped(|ui| {
                 if self.state.has_dap_fields() {
-                    let button = ui.button(READ_LABEL).on_hover_text(
+                    let button = explain(ui.button(READ_LABEL), READ_LABEL,
                         "Claims the USB interface: the start of a debugger can fail during the read",
                     );
                     if button.clicked() {
@@ -320,7 +327,7 @@ impl App {
         None
     }
 
-    /// The firmware panel. The installed version is in the status panel. Returns the request of a button.
+    /// The firmware panel. The installed version is in the probe list. Returns the request of a button.
     fn firmware_panel(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         let mut request = None;
         if ui.available_width() >= FIRMWARE_WIDTH {
@@ -351,9 +358,11 @@ impl App {
         let release = self.state.can_use_release();
         ui.strong("Firmware");
         let check = ui.add_enabled(release, egui::Button::new("Check latest"));
-        let update = ui
-            .add_enabled(release, egui::Button::new("Update"))
-            .on_hover_text("Update to the latest release");
+        let update = explain(
+            ui.add_enabled(release, egui::Button::new("Update")),
+            "Update",
+            "Update to the latest release",
+        );
         if check.clicked() {
             return self.state.check_latest();
         }
@@ -836,6 +845,40 @@ mod tests {
         assert_eq!(description.as_deref(), Some(STORE_BRIDGE));
         checkbox.hover();
         wait_for(&mut harness, shown);
+    }
+
+    /// Presses Tab until the button with this name has the focus.
+    fn tab_to(harness: &mut Harness<App>, name: &str) {
+        for _ in 0..40 {
+            harness.key_press(egui::Key::Tab);
+            harness.run_steps(2);
+            if harness.get_by_label(name).is_focused() {
+                return;
+            }
+        }
+        panic!("no focus on {name}");
+    }
+
+    #[test]
+    fn keyboard_focus_shows_the_explanation() {
+        let device = cmsis_dap("A");
+        let mut harness = window(std::slice::from_ref(&device));
+        select(&mut harness);
+        for (name, text) in [
+            (READ_LABEL, "Claims the USB interface"),
+            ("RISC-V bridge: On", "JTAG always goes to the bridge"),
+            ("RISC-V bridge: Auto", "The probe finds the target"),
+            ("RISC-V bridge: Store as default", "Not selected: "),
+        ] {
+            let shown = |harness: &Harness<App>| drawn(harness).iter().any(|t| t.starts_with(text));
+            assert!(!shown(&harness), "{name}");
+            tab_to(&mut harness, name);
+            wait_for(&mut harness, shown);
+        }
+        // The focus of a click has no direction: it does not open the tooltip
+        harness.get_by_label("RISC-V bridge: On").focus();
+        harness.run_steps(3);
+        assert!(!drawn(&harness).iter().any(|t| t.starts_with("JTAG always")));
     }
 
     #[test]

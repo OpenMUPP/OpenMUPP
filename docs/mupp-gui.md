@@ -68,7 +68,7 @@ Below the probe list, each function of the probe has a group.
 The groups are in up to three columns. The window width sets the number of columns.
 The group marks the button of the active setting.
 Text next to the title tells only what the mark cannot show, for example another stored mode or a supply fault.
-The tooltip of a button tells what the setting does.
+The tooltip of a button tells what the setting does. It opens under the pointer, and also when you go to the button with the Tab key.
 A screen reader reads the title and the button, for example "RISC-V bridge: Off". The tooltip is the description.
 
 | Group | Buttons | Function |
